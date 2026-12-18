@@ -196,7 +196,7 @@
 | 5 | taste-skill, impeccable, ppt-master (ไม่ได้ลงไลบรารี Python ของมัน เพราะต้องใช้ Python 3.10–3.14 แต่เครื่องมี 3.15.2) |
 | 6 | hyperframes · marketingskills มีอยู่แล้วครบ 53 ตัว |
 
-**ไม่ได้ลง รอคุณตัดสิน**
+**ไม่ลง (คุณตัดสินแล้ว 18 ธ.ค.: ข้ามถาวร)**
 - **Headroom** ❌ แนะนำไม่ลง: `headroom wrap claude` ตั้ง `ANTHROPIC_BASE_URL` ให้ไปผ่าน proxy ของมัน ทั้งข้อมูลและ token ล็อกอิน Claude จะวิ่งผ่านมัน ขัดกติกาของแผน
 - **Agent-Reach** ❌ แนะนำไม่ลง: ไม่ใช่ plugin ของ Claude และตอนใช้แต่ละเว็บครั้งแรกจะคัดลอกข้อมูลล็อกอินของเว็บนั้นจาก Chrome
 
@@ -333,7 +333,7 @@ Desktop/
 - [x] Phase 0: คัดแยกลิงก์เสร็จ (เหลือ 4 โพสต์ที่ข้อมูลไม่พอ)
 - [ ] Phase 1: เชื่อมคอมและสำรองข้อมูลเสร็จ
 - [x] Phase 2: claude-mem ใช้งานได้ ✅ (หลังรีสตาร์ท บันทึกเข้า db จริงแล้ว)
-- [x] Phase 3: ลง plugin ครบทุกรอบ (21 ตัว ยกเว้น Headroom กับ Agent-Reach ที่แนะนำไม่ลง)
+- [x] Phase 3: ลง plugin ครบทุกรอบ (21 ตัว · Headroom กับ Agent-Reach ข้ามถาวร)
 - [x] Phase 3.1: รอบปิด plugin ฝั่ง Claude Code (12 ตัว, token ตลอดเวลาลดจาก ~90k เหลือ ~27.7k)
 - [ ] ปิด plugin ที่ผูกกับบัญชี claude.ai (คุณกดเองในแอป) + ตัดสินใจ claude-seo / 10x-Team
 - [ ] Phase 4: จัด Desktop เสร็จ ⏸️ พักไว้

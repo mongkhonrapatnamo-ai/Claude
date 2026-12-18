@@ -212,6 +212,22 @@
 
 **รอบปิด (ทำเมื่อคุณพร้อม)**: แนะนำปิด **ECC ก่อน** (50k token, 30 hook, มีตัวบล็อก, จัดรูปโค้ดอัตโนมัติตอนจบ) → Caveman (ถ้าไม่ชอบคำตอบห้วน) → ตัวซ้ำ (humanizer กับ avoid-ai-writing, สำเนาซ้ำใน example-skills, webapp-testing กับ playwright) → รายการจากรอบ 0
 
+**ผลรอบปิด (18 ธ.ค. 23:16)** ✅ สำรอง settings ก่อนที่ `D:\Backups\settings-before-disable-20261218-231606` · **ปิด (ไม่ถอน) 12 ตัว**: ecc, caveman, humanizer, example-skills, javascript-typescript, frontend-mobile-development, backend-development, developer-essentials, git-pr-workflows, content-marketing, agent-skills, 21st
+
+| วัดใน session ใหม่ | ก่อนปิด | หลังปิด |
+|---|---|---|
+| `/context` ตอนเริ่ม | 54.4k | **44.3k** |
+| skill / agent | 913 / 169 | **481 / 73** |
+| token ที่โหลดตลอดเวลา | ~90k | **~27.7k** |
+| เวลาเริ่ม | ~11 วินาที | **~6 วินาที** |
+
+SessionStart hook ทั้ง 10 ตัวผ่านหมด, Caveman ไม่ถูกใส่เข้ามาแล้ว
+
+**ยังเหลือให้คุณทำเอง**
+- plugin ที่ผูกกับบัญชี claude.ai ปิดจาก CLI ไม่ได้ ต้องกดปิดเองในแอป Claude หรือที่ claude.ai: small-business, brightdata, zizi-skills, amd-skills, data, engineering, design, unity, cowork-plugin-management, desktop-commander
+- ตัดสินใจเรื่อง claude-seo กับ 10x-Team
+- taskmaster-ai เปิดไว้ (ปิดได้แค่รายโปรเจกต์ และเครื่องมือของมันไม่ได้โหลดจนกว่าจะเรียกใช้อยู่แล้ว)
+
 **แผนแบ่งรอบ** (ปรับตามของที่มีอยู่แล้ว)
 
 | รอบ | Plugin | เหตุผล | สถานะ |
@@ -318,7 +334,8 @@ Desktop/
 - [ ] Phase 1: เชื่อมคอมและสำรองข้อมูลเสร็จ
 - [x] Phase 2: claude-mem ใช้งานได้ ✅ (หลังรีสตาร์ท บันทึกเข้า db จริงแล้ว)
 - [x] Phase 3: ลง plugin ครบทุกรอบ (21 ตัว ยกเว้น Headroom กับ Agent-Reach ที่แนะนำไม่ลง)
-- [ ] Phase 3.1: รอบปิด plugin ที่ไม่ใช้ (เริ่มจาก ECC)
+- [x] Phase 3.1: รอบปิด plugin ฝั่ง Claude Code (12 ตัว, token ตลอดเวลาลดจาก ~90k เหลือ ~27.7k)
+- [ ] ปิด plugin ที่ผูกกับบัญชี claude.ai (คุณกดเองในแอป) + ตัดสินใจ claude-seo / 10x-Team
 - [ ] Phase 4: จัด Desktop เสร็จ ⏸️ พักไว้
 - [ ] Phase 5: ตั้งค่า AI token (Ollama + qwen3.5:4b ✅ · NVIDIA key ⏳ คุณสมัครเอง)
 - [x] Phase 6.1: ออกแบบแมว + ต้นแบบในเบราว์เซอร์

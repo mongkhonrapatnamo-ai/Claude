@@ -185,6 +185,33 @@
 - ยังหยุดถามคุณก่อนเฉพาะกรณี: Headroom (ข้อมูลวิ่งผ่านมัน), ตัวที่ต้องมีบัญชี/จ่ายเงิน/API key, ตัวที่ขอสิทธิ์ admin, ของใหญ่ที่จะลงไดรฟ์ C:
 - ทดสอบตอนจบ: session ใหม่ 1 ครั้ง → `/context`, เวลาเริ่ม, error จาก hook, plugin ใหม่ขึ้นครบไหม, claude-mem ยังบันทึกไหม, โมเดลใน Ollama ตอบได้ไหม
 
+**ผลการลงรวดเดียว (18 ธ.ค.)** ✅ สำรองก่อนลงที่ `D:\Backups\claude-2026-12-18-before-plugins` (ตรวจแล้วตรงกัน) · ลงด้วย `claude plugin` CLI ระดับผู้ใช้ **21 plugin จาก 15 marketplace** · settings.json เปลี่ยนแค่ `enabledPlugins` กับ `extraKnownMarketplaces` ไม่มี hook เพิ่มใน settings.json · **ยังไม่ได้ปิดอะไร**
+
+| รอบ | ลงแล้ว |
+|---|---|
+| 1 | anthropics/skills (document, example, claude-api, academy-guide, discernment-nudge), andrej-karpathy-skills (ย้ายไป multica-ai, ไม่ได้ลง CLAUDE.md ของมัน), humanizer |
+| 2 | caveman |
+| 3 | bmad-core-tools + bmad-method, gstack (skill 10 ตัว, 1.2 GB บน C:, ไม่ลง Chromium), ecc, mattpocock-skills |
+| 4 | graphify, understand-anything, last30days, career-ops |
+| 5 | taste-skill, impeccable, ppt-master (ไม่ได้ลงไลบรารี Python ของมัน เพราะต้องใช้ Python 3.10–3.14 แต่เครื่องมี 3.15.2) |
+| 6 | hyperframes · marketingskills มีอยู่แล้วครบ 53 ตัว |
+
+**ไม่ได้ลง รอคุณตัดสิน**
+- **Headroom** ❌ แนะนำไม่ลง: `headroom wrap claude` ตั้ง `ANTHROPIC_BASE_URL` ให้ไปผ่าน proxy ของมัน ทั้งข้อมูลและ token ล็อกอิน Claude จะวิ่งผ่านมัน ขัดกติกาของแผน
+- **Agent-Reach** ❌ แนะนำไม่ลง: ไม่ใช่ plugin ของ Claude และตอนใช้แต่ละเว็บครั้งแรกจะคัดลอกข้อมูลล็อกอินของเว็บนั้นจาก Chrome
+
+**ผลทดสอบครั้งเดียวตอนจบ** (session ใหม่)
+- token ที่โหลดตลอดเวลา ~90k · **ECC ตัวเดียว ~50k** · plugin ใหม่ตัวอื่นรวม ~14k
+- `/context` ตอนเริ่ม 54.4k จาก 1M · skill ทั้งหมด 913 ตัว คำอธิบายถูกตัดเหลือไม่ถึง 20 token ต่อตัว (ถูกตัดหนักกว่าเดิม)
+- เริ่มจนได้คำตอบแรก ~11 วินาที · ครั้งแรกเท่านั้น: career-ops รัน npm install (~22 วินาที), impeccable โหลด engine 28 MB
+- graphify เพิ่มเวลาได้ถึง ~0.6 วินาทีต่อการเรียกเครื่องมือ 1 ครั้ง
+- ECC GateGuard บล็อกคำสั่ง Bash แรกจนกว่าโมเดลจะยืนยันข้อมูลก่อน
+- Caveman ทำให้คำตอบสั้นห้วนทุก session
+- claude-mem ยังบันทึกปกติ (ข้อความ "plugin dependencies are missing" ตอนเริ่มไม่มีผล)
+- ไดรฟ์ C: เหลือ 28 GB
+
+**รอบปิด (ทำเมื่อคุณพร้อม)**: แนะนำปิด **ECC ก่อน** (50k token, 30 hook, มีตัวบล็อก, จัดรูปโค้ดอัตโนมัติตอนจบ) → Caveman (ถ้าไม่ชอบคำตอบห้วน) → ตัวซ้ำ (humanizer กับ avoid-ai-writing, สำเนาซ้ำใน example-skills, webapp-testing กับ playwright) → รายการจากรอบ 0
+
 **แผนแบ่งรอบ** (ปรับตามของที่มีอยู่แล้ว)
 
 | รอบ | Plugin | เหตุผล | สถานะ |
@@ -239,7 +266,7 @@ Desktop/
 
 ## Phase 5: AI free token
 
-**จากลิงก์ IG** (กลุ่ม C ใน IG-LINKS.md): เริ่มจาก **NVIDIA API key** (ผู้ให้บริการทางการ) หรือ **Qwen 4 รันในเครื่อง** (⚠️ เครื่องมี VRAM แค่ 6 GB รุ่น 18 GB ที่โพสต์พูดถึงจะล้นไปใช้ RAM และช้ามาก → ใช้รุ่นเล็ก 7B หรือต่ำกว่าแบบ Q4 และเก็บไฟล์โมเดลไว้ไดรฟ์ D:) ก่อน แล้วค่อยพิจารณา **OmniRoute** ⚠️
+**จากลิงก์ IG** (กลุ่ม C ใน IG-LINKS.md): เริ่มจาก **NVIDIA API key** (ผู้ให้บริการทางการ) หรือ **Qwen 4 รันในเครื่อง** (✅ **ทำแล้ว 18 ธ.ค.**: Ollama 0.40.21 มีอยู่แล้ว, โมเดลเก็บที่ `E:\Addon Gennerator\AI` ตามที่คุณตั้งไว้, โหลด **qwen3.5:4b** (Q4, 3.3 GB) ตอบภาษาไทยถูก เร็ว 44.5 token/วินาที รันบนการ์ดจอ 100% · เหลือ: คุณสมัคร NVIDIA key เอง · claude-mem ใช้โมเดลฟรีได้ผ่าน OpenRouter (โมเดลฟรี) หรือ Gemini key เท่านั้น ใช้ Ollama ไม่ได้ ⚠️ เครื่องมี VRAM แค่ 6 GB รุ่น 18 GB ที่โพสต์พูดถึงจะล้นไปใช้ RAM และช้ามาก → ใช้รุ่นเล็ก 7B หรือต่ำกว่าแบบ Q4 และเก็บไฟล์โมเดลไว้ไดรฟ์ D:) ก่อน แล้วค่อยพิจารณา **OmniRoute** ⚠️
 
 **แยกประเภทก่อนใช้**
 
@@ -290,8 +317,9 @@ Desktop/
 - [x] Phase 0: คัดแยกลิงก์เสร็จ (เหลือ 4 โพสต์ที่ข้อมูลไม่พอ)
 - [ ] Phase 1: เชื่อมคอมและสำรองข้อมูลเสร็จ
 - [x] Phase 2: claude-mem ใช้งานได้ ✅ (หลังรีสตาร์ท บันทึกเข้า db จริงแล้ว)
-- [ ] Phase 3: ลง plugin ครบทุกรอบ
+- [x] Phase 3: ลง plugin ครบทุกรอบ (21 ตัว ยกเว้น Headroom กับ Agent-Reach ที่แนะนำไม่ลง)
+- [ ] Phase 3.1: รอบปิด plugin ที่ไม่ใช้ (เริ่มจาก ECC)
 - [ ] Phase 4: จัด Desktop เสร็จ ⏸️ พักไว้
-- [ ] Phase 5: ตั้งค่า AI token เสร็จ
+- [ ] Phase 5: ตั้งค่า AI token (Ollama + qwen3.5:4b ✅ · NVIDIA key ⏳ คุณสมัครเอง)
 - [x] Phase 6.1: ออกแบบแมว + ต้นแบบในเบราว์เซอร์
 - [ ] Phase 6.2: แอป Windows (Tauri) → ทดสอบบนคอม → ภาพวาดอนิเมะ → 3D

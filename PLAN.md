@@ -8,8 +8,8 @@
 
 | # | ต้องการ | ทำไม |
 |---|---|---|
-| 1 | ✅ ได้ลิงก์ IG แล้ว 35 ลิงก์ (ไม่ซ้ำกัน) แต่**ยังเปิดดูเนื้อหาไม่ได้** ถ้าเปิดไม่ได้ ให้ส่งชื่อ plugin/เครื่องมือในแต่ละโพสต์ หรือแคปหน้าจอแคปชันมาแทน | เครือข่ายของ session นี้ไม่อนุญาต instagram.com และหน้า IG มักต้องล็อกอินก่อนถึงจะเห็นแคปชัน |
-| 2 | คอมเป็น **Windows หรือ Mac** | คำสั่ง ที่อยู่ไฟล์ และวิธีแก้ claude-mem ต่างกัน |
+| 1 | ✅ อ่านลิงก์ IG ครบ 35 โพสต์และจัดกลุ่มแล้ว → ดู [IG-LINKS.md](IG-LINKS.md) **ที่เหลือคือ** โพสต์ #9, 19, 33, 34 ที่ไม่บอกชื่อเครื่องมือ ส่ง DM ที่ได้รับหรือแคปหน้าจอวิดีโอมาได้เลย | แคปชันของโพสต์พวกนี้ให้ "คอมเมนต์เพื่อขอลิงก์" ไม่มีชื่อเครื่องมือ |
+| 2 | ยืนยันว่าคอมเป็น **Windows** ใช่ไหม (โพสต์ที่เก็บมาส่วนใหญ่เป็นเครื่องมือ Windows) และมี **RAM เท่าไร** | คำสั่งและวิธีแก้ claude-mem ต่างกันตาม OS ส่วน RAM ใช้ตัดสินว่ารันโมเดลฟรีในเครื่องได้ไหม |
 | 3 | **claude-mem มีปัญหาอะไร**: ข้อความ error หรือแคปจอ, ติดตั้งด้วยวิธีไหน (`npx` / `/plugin` / `npm install -g`), ใช้กับอะไร (Claude Code / Claude Desktop / อื่น) | ใช้ระบุสาเหตุให้ตรงจุด |
 | 4 | อยากให้หน้า Desktop ออกมา**แบบไหน**: โล่งสุด / มีโฟลเดอร์หลักไม่กี่อัน / มี widget | ใช้กำหนดโครงสร้างใน Phase 4 |
 
@@ -50,44 +50,15 @@
 
 ผลการตรวจ: ✅ ลงได้ · ⚠️ ลงได้แต่ต้องระวัง · ❌ ไม่ลง
 
-| # | ลิงก์ / ชื่อ | กลุ่ม | แหล่งจริง | ผลตรวจ | หมายเหตุ |
-|---|---|---|---|---|---|
-| 1 | https://www.instagram.com/share/GGGKjkDB3 | | | ⏳ รอเปิดดู | |
-| 2 | https://www.instagram.com/share/DdmMvYfOr | | | ⏳ รอเปิดดู | |
-| 3 | https://www.instagram.com/share/FaHjivyat | | | ⏳ รอเปิดดู | |
-| 4 | https://www.instagram.com/share/FiTB5VpXy | | | ⏳ รอเปิดดู | |
-| 5 | https://www.instagram.com/share/GbpuSrRZ9 | | | ⏳ รอเปิดดู | |
-| 6 | https://www.instagram.com/share/JBMfF9hgd | | | ⏳ รอเปิดดู | |
-| 7 | https://www.instagram.com/share/JSY2mdYRH | | | ⏳ รอเปิดดู | |
-| 8 | https://www.instagram.com/share/DoQuYnCxW | | | ⏳ รอเปิดดู | |
-| 9 | https://www.instagram.com/share/G0mTybRoV | | | ⏳ รอเปิดดู | |
-| 10 | https://www.instagram.com/share/IYddRLnX0 | | | ⏳ รอเปิดดู | |
-| 11 | https://www.instagram.com/share/FSl0L6xLo | | | ⏳ รอเปิดดู | |
-| 12 | https://www.instagram.com/share/GDFCHwflB | | | ⏳ รอเปิดดู | |
-| 13 | https://www.instagram.com/share/FSURBK6sG | | | ⏳ รอเปิดดู | |
-| 14 | https://www.instagram.com/share/FVsZyuY-W | | | ⏳ รอเปิดดู | |
-| 15 | https://www.instagram.com/share/NqMopOKbc | | | ⏳ รอเปิดดู | |
-| 16 | https://www.instagram.com/share/BpZZkccteD | | | ⏳ รอเปิดดู | |
-| 17 | https://www.instagram.com/share/EwxO2w18e | | | ⏳ รอเปิดดู | |
-| 18 | https://www.instagram.com/share/F4LF3kSpI | | | ⏳ รอเปิดดู | |
-| 19 | https://www.instagram.com/share/F2O6j3-SF | | | ⏳ รอเปิดดู | |
-| 20 | https://www.instagram.com/share/FVfwDFiQY | | | ⏳ รอเปิดดู | |
-| 21 | https://www.instagram.com/share/F2tY3X8Vv | | | ⏳ รอเปิดดู | |
-| 22 | https://www.instagram.com/share/GM_NkVP_6 | | | ⏳ รอเปิดดู | |
-| 23 | https://www.instagram.com/share/F1GdXC0ho | | | ⏳ รอเปิดดู | |
-| 24 | https://www.instagram.com/share/F3jM5GITy | | | ⏳ รอเปิดดู | |
-| 25 | https://www.instagram.com/share/JOo8-Hm-F | | | ⏳ รอเปิดดู | |
-| 26 | https://www.instagram.com/share/ERpQlIRK5 | | | ⏳ รอเปิดดู | |
-| 27 | https://www.instagram.com/share/GfKfZkdM1 | | | ⏳ รอเปิดดู | |
-| 28 | https://www.instagram.com/share/ENtVLK3T3 | | | ⏳ รอเปิดดู | |
-| 29 | https://www.instagram.com/share/HYh3afUk1 | | | ⏳ รอเปิดดู | |
-| 30 | https://www.instagram.com/share/GAoer9d20 | | | ⏳ รอเปิดดู | |
-| 31 | https://www.instagram.com/share/DlstJ26TV | | | ⏳ รอเปิดดู | |
-| 32 | https://www.instagram.com/share/Gu0bTJfV3 | | | ⏳ รอเปิดดู | |
-| 33 | https://www.instagram.com/share/IgjqDzGJP | | | ⏳ รอเปิดดู | |
-| 34 | https://www.instagram.com/share/GEtsTeQ3u | | | ⏳ รอเปิดดู | |
-| 35 | https://www.instagram.com/share/Ilk4Cm2Y2 | | | ⏳ รอเปิดดู | |
+**ผลการคัดแยก** (รายละเอียดเต็มอยู่ใน [IG-LINKS.md](IG-LINKS.md)):
 
+| กลุ่ม | โพสต์ | สรุปสั้น ๆ |
+|---|---|---|
+| A. Claude plugin / skill / connector | 8 | ลิสต์ 30 plugin (ยืนยัน repo ได้ 24 ตัว อีก 6 ตัวยังหาไม่เจอ) + connector 5 ตัว + อีก 4 โพสต์ที่ไม่บอกชื่อ |
+| B. ส่วนเสริมหน้า Desktop | 13 | Pinbar, Oysyl (dock และ widget), Argus (Task Manager), TwinDesk, เบราว์เซอร์ใหม่ 2 ตัว ทั้งหมดใช้กับ Windows |
+| C. AI free token | 7 | OmniRoute, NVIDIA API ฟรี, Qwen 4 ในเครื่อง ไม่มีตัวไหนเป็น "Claude ฟรี" จริง |
+| D. ชิ้นส่วน UI | 4 | tab bar, sidebar, UI kit แดชบอร์ด ใช้ตอนทำแอป ไม่เกี่ยวกับ Desktop |
+| E. ไม่เกี่ยว / เสี่ยง | 3 | บอทเทรด AI (โฆษณา) ❌, โพสต์แมว ❓ |
 ---
 
 ## Phase 1: เชื่อมคอม + สำรองข้อมูล
@@ -150,9 +121,18 @@
 
 **ทำไมไม่ควรเปิดใช้ทุกตัวพร้อมกันตลอดเวลา**: คำอธิบาย skill และ MCP ของทุก plugin ถูกโหลดเข้า context ทุก session ผลคือ token หมดเร็ว Claude เลือกเครื่องมือผิด และ hooks อาจชนกัน **แนะนำให้ลงไว้ครบ แต่เปิดเฉพาะตัวที่ใช้จริง**
 
-| ชื่อ plugin | แหล่ง | รอบที่ | สถานะ | หมายเหตุ |
-|---|---|---|---|---|
-| *(รอลิงก์จาก Phase 0)* | | | | |
+**แผนแบ่งรอบ** (ร่างจากลิสต์ใน IG-LINKS.md กลุ่ม A)
+
+| รอบ | Plugin | เหตุผล | สถานะ |
+|---|---|---|---|
+| 1 พื้นฐาน | Claude-Mem (หลังแก้เสร็จ), Skills by Anthropic, Karpathy Skills, Humanizer | ความเสี่ยงต่ำ เป็นของทางการ หรือเป็นแค่แนวทางการทำงาน | ⏳ |
+| 2 ประหยัด token | Caveman, Headroom | ช่วยประหยัดโควตา ⚠️ Headroom ให้ข้อมูลวิ่งผ่านตัวมันก่อน | ⏳ |
+| 3 workflow (**เปิดใช้ทีละตัว**) | Superpowers → ลองก่อน, แล้วค่อยลอง GSD / BMAD / gstack / ECC / Matt Pocock Skills / Agent Skills | 7 ตัวนี้ทับซ้อนกัน ถ้าเปิดพร้อมกันจะขัดกันเอง | ⏳ |
+| 4 ค้นคว้า | Graphify, Understand Anything, Last 30 Days, Agent Reach, Career Ops | | ⏳ |
+| 5 ดีไซน์ | UI UX Pro Max, Taste, Impeccable, PPT Master | | ⏳ |
+| 6 เขียน/วิดีโอ | HyperFrames, Marketing Skills | | ⏳ |
+| 7 connector | Playwright (ฟรี) ก่อน ส่วน Perplexity, Firecrawl, PostHog, Composio ค่อยเพิ่มเมื่อมีบัญชีหรือ API key | ส่วนใหญ่ต้องสมัครบัญชีและบางตัวเสียเงิน | ⏳ |
+| รอข้อมูล | Ponytail, REA, Archify, Diagram Design, OpenMontage, I Have ADHD + สิ่งที่อยู่ในโพสต์ #9, 19, 33, 34 | ยังไม่รู้ repo ต้นทาง | ❓ |
 
 ---
 
@@ -183,6 +163,8 @@ Desktop/
 
 ## Phase 5: AI free token
 
+**จากลิงก์ IG** (กลุ่ม C ใน IG-LINKS.md): เริ่มจาก **NVIDIA API key** (ผู้ให้บริการทางการ) หรือ **Qwen 4 รันในเครื่อง** (ถ้า RAM พอ) ก่อน แล้วค่อยพิจารณา **OmniRoute** ⚠️
+
 **แยกประเภทก่อนใช้**
 
 | ประเภท | ตัวอย่าง | ความเสี่ยง |
@@ -202,10 +184,11 @@ Desktop/
 
 - [x] ร่างแผน
 - [x] ได้ลิงก์ IG (35 ลิงก์)
-- [ ] เปิดดูเนื้อหาแต่ละลิงก์ได้
-- [ ] รู้ระบบปฏิบัติการ (Windows / Mac)
+- [x] อ่านเนื้อหาครบ 35 ลิงก์ + จัดกลุ่ม (IG-LINKS.md)
+- [ ] ได้ชื่อเครื่องมือของโพสต์ #9, 19, 33, 34
+- [ ] ยืนยันว่าเป็น Windows + รู้ขนาด RAM
 - [ ] ได้ error ของ claude-mem
-- [ ] Phase 0: คัดแยกลิงก์เสร็จ
+- [x] Phase 0: คัดแยกลิงก์เสร็จ (เหลือ 4 โพสต์ที่ข้อมูลไม่พอ)
 - [ ] Phase 1: เชื่อมคอมและสำรองข้อมูลเสร็จ
 - [ ] Phase 2: claude-mem ใช้งานได้
 - [ ] Phase 3: ลง plugin ครบทุกรอบ

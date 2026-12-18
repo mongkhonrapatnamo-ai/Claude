@@ -11,8 +11,8 @@
 | # | ต้องการ | ทำไม |
 |---|---|---|
 | 1 | ✅ อ่านลิงก์ IG ครบ 35 โพสต์และจัดกลุ่มแล้ว → ดู [IG-LINKS.md](IG-LINKS.md) **ที่เหลือคือ** โพสต์ [#9](https://www.instagram.com/ultra.skills/reel/DfII6u2Nl_p/), [#19](https://www.instagram.com/madetoscale2026/reel/Dg4iI52xeU-/), [#33](https://www.instagram.com/maxjohnscn/reel/Dg-hSEWIoKs/), [#34](https://www.instagram.com/maxjohnscn/reel/Dg-00OqNBY8/) ที่ไม่บอกชื่อเครื่องมือ ส่ง DM ที่ได้รับหรือแคปหน้าจอวิดีโอมาได้เลย | แคปชันของโพสต์พวกนี้ให้ "คอมเมนต์เพื่อขอลิงก์" ไม่มีชื่อเครื่องมือ |
-| 2 | ✅ **Windows 11, RAM 32 GB DDR5** | ใช้เลือกคำสั่งและวิธีแก้ claude-mem และยืนยันว่ารันโมเดลฟรีในเครื่องได้ |
-| 3 | ⏳ *(รอเชื่อมคอม)* **claude-mem มีปัญหาอะไร**: ข้อความ error หรือแคปจอ, ติดตั้งด้วยวิธีไหน (`npx` / `/plugin` / `npm install -g`), ใช้กับอะไร (Claude Code / Claude Desktop / อื่น) | ใช้ระบุสาเหตุให้ตรงจุด |
+| 2 | ✅ **Windows 11 Pro, RAM 32 GB DDR5, การ์ดจอ RTX 3050 (VRAM 6 GB)** รายละเอียดใน Phase 1 | ใช้เลือกคำสั่งและวิธีแก้ claude-mem และยืนยันว่ารันโมเดลฟรีในเครื่องได้ |
+| 3 | ✅ **claude-mem มีปัญหาอะไร**: พบสาเหตุแล้ว เครื่องไม่มี Bun ดู Phase 2 | ใช้ระบุสาเหตุให้ตรงจุด |
 | 4 | ⏸️ **ตัวอย่าง Desktop เวอร์ชันเก่า** (งาน Desktop พักไว้ ยังไม่ต้องส่ง) ไฟล์ใหญ่เกิน 30 MB ไม่ต้องส่งทั้งก้อน วิธีส่งดูใน Phase 4 | ใช้เป็นต้นแบบโครงสร้างใน Phase 4 |
 | 5 | ✅ **แมวเดินเล่น**: ปรับแต่งได้ทั้งหมด, มีทั้งพิกเซลและอนิเมะ (3D ทีหลัง), ทำได้ทุกอย่างเหมือนแมวจริง → ต้นแบบเสร็จแล้ว ดู [cat-pet/README.md](cat-pet/README.md) | ใช้ออกแบบ Phase 6 |
 
@@ -74,11 +74,24 @@
 > **ข้อจำกัดสำคัญ**: session บน cloud เชื่อมได้เฉพาะโฟลเดอร์ทั่วไป เช่น `Desktop` ใช้ทั้ง home folder ไม่ได้ และใช้โฟลเดอร์ซ่อนอย่าง `~/.claude` กับ `~/.claude-mem` ไม่ได้
 > **ดังนั้น Phase 2 และ 3 (แก้ claude-mem, ลง plugin) ต้องทำใน session ที่รันบนคอมโดยตรง** คือ Claude Code บนเครื่อง หรือแอป Claude Desktop ส่วน Phase 4 (จัด Desktop) ทำผ่าน Remote Control ได้
 
-**สเปกที่รู้แล้ว**: Windows 11, RAM 32 GB DDR5
+**ผลเช็กเครื่องจริง** (18 ธ.ค. 2026 โดยแชท "Instagram reel review" ที่รันบนคอม อ่านอย่างเดียว ไม่ได้แก้อะไร)
+
+| รายการ | ผล |
+|---|---|
+| Windows | 11 Pro 26H1 (10.0.28000) |
+| RAM | 32 GB DDR5 (ใช้ได้ 31.4 GB) |
+| การ์ดจอ | NVIDIA RTX 3050, VRAM 6 GB (+ Intel iGPU) |
+| Node.js / npm | v24.21.0 / 11.19.0 (ผ่านเกณฑ์ claude-mem) |
+| Claude Code / Git | 2.1.316 / 2.56.0 |
+| Bun | ❌ **ไม่มี** (ต้นเหตุที่ claude-mem พัง) |
+| พื้นที่ว่าง | C: 29 GB จาก 476 (**เหลือน้อย**) · D: 416 GB · E: 76 GB |
+| ขนาดที่ต้องสำรอง | `~/.claude` 3.08 GB (24,804 ไฟล์) · `~/.claude-mem` ไม่ถึง 1 MB |
+
+**ทำงานคู่กับแชทบนคอม**: แชท "Instagram reel review" (โฟลเดอร์ `D:\widget`) เป็นตัวลงมือบนเครื่อง ส่วนแชทวางแผนบน cloud เป็นตัววางแผนและตรวจผล สองแชทคุยกันได้แล้ว
 
 **เช็กสภาพเครื่อง** (อ่านอย่างเดียว ไม่แก้อะไร): เวอร์ชัน Node.js, เวอร์ชัน Claude Code, พื้นที่ดิสก์ที่เหลือ, รุ่นการ์ดจอ (มีผลกับความเร็วตอนรันโมเดลในเครื่อง)
 
-**สำรองข้อมูล** (copy ไปไดรฟ์อื่น หรือ zip เก็บไว้)
+**สำรองข้อมูล** ไปที่ `D:\Backups\claude-<วันที่>\` เพราะไดรฟ์ C: เหลือพื้นที่น้อย (copy เท่านั้น ห้าม move) **ยังไม่ได้ทำ**
 - `~/.claude/` : settings และ plugin ของ Claude Code
 - `~/.claude-mem/` : ความจำทั้งหมดของ claude-mem (`claude-mem.db`)
 - ทั้งโฟลเดอร์ Desktop
@@ -86,6 +99,11 @@
 ---
 
 ## Phase 2: แก้ claude-mem
+
+**ผลวินิจฉัยจริง (18 ธ.ค.)**: ติดตั้งถูกวิธีแล้ว (plugin `claude-mem@thedotmack` v17.2.4 จาก marketplace, ไม่มีตัว npm global) แต่ **เครื่องไม่มี Bun** worker จึงเปิดไม่ขึ้นทุกครั้งที่เริ่ม session (log ฟ้อง `Bun runtime not found ... requires Bun because it uses bun:sqlite`) ผลคือ **ยังไม่เคยมี `claude-mem.db` เลย** ความจำไม่เคยถูกบันทึก จึงไม่มีอะไรหาย
+→ **ทางแก้**: ลง Bun จากแหล่งทางการ (ตัวติดตั้งจาก bun.sh หรือ `winget install Oven-sh.Bun`) → เปิด terminal ใหม่ → เปิด Claude Code ใหม่ → เช็กว่า worker ขึ้นและมีไฟล์ `claude-mem.db` เกิดขึ้น (รอคุณตกลงก่อนลง)
+⚠️ `~/.claude-mem/settings.json` อาจมี API key อยู่ ห้ามเปิดโชว์ในแชท
+
 
 **ข้อมูลจาก README ทางการ** (github.com/thedotmack/claude-mem, เช็กเมื่อ ธ.ค. 2026)
 - ต้องใช้ **Node.js 20.19 ขึ้นไป (สาย 20.x) หรือ 22.12 ขึ้นไป** ส่วน Bun จะติดตั้งให้เองถ้ายังไม่มี และต้องใช้ Claude Code รุ่นล่าสุด
@@ -129,17 +147,26 @@
 
 **ทำไมไม่ควรเปิดใช้ทุกตัวพร้อมกันตลอดเวลา**: คำอธิบาย skill และ MCP ของทุก plugin ถูกโหลดเข้า context ทุก session ผลคือ token หมดเร็ว Claude เลือกเครื่องมือผิด และ hooks อาจชนกัน **แนะนำให้ลงไว้ครบ แต่เปิดเฉพาะตัวที่ใช้จริง**
 
-**แผนแบ่งรอบ** (ร่างจากลิสต์ใน IG-LINKS.md กลุ่ม A)
+**ของที่มีอยู่แล้วบนเครื่อง (18 ธ.ค.)**: plugin **25 ตัว เปิดอยู่ทั้งหมด**
+- superpowers, agent-skills, ui-ux-pro-max, playwright, figma, frontend-design, security-guidance, pyright-lsp, claude-mem, claude-seo, desk-buddy (mod ของคุณเอง), 21st
+- อีก 13 ตัวจาก claude-code-workflows (เช่น avoid-ai-writing, seo-content-creation, content-marketing, before-you-build)
+- MCP: context7, taskmaster-ai
+- skill ใน `~/.claude/skills` ราว 53 ตัว ส่วนใหญ่น่าจะเป็นชุด marketingskills
+
+→ **context หนักอยู่แล้ว** ก่อนลงเพิ่มควรเริ่มที่ **รอบ 0: ตรวจ context** ดูด้วย `/context` ว่าตัวไหนกิน token มาก แล้วปิดตัวที่ไม่ได้ใช้ (ปิดได้ ไม่ต้องถอน)
+
+**แผนแบ่งรอบ** (ปรับตามของที่มีอยู่แล้ว)
 
 | รอบ | Plugin | เหตุผล | สถานะ |
 |---|---|---|---|
-| 1 พื้นฐาน | Claude-Mem (หลังแก้เสร็จ), Skills by Anthropic, Karpathy Skills, Humanizer | ความเสี่ยงต่ำ เป็นของทางการ หรือเป็นแค่แนวทางการทำงาน | ⏳ |
+| 0 ตรวจ context | ดู `/context` แล้วปิด plugin ที่ไม่ได้ใช้ | มี 25 ตัวเปิดพร้อมกันอยู่แล้ว | ⏳ |
+| 1 พื้นฐาน | Skills by Anthropic, Karpathy Skills, Humanizer | ความเสี่ยงต่ำ · Humanizer ซ้ำกับ avoid-ai-writing ที่มีอยู่ เลือกเปิดตัวเดียว | ⏳ |
 | 2 ประหยัด token | Caveman, Headroom | ช่วยประหยัดโควตา ⚠️ Headroom ให้ข้อมูลวิ่งผ่านตัวมันก่อน | ⏳ |
-| 3 workflow (**เปิดใช้ทีละตัว**) | Superpowers → ลองก่อน, แล้วค่อยลอง GSD / BMAD / gstack / ECC / Matt Pocock Skills / Agent Skills | 7 ตัวนี้ทับซ้อนกัน ถ้าเปิดพร้อมกันจะขัดกันเอง | ⏳ |
+| 3 workflow | ✅ มี Superpowers กับ Agent Skills แล้ว · ที่เหลือ (GSD / BMAD / gstack / ECC / Matt Pocock) **แนะนำให้ข้าม** หรือลองทีละตัวโดยปิด Superpowers ก่อน | ทับซ้อนกัน และ context หนักอยู่แล้ว | ⏳ |
 | 4 ค้นคว้า | Graphify, Understand Anything, Last 30 Days, Agent Reach, Career Ops | | ⏳ |
-| 5 ดีไซน์ | UI UX Pro Max, Taste, Impeccable, PPT Master | | ⏳ |
-| 6 เขียน/วิดีโอ | HyperFrames, Marketing Skills | | ⏳ |
-| 7 connector | Playwright (ฟรี) ก่อน ส่วน Perplexity, Firecrawl, PostHog, Composio ค่อยเพิ่มเมื่อมีบัญชีหรือ API key | ส่วนใหญ่ต้องสมัครบัญชีและบางตัวเสียเงิน | ⏳ |
+| 5 ดีไซน์ | Taste, Impeccable, PPT Master (✅ UI UX Pro Max มีแล้ว) | Taste กับ Impeccable ซ้อนกับ frontend-design ที่มีอยู่บางส่วน | ⏳ |
+| 6 เขียน/วิดีโอ | HyperFrames (Marketing Skills น่าจะมีแล้วใน `~/.claude/skills` ให้เช็กก่อน) | | ⏳ |
+| 7 connector | ✅ Playwright มีแล้ว ส่วน Perplexity, Firecrawl, PostHog, Composio ค่อยเพิ่มเมื่อมีบัญชีหรือ API key | ส่วนใหญ่ต้องสมัครบัญชีและบางตัวเสียเงิน | ⏳ |
 | รอข้อมูล | Ponytail, REA, Archify, Diagram Design, OpenMontage, I Have ADHD + สิ่งที่อยู่ในโพสต์ #9, 19, 33, 34 | ยังไม่รู้ repo ต้นทาง | ❓ |
 
 ---
@@ -182,7 +209,7 @@ Desktop/
 
 ## Phase 5: AI free token
 
-**จากลิงก์ IG** (กลุ่ม C ใน IG-LINKS.md): เริ่มจาก **NVIDIA API key** (ผู้ให้บริการทางการ) หรือ **Qwen 4 รันในเครื่อง** (RAM 32 GB ของคุณพอสำหรับรุ่น 3-bit ที่โพสต์บอกว่าใช้ราว 18 GB) ก่อน แล้วค่อยพิจารณา **OmniRoute** ⚠️
+**จากลิงก์ IG** (กลุ่ม C ใน IG-LINKS.md): เริ่มจาก **NVIDIA API key** (ผู้ให้บริการทางการ) หรือ **Qwen 4 รันในเครื่อง** (⚠️ เครื่องมี VRAM แค่ 6 GB รุ่น 18 GB ที่โพสต์พูดถึงจะล้นไปใช้ RAM และช้ามาก → ใช้รุ่นเล็ก 7B หรือต่ำกว่าแบบ Q4 และเก็บไฟล์โมเดลไว้ไดรฟ์ D:) ก่อน แล้วค่อยพิจารณา **OmniRoute** ⚠️
 
 **แยกประเภทก่อนใช้**
 
@@ -227,7 +254,9 @@ Desktop/
 - [x] สเปกเครื่อง: Windows 11, RAM 32 GB DDR5
 - [x] เขียน prompt สำหรับทำบนคอม (PROMPTS.md)
 - [ ] ได้ตัวอย่าง Desktop เวอร์ชันเก่า (แคปจอ / ผังโฟลเดอร์ / Google Drive) ⏸️ พักไว้
-- [ ] ได้ error ของ claude-mem
+- [x] ได้ error ของ claude-mem (ไม่มี Bun)
+- [x] เช็กเครื่อง (อ่านอย่างเดียว)
+- [ ] สำรอง `.claude` + `.claude-mem` ไป D:\Backups
 - [x] Phase 0: คัดแยกลิงก์เสร็จ (เหลือ 4 โพสต์ที่ข้อมูลไม่พอ)
 - [ ] Phase 1: เชื่อมคอมและสำรองข้อมูลเสร็จ
 - [ ] Phase 2: claude-mem ใช้งานได้

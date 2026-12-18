@@ -107,7 +107,7 @@
 **ผลการแก้ (18 ธ.ค. 22:34)**: ✅ ลง Bun 1.4.5 ผ่าน winget (เช็ก hash แล้ว) → ตัวเรียก `claude-mem.exe` ติดตั้งแล้ว → worker รันได้ที่พอร์ต 37742 (เปิด http://localhost:37742/ ได้) → **`claude-mem.db` เกิดขึ้นครั้งแรก**
 - ใช้ winget เท่านั้น (สคริปต์ install.ps1 ของ bun.sh ถูกโหมด Auto บล็อก)
 - claude-mem 17.2.4 ไม่มีคำสั่ง `doctor` แล้ว ใช้ `status` แทน
-- ⏳ **ยังต้องทำ**: ปิดแล้วเปิดแอป Claude ใหม่ (session ที่เปิดค้างไว้ยังใช้ PATH เก่า) → ใช้งานสั้น ๆ 1 session → เช็กว่ามีความจำบันทึกเข้า db จริง
+- ✅ หลังรีสตาร์ทแอป: worker รัน, ไม่มี error ใหม่, db มีข้อมูลจาก session แรกแล้ว (observation 6, tool_use 9)
 
 **กล่อง "A hook gave no usable answer"**: มาจาก hook บันทึกกิจกรรมของคุณเอง (`~/.claude/hooks/ai-activity-log.js` ใน settings.json) ซึ่งไม่ส่งคำตอบกลับ **ไม่ใช่ตัวตรวจความปลอดภัย** (security-guidance ไม่มี hook ประเภทนี้) จึงไม่อันตราย ถ้ารำคาญค่อยย้าย hook นี้ไปเป็น PostToolUse ทีหลัง
 
@@ -161,6 +161,24 @@
 - skill ใน `~/.claude/skills` ราว 53 ตัว ส่วนใหญ่น่าจะเป็นชุด marketingskills
 
 → **context หนักอยู่แล้ว** ก่อนลงเพิ่มควรเริ่มที่ **รอบ 0: ตรวจ context** ดูด้วย `/context` ว่าตัวไหนกิน token มาก แล้วปิดตัวที่ไม่ได้ใช้ (ปิดได้ ไม่ต้องถอน)
+
+**ผลรอบ 0 (18 ธ.ค.)**: วัดจากความยาวคำอธิบาย skill/agent/command ÷ 4 (ค่าสูงสุด) และนับการใช้งานจริงจาก `~/.claude.json` กับ log กิจกรรม 7–18 ธ.ค.
+- skill มาจาก 3 แหล่ง: plugin ของ Claude Code ราว 23k token · plugin ที่เพิ่มในแอป Claude Desktop ราว 28k token (+ connector ที่ต้องล็อกอินราว 40 ตัว) · `~/.claude/skills` ชุด marketing 70 ตัว ราว 7.9k token
+- **ปัญหาหลัก**: รายการยาวจนคำอธิบาย skill ถูกตัดเหลือแค่ "When the…" skill จำนวนมากจึงแทบไม่ถูกเรียกใช้
+
+| กลุ่ม | รายการ | ข้อเสนอ |
+|---|---|---|
+| plugin Claude Code ที่ไม่เคยใช้ | claude-code-workflows ที่ไม่ได้อยู่ใน CLAUDE.md (javascript-typescript, frontend-mobile-development, backend-development, developer-essentials, git-pr-workflows, content-marketing), agent-skills (ซ้ำกับ superpowers), 21st | ปิด |
+| figma ซ้ำ 3 ที่ | plugin Claude Code (ใช้อยู่), plugin ในแอป Desktop (ไม่เคยใช้), connector | ปิดตัวในแอป Desktop |
+| plugin ในแอป Desktop ที่ไม่เคยใช้ | small-business (~9.2k), brightdata (~4k), zizi-skills (~3.4k), amd-skills, data, engineering, design, unity, cowork-plugin-management, desktop-commander | ปิด (คุณปิดเองในแอป) · ⚠️ plugin กลุ่มนี้ผูกกับบัญชี ปิดแล้วมีผลกับทุกแชท รวมแชทบนมือถือด้วย ซึ่งช่วยประหยัด token ทุกที่ |
+| MCP | taskmaster-ai (ไม่เคยถูกเรียก) | ปิด |
+| ให้คุณตัดสิน | claude-seo (~4.4k, hook ทำงานทุกครั้งที่อ่านหรือเขียนไฟล์ แต่ไม่เคยใช้ skill SEO, มีชื่อใน CLAUDE.md), 10x-Team (ใช้ 2 ครั้ง), skill marketing 70 ตัว (ไม่มีสวิตช์ปิด ต้องย้ายโฟลเดอร์ → ไว้รอบหลัง) | |
+| เก็บไว้ (ใช้จริง) | claude-mem, superpowers, security-guidance, claude-security, pyright-lsp, context7, anthropic-skills | |
+| เก็บไว้ (มีชื่อใน CLAUDE.md) | playwright, frontend-design, ui-design, ui-ux-pro-max, python-development, seo-content-creation, avoid-ai-writing, before-you-build, startup-business-analyst, business-analytics | |
+
+**วิธีปิด**: plugin Claude Code → แชทบนคอมตั้ง `enabledPlugins` เป็น false ให้เฉพาะตัวที่คุณเลือก · plugin ในแอป Desktop → คุณกดปิดเองในแอป · ไม่มีการถอนการติดตั้ง
+
+**ข้อสังเกตจาก claude-mem**: ตัวสรุปความจำของ claude-mem ใช้บัญชี Claude ของคุณ จึงกินโควตา Claude ด้วย → เป็นเหตุผลที่ควรดูขั้น 4c (ให้ claude-mem ใช้โมเดลฟรีแทน)
 
 **แผนแบ่งรอบ** (ปรับตามของที่มีอยู่แล้ว)
 
@@ -266,7 +284,7 @@ Desktop/
 - [x] สำรอง `.claude` + `.claude-mem` ไป `D:\Backups\claude-2026-12-18\` (copy ครบ ไม่มีไฟล์ล้มเหลว)
 - [x] Phase 0: คัดแยกลิงก์เสร็จ (เหลือ 4 โพสต์ที่ข้อมูลไม่พอ)
 - [ ] Phase 1: เชื่อมคอมและสำรองข้อมูลเสร็จ
-- [ ] Phase 2: claude-mem ใช้งานได้ (worker รันแล้ว รอทดสอบว่าบันทึกจริง)
+- [x] Phase 2: claude-mem ใช้งานได้ ✅ (หลังรีสตาร์ท บันทึกเข้า db จริงแล้ว)
 - [ ] Phase 3: ลง plugin ครบทุกรอบ
 - [ ] Phase 4: จัด Desktop เสร็จ ⏸️ พักไว้
 - [ ] Phase 5: ตั้งค่า AI token เสร็จ

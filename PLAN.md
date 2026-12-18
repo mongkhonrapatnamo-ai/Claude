@@ -104,7 +104,12 @@
 → **ทางแก้**: ลง Bun จากแหล่งทางการ (ตัวติดตั้งจาก bun.sh หรือ `winget install Oven-sh.Bun`) → เปิด terminal ใหม่ → เปิด Claude Code ใหม่ → เช็กว่า worker ขึ้นและมีไฟล์ `claude-mem.db` เกิดขึ้น (รอคุณตกลงก่อนลง)
 ⚠️ `~/.claude-mem/settings.json` อาจมี API key อยู่ ห้ามเปิดโชว์ในแชท
 
-**ผลการแก้ (18 ธ.ค. 22:34)**: ✅ ลง Bun 1.4.5 ผ่าน winget (เช็ก hash แล้ว) → ตัวเรียก `claude-mem.exe` ติดตั้งแล้ว → worker รันได้ที่พอร์ต 37742 → **`claude-mem.db` เกิดขึ้นครั้งแรก** เหลือทดสอบว่าบันทึกความจำจริงหลังใช้งาน 1 session
+**ผลการแก้ (18 ธ.ค. 22:34)**: ✅ ลง Bun 1.4.5 ผ่าน winget (เช็ก hash แล้ว) → ตัวเรียก `claude-mem.exe` ติดตั้งแล้ว → worker รันได้ที่พอร์ต 37742 (เปิด http://localhost:37742/ ได้) → **`claude-mem.db` เกิดขึ้นครั้งแรก**
+- ใช้ winget เท่านั้น (สคริปต์ install.ps1 ของ bun.sh ถูกโหมด Auto บล็อก)
+- claude-mem 17.2.4 ไม่มีคำสั่ง `doctor` แล้ว ใช้ `status` แทน
+- ⏳ **ยังต้องทำ**: ปิดแล้วเปิดแอป Claude ใหม่ (session ที่เปิดค้างไว้ยังใช้ PATH เก่า) → ใช้งานสั้น ๆ 1 session → เช็กว่ามีความจำบันทึกเข้า db จริง
+
+**กล่อง "A hook gave no usable answer"**: มาจาก hook บันทึกกิจกรรมของคุณเอง (`~/.claude/hooks/ai-activity-log.js` ใน settings.json) ซึ่งไม่ส่งคำตอบกลับ **ไม่ใช่ตัวตรวจความปลอดภัย** (security-guidance ไม่มี hook ประเภทนี้) จึงไม่อันตราย ถ้ารำคาญค่อยย้าย hook นี้ไปเป็น PostToolUse ทีหลัง
 
 
 **ข้อมูลจาก README ทางการ** (github.com/thedotmack/claude-mem, เช็กเมื่อ ธ.ค. 2026)

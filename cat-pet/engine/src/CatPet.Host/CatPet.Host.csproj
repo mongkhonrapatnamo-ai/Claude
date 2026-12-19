@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>CatPet.Host</RootNamespace>
+    <Version>0.1.0</Version>
+    <Description>Windows host for CatPet.Engine: one layered window per cat, window-edge scanning, sound, settings window and commands. Drop-in for Aura Desk or the standalone CatPet.Desktop app.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CatPet.Engine\CatPet.Engine.csproj" />
+  </ItemGroup>
+
+</Project>

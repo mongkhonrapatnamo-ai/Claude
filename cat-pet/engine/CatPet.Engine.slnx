@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/CatPet.Engine/CatPet.Engine.csproj" />
+    <Project Path="src/CatPet.Host/CatPet.Host.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/CatPet.Engine.Tests/CatPet.Engine.Tests.csproj" />

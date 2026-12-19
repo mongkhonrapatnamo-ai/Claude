@@ -1,0 +1,6 @@
+bin/
+obj/
+snapshots/
+*.user
+.vs/
+TestResults/

@@ -1,0 +1,203 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+
+namespace CatPet.Engine;
+
+/// <summary>
+/// Everything a user can customise about one cat. Serialises to the same JSON keys as the
+/// browser prototype (cat-pet/index.html), so profiles can be copied between the two.
+/// </summary>
+public sealed partial class CatProfile
+{
+    public string Name { get; set; } = "โมจิ";
+    /// <summary>"pixel" or "anime".</summary>
+    public string Style { get; set; } = "pixel";
+    public string Base { get; set; } = "#f29a4a";
+    public string Second { get; set; } = "#c2602a";
+    public string White { get; set; } = "#fff7ec";
+    /// <summary>solid, tabby, calico, tortie, siamese, tuxedo, spots.</summary>
+    public string Pattern { get; set; } = "tabby";
+    public double WhiteAmt { get; set; } = .32;
+    public string Eye { get; set; } = "#7ccf6a";
+    public string Eye2 { get; set; } = "#5aa8f0";
+    public bool Hetero { get; set; }
+    public string Nose { get; set; } = "#f39aa6";
+    public double Size { get; set; } = 1;
+    public double Chub { get; set; } = .5;
+    public double Leg { get; set; } = .5;
+    public double Tail { get; set; } = .55;
+    public double Ear { get; set; } = .5;
+    public bool CollarOn { get; set; } = true;
+    public string Collar { get; set; } = "#e5484d";
+    public bool Bell { get; set; } = true;
+    public bool Scarf { get; set; }
+    /// <summary>none, bow, party, flower, crown.</summary>
+    public string Hat { get; set; } = "none";
+    public string Acc { get; set; } = "#3d7bff";
+    public double Play { get; set; } = .65;
+    public double Lazy { get; set; } = .45;
+    public double Cuddle { get; set; } = .6;
+    public double Talk { get; set; } = .45;
+    public double Curious { get; set; } = .6;
+    public double Seed { get; set; } = 7;
+
+    public static readonly string[] Patterns = ["solid", "tabby", "calico", "tortie", "siamese", "tuxedo", "spots"];
+    public static readonly string[] Hats = ["none", "bow", "party", "flower", "crown"];
+    public static readonly string[] Styles = ["pixel", "anime"];
+
+    /// <summary>Thai labels for UI, keyed like <see cref="Patterns"/> / <see cref="Hats"/>.</summary>
+    public static readonly IReadOnlyDictionary<string, string> Labels = new Dictionary<string, string>
+    {
+        ["solid"] = "สีเดียว", ["tabby"] = "ลายสลิด", ["calico"] = "สามสี", ["tortie"] = "กระดองเต่า",
+        ["siamese"] = "แต้มสี", ["tuxedo"] = "ทักซิโด้", ["spots"] = "ลายจุด",
+        ["none"] = "ไม่มี", ["bow"] = "โบว์", ["party"] = "หมวกปาร์ตี้", ["flower"] = "ดอกไม้", ["crown"] = "มงกุฎ",
+        ["pixel"] = "พิกเซล", ["anime"] = "อนิเมะ",
+    };
+
+    /// <summary>Ready-made coat colours: (Thai name, base, second).</summary>
+    public static readonly (string Name, string Base, string Second)[] Coats =
+    [
+        ("ส้ม", "#f29a4a", "#c2602a"), ("ดำ", "#302b33", "#18151b"), ("ขาว", "#f7f3ec", "#d9d0c2"), ("เทา", "#9ca4ae", "#636a75"),
+        ("ครีม", "#f3d7a3", "#cfa96b"), ("น้ำตาล", "#8c5b3d", "#583622"), ("ชมพู", "#f6b3cf", "#d77ea6"), ("ฟ้า", "#a9d3f5", "#6aa4d6"),
+    ];
+
+    public static readonly string[] Names = ["โมจิ", "ส้มโอ", "ถั่วดำ", "ข้าวปุ้น", "มะลิ", "ทองหยิบ", "บัวลอย", "ขนมปัง", "ซูชิ", "เมฆ", "ลูกชุบ", "มะขาม"];
+
+    /// <summary>Thai breed presets. Each only sets the look, never the name or personality.</summary>
+    public static readonly (string Name, Action<CatProfile> Apply)[] Presets =
+    [
+        ("ส้มลายสลิด", p => p.Look("#f29a4a", "#c2602a", "#fff7ec", "tabby", .32, "#7ccf6a")),
+        ("วิเชียรมาศ", p => p.Look("#f1e4cc", "#4b3428", "#fbf6ec", "siamese", 0, "#5aa8f0")),
+        ("ขาวมณี", p => { p.Look("#f8f6f1", "#e3ddd2", "#ffffff", "solid", 0, "#f2c94c"); p.Eye2 = "#5aa8f0"; p.Hetero = true; }),
+        ("โคราช (สีสวาด)", p => p.Look("#8f9ba7", "#6b7682", "#e9edf1", "solid", 0, "#8fd16a")),
+        ("ศุภลักษณ์", p => p.Look("#8a5232", "#64391f", "#f3e6da", "solid", 0, "#e8b04a")),
+        ("ดำทักซิโด้", p => p.Look("#2e2a31", "#18151b", "#fbfaf7", "tuxedo", .55, "#f2c94c")),
+        ("สามสี", p => p.Look("#f2994a", "#2e2a31", "#fffaf2", "calico", .4, "#e0b84a")),
+        ("เทาลายจุด", p => p.Look("#bcc2ca", "#59606b", "#f4f6f8", "spots", .2, "#7ccf6a")),
+    ];
+
+    void Look(string b, string s, string w, string pattern, double white, string eye)
+    {
+        Base = b; Second = s; White = w; Pattern = pattern; WhiteAmt = white; Eye = eye; Hetero = false;
+    }
+
+    public CatProfile Clone() => (CatProfile)MemberwiseClone();
+
+    static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    public string ToJson() => JsonSerializer.Serialize(this, Json);
+
+    [GeneratedRegex("^#[0-9a-fA-F]{6}$")]
+    private static partial Regex HexColor();
+
+    static readonly (string Key, double Min, double Max)[] Ranges =
+    [
+        ("whiteAmt", 0, 1), ("size", .6, 1.6), ("chub", 0, 1), ("leg", 0, 1), ("tail", 0, 1), ("ear", 0, 1),
+        ("play", 0, 1), ("lazy", 0, 1), ("cuddle", 0, 1), ("talk", 0, 1), ("curious", 0, 1),
+    ];
+
+    /// <summary>
+    /// Lenient import, like the prototype's clean(): unknown keys are ignored, bad values fall back
+    /// to defaults, numbers are clamped. Never throws for well-formed JSON objects.
+    /// </summary>
+    public static CatProfile FromJson(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return FromJson(doc.RootElement);
+    }
+
+    public static CatProfile FromJson(JsonElement e)
+    {
+        var p = new CatProfile();
+        if (e.ValueKind != JsonValueKind.Object) return p;
+        string? Str(string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        bool? Bool(string k) => e.TryGetProperty(k, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : null;
+        double? Num(string k) => e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d) && double.IsFinite(d) ? d : null;
+
+        if (Str("name") is { } name) p.Name = name.Length > 20 ? name[..20] : name.Length == 0 ? p.Name : name;
+        if (Str("style") is "pixel" or "anime") p.Style = Str("style")!;
+        foreach (var (key, set) in new (string, Action<string>)[]
+                 {
+                     ("base", v => p.Base = v), ("second", v => p.Second = v), ("white", v => p.White = v), ("eye", v => p.Eye = v),
+                     ("eye2", v => p.Eye2 = v), ("nose", v => p.Nose = v), ("collar", v => p.Collar = v), ("acc", v => p.Acc = v),
+                 })
+            if (Str(key) is { } c && HexColor().IsMatch(c)) set(c);
+
+        foreach (var (key, min, max) in Ranges)
+            if (Num(key) is { } d)
+            {
+                var v = Math.Clamp(d, min, max);
+                switch (key)
+                {
+                    case "whiteAmt": p.WhiteAmt = v; break;
+                    case "size": p.Size = v; break;
+                    case "chub": p.Chub = v; break;
+                    case "leg": p.Leg = v; break;
+                    case "tail": p.Tail = v; break;
+                    case "ear": p.Ear = v; break;
+                    case "play": p.Play = v; break;
+                    case "lazy": p.Lazy = v; break;
+                    case "cuddle": p.Cuddle = v; break;
+                    case "talk": p.Talk = v; break;
+                    case "curious": p.Curious = v; break;
+                }
+            }
+
+        if (Bool("hetero") is { } h) p.Hetero = h;
+        if (Bool("collarOn") is { } co) p.CollarOn = co;
+        if (Bool("bell") is { } b) p.Bell = b;
+        if (Bool("scarf") is { } sc) p.Scarf = sc;
+        if (Str("pattern") is { } pt && Patterns.Contains(pt)) p.Pattern = pt;
+        if (Str("hat") is { } hat && Hats.Contains(hat)) p.Hat = hat;
+        if (Num("seed") is { } seed) p.Seed = seed;
+        return p;
+    }
+
+    /// <summary>Returns a validated copy (clamps ranges, fixes unknown enums and bad colours).</summary>
+    public CatProfile Sanitized() => FromJson(ToJson());
+
+    /// <summary>A random but pleasant cat, like the prototype's "สุ่มแมว" button.</summary>
+    public static CatProfile Random(Random? random = null)
+    {
+        var r = random ?? System.Random.Shared;
+        double Rnd(double a, double b) => a + r.NextDouble() * (b - a);
+        T Pick<T>(IReadOnlyList<T> xs) => xs[r.Next(xs.Count)];
+        var p = new CatProfile();
+        if (r.NextDouble() < .4) Pick(Presets).Apply(p);
+        else
+        {
+            var c = Pick(Coats);
+            p.Base = c.Base; p.Second = c.Second; p.Pattern = Pick(Patterns);
+            p.WhiteAmt = r.NextDouble() < .5 ? 0 : Rnd(.15, .6);
+            p.Eye = Pick(new[] { "#7ccf6a", "#f2c94c", "#5aa8f0", "#e8b04a", "#9fd0e8" });
+            p.Hetero = r.NextDouble() < .12;
+        }
+        p.Name = Pick(Names);
+        p.Style = r.NextDouble() < .5 ? "pixel" : "anime";
+        p.Size = Rnd(.8, 1.2); p.Chub = Rnd(.15, .9); p.Leg = Rnd(.2, .8); p.Tail = Rnd(.3, .9); p.Ear = Rnd(.25, .8);
+        p.CollarOn = r.NextDouble() < .6; p.Collar = Pick(new[] { "#e5484d", "#3d7bff", "#2fb37a", "#f2c94c", "#a35cff" });
+        p.Bell = r.NextDouble() < .6; p.Scarf = r.NextDouble() < .15;
+        p.Hat = r.NextDouble() < .35 ? Pick(Hats[1..]) : "none";
+        p.Acc = Pick(new[] { "#3d7bff", "#ff5fa2", "#2fb37a", "#ff9f1c" });
+        p.Play = Rnd(.2, 1); p.Lazy = Rnd(.1, .9); p.Cuddle = Rnd(.2, 1); p.Talk = Rnd(.1, .9); p.Curious = Rnd(.2, 1);
+        p.Seed = r.Next(1, 99);
+        return p;
+    }
+
+    /// <summary>The second default cat from the prototype: white odd-eyed anime cat with a flower.</summary>
+    public static CatProfile DefaultMali()
+    {
+        var p = new CatProfile();
+        Presets[2].Apply(p);
+        p.Name = "มะลิ"; p.Style = "anime"; p.Chub = .35; p.Leg = .6; p.Tail = .7; p.Hat = "flower"; p.Acc = "#ff5fa2";
+        p.CollarOn = false; p.Bell = false; p.Lazy = .6; p.Seed = 21;
+        return p;
+    }
+
+    [JsonIgnore] public bool IsAnime => Style == "anime";
+}

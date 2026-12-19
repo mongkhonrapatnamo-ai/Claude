@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CatPet.Engine/CatPet.Engine.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CatPet.Engine.Tests/CatPet.Engine.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/CatPet.Snapshots/CatPet.Snapshots.csproj" />
+  </Folder>
+</Solution>

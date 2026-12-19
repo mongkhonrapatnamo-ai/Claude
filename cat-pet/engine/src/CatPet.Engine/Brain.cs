@@ -1,0 +1,445 @@
+namespace CatPet.Engine;
+
+/// <summary>The behaviour table from the prototype: enter / update / exit / land / pose per state, and the weighted chooser.</summary>
+public sealed partial class CatWorld
+{
+    static readonly Dictionary<CatState, (double Min, double Max)> Durations = new()
+    {
+        [CatState.Idle] = (1.5, 4), [CatState.Sit] = (4, 10), [CatState.Loaf] = (6, 14), [CatState.Sleep] = (16, 36),
+        [CatState.Groom] = (4, 8), [CatState.Stretch] = (2.8, 2.8), [CatState.Yawn] = (1.8, 1.8), [CatState.Meow] = (1.3, 1.3),
+        [CatState.Knead] = (4, 7), [CatState.Follow] = (8, 14),
+    };
+
+    static bool HasDur(CatState s) => Durations.ContainsKey(s);
+
+    static bool HasLand(CatState s) =>
+        s is CatState.Hunt or CatState.JumpUp or CatState.JumpDown or CatState.Play or CatState.Laser or CatState.Fall;
+
+    internal void SetState(Cat c, CatState s)
+    {
+        Exit(c);
+        c.State = s; c.T = 0; c.Data = new StateData();
+        c.Dur = Durations.TryGetValue(s, out var d) ? Range(d.Min, d.Max) : 0;
+        Enter(c);
+    }
+
+    void Next(Cat c)
+    {
+        if (c.After is CatState a) { c.After = null; SetState(c, a); }
+        else Choose(c);
+    }
+
+    void Choose(Cat c)
+    {
+        var n = c.Needs; var P = c.Profile;
+        double calm = ReducedMotion ? .4 : 1;
+        var o = new List<(CatState S, double W)>();
+        void Add(CatState s, double w) { if (w > 0) o.Add((s, s == c.State ? w * .3 : w)); }
+        Add(CatState.Sleep, Math.Pow((100 - n.Energy) / 100, 1.5) * 4 * (.5 + P.Lazy) * (_night ? 2 : 1));
+        Add(CatState.Loaf, .5 * (.3 + P.Lazy)); Add(CatState.Sit, .9); Add(CatState.Idle, .5);
+        Add(CatState.Walk, 1.4 * (.3 + P.Curious) * (.25 + n.Energy / 100) * calm);
+        Add(CatState.Run, n.Energy > 55 ? .45 * P.Play * calm : 0);
+        Add(CatState.Groom, .65); Add(CatState.Stretch, .25); Add(CatState.Yawn, .2 * (_night ? 2 : 1));
+        Add(CatState.Meow, .5 * P.Talk + (n.Food < 30 ? 1.2 * P.Talk + .4 : 0));
+        Add(CatState.Knead, .3 * P.Cuddle * (n.Love > 50 ? 1 : .4));
+        Add(CatState.Hunt, .35 * P.Play * (n.Energy > 35 ? 1 : .2) * calm);
+        if (c.PlatformId is null && UpTargets(c).Count > 0) Add(CatState.JumpUp, .55 * P.Curious * (n.Energy > 30 ? 1 : .3) * calm);
+        if (c.PlatformId is not null) Add(CatState.JumpDown, .6);
+        else if (DownSide(c) != 0) Add(CatState.JumpDown, .15 * calm);
+        if (Bowl is { Food: > 0 }) Add(CatState.Eat, Math.Pow((100 - n.Food) / 100, 1.2) * 5);
+        if (Yarn is not null) Add(CatState.Play, ((100 - n.Fun) / 100 + .2) * 3 * P.Play * (n.Energy > 20 ? 1 : .2));
+        if (FollowCursor && CursorRecent(2)) Add(CatState.Follow, P.Cuddle * (n.Love < 70 ? 1.2 : .5));
+        double r = Rng.NextDouble() * o.Sum(x => x.W);
+        foreach (var (s, w) in o)
+        {
+            r -= w;
+            if (r <= 0) { SetState(c, s); return; }
+        }
+        SetState(c, CatState.Sit);
+    }
+
+    /// <summary>Higher surfaces within jumping range that overlap (roughly) the cat's current span.</summary>
+    List<Span> UpTargets(Cat c)
+    {
+        var cur = SurfOf(c);
+        var list = new List<Span>();
+        foreach (var s in _all)
+        {
+            if (s == cur || s.Width < 60) continue;
+            if (s.Y >= cur.Y - 40 || cur.Y - s.Y > MaxJumpUp) continue;
+            if (s.EdgeX1 < cur.X0 - 80 || s.EdgeX0 > cur.X1 + 80) continue;
+            list.Add(s);
+        }
+        return list;
+    }
+
+    /// <summary>The surface a cat would land on when dropping at x from height y (not its own).</summary>
+    Span? SurfaceBelow(double x, double y, Span? exclude)
+    {
+        Span? best = null;
+        foreach (var s in _all)
+        {
+            if (s == exclude || s.Y <= y + 10 || x < s.X0 || x > s.X1) continue;
+            if (best is null || s.Y < best.Y) best = s;
+        }
+        if (best is null)
+        {
+            var g = GroundAt(x);
+            if (g != exclude && g.Y > y + 10) best = g;
+        }
+        return best;
+    }
+
+    /// <summary>For a cat on a ground: -1/+1 when a lower ground lies just past that edge, else 0.</summary>
+    int DownSide(Cat c)
+    {
+        var s = SurfOf(c);
+        if (!s.IsGround) return c.X - s.EdgeX0 < s.EdgeX1 - c.X ? -1 : 1;
+        bool l = SurfaceBelow(s.EdgeX0 - 60, s.Y, s) is not null && s.EdgeX0 - 60 > MinX;
+        bool r = SurfaceBelow(s.EdgeX1 + 60, s.Y, s) is not null && s.EdgeX1 + 60 < MaxX;
+        return l && r ? (c.X - s.EdgeX0 < s.EdgeX1 - c.X ? -1 : 1) : l ? -1 : r ? 1 : 0;
+    }
+
+    void Enter(Cat c)
+    {
+        var d = c.Data;
+        switch (c.State)
+        {
+            case CatState.Walk:
+                d.Tx = c.X + (Rng.NextDouble() < .5 ? -1 : 1) * Range(60, 280);
+                break;
+            case CatState.Run:
+            {
+                var s = SurfOf(c);
+                d.Tx = c.X < (s.X0 + s.X1) / 2 ? s.X1 - 10 : s.X0 + 10;
+                c.After = Pick(CatState.Sit, CatState.Groom, CatState.Idle, CatState.Loaf);
+                break;
+            }
+            case CatState.Sleep:
+                c.After = Rng.NextDouble() < .7 ? Pick(CatState.Stretch, CatState.Yawn) : null;
+                break;
+            case CatState.Meow:
+                Say(c, Pick("เมี้ยว~", "เหมียว!", "แง้ว", "เมี้ยวว"));
+                Meow(c);
+                break;
+            case CatState.Knead:
+            case CatState.Pet:
+                c.IsPurring = true;
+                break;
+            case CatState.Hunt:
+                d.Wait = Range(1, 2.2);
+                d.Tx = c.X + c.Facing * Range(50, 120);
+                break;
+            case CatState.JumpUp:
+            {
+                var ts = UpTargets(c);
+                if (ts.Count == 0) { d.No = true; break; }
+                d.Target = ts[Rng.Next(ts.Count)].Id;
+                break;
+            }
+            case CatState.JumpDown:
+            {
+                int side = DownSide(c);
+                if (side == 0 && c.PlatformId is null) { d.No = true; break; }
+                d.Side = side == 0 ? 1 : side;
+                d.Target = SurfOf(c).Id;
+                break;
+            }
+            case CatState.Play:
+                d.N = 0; d.Max = (int)Range(3, 7); d.Bat = 0; d.Cool = 0;
+                break;
+            case CatState.Come:
+            {
+                var g = PrimaryGround;
+                d.Tx = CursorRecent(5) ? CurX : (g.X0 + g.X1) / 2 + Range(-60, 60);
+                break;
+            }
+        }
+    }
+
+    void Exit(Cat c)
+    {
+        if (c.State is CatState.Sleep or CatState.Knead or CatState.Pet) c.IsPurring = false;
+    }
+
+    /// <summary>Returns true when the state is done.</summary>
+    bool OnLand(Cat c)
+    {
+        switch (c.State)
+        {
+            case CatState.Hunt:
+                c.After = Pick(CatState.Sit, CatState.Groom, CatState.Idle);
+                c.Needs.Fun = Math.Min(100, c.Needs.Fun + 6);
+                return true;
+            case CatState.Fall:
+                c.After = Rng.NextDouble() < .5 ? CatState.Groom : Pick(CatState.Run, CatState.Sit, CatState.Idle);
+                return true;
+            case CatState.Play:
+            case CatState.Laser:
+                return false;
+            default:
+                return true;
+        }
+    }
+
+    /// <summary>Per-frame update for grounded cats. Returns true when the state is done.</summary>
+    bool Upd(Cat c, double dt)
+    {
+        var d = c.Data; var n = c.Needs;
+        switch (c.State)
+        {
+            case CatState.Walk:
+                return Go(c, d.Tx, c.K * 12, dt);
+
+            case CatState.Run:
+                if (Rng.NextDouble() < dt * 8) Dust(c);
+                return Go(c, d.Tx, c.K * 50, dt);
+
+            case CatState.Sleep:
+                n.Energy = Math.Min(100, n.Energy + dt * 4);
+                if (Rng.NextDouble() < dt * .9) Puff(c, ParticleKind.Z);
+                return false;
+
+            case CatState.Knead:
+                n.Love = Math.Min(100, n.Love + dt * 2);
+                if (Rng.NextDouble() < dt * 1.5) Puff(c, ParticleKind.Note);
+                return false;
+
+            case CatState.Hunt:
+                if (!d.Jumped && c.T > d.Wait)
+                {
+                    d.Jumped = true;
+                    var s = SurfOf(c);
+                    JumpTo(c, M.Clamp(d.Tx, s.X0 + 8, s.X1 - 8), s.Y, .42);
+                }
+                return false;
+
+            case CatState.JumpUp:
+            {
+                if (d.No || FindSpan(d.Target) is not { } w) return true;
+                double tx = M.Clamp(c.X, w.EdgeX0 + 24, w.EdgeX1 - 24);
+                if (d.Jumped) return false;
+                if (!d.At)
+                {
+                    double gx = M.Clamp(tx + (c.X < (w.EdgeX0 + w.EdgeX1) / 2 ? -1 : 1) * 50, MinX + 10, MaxX - 10);
+                    if (Go(c, gx, c.K * 16, dt)) { d.At = true; c.T = 0; }
+                    return false;
+                }
+                c.Facing = (w.EdgeX0 + w.EdgeX1) / 2 > c.X ? 1 : -1;
+                if (c.T > .4)
+                {
+                    d.Jumped = true;
+                    JumpTo(c, M.Clamp(c.X + c.Facing * 60, w.EdgeX0 + 24, w.EdgeX1 - 24), w.Y, M.Clamp(.45 + (c.Y - w.Y) / 1100, .45, .75));
+                }
+                return false;
+            }
+
+            case CatState.JumpDown:
+            {
+                if (d.No) return true;
+                var w = SurfOf(c);
+                if (w.Id != d.Target) return true;
+                double ex = d.Side < 0 ? w.EdgeX0 + 10 : w.EdgeX1 - 10;
+                if (!d.At)
+                {
+                    if (Go(c, ex, c.K * 14, dt)) { d.At = true; c.T = 0; c.Facing = d.Side; }
+                    return false;
+                }
+                if (c.T > .3 && !d.Jumped)
+                {
+                    double lx = M.Clamp(ex + d.Side * Range(50, 90), MinX + 12, MaxX - 12);
+                    var below = SurfaceBelow(lx, c.Y, w) ?? GroundAt(lx);
+                    d.Jumped = true;
+                    JumpTo(c, lx, below.Y, M.Clamp(.35 + (below.Y - c.Y) / 1600, .35, .6));
+                }
+                return false;
+            }
+
+            case CatState.Eat:
+            {
+                if (Bowl is not { Food: > 0 } bowl) return true;
+                if (c.PlatformId is not null) { SetState(c, CatState.JumpDown); c.After = CatState.Eat; return false; }
+                if (GroundAt(c.X).Id != bowl.SpanId) return true;
+                if (d.Side == 0)
+                {
+                    // Pick the near side of the bowl, or the other side if a cat already eats there.
+                    d.Side = c.X < bowl.X ? -1 : 1;
+                    bool Taken(int sd) => _cats.Any(o => o != c && o.State == CatState.Eat && o.Data.Side == sd);
+                    if (Taken(d.Side) && !Taken(-d.Side)) d.Side = -d.Side;
+                }
+                int side = d.Side;
+                double tx = bowl.X + side * (c.D.Bl + c.D.Rh * .9) * c.K;
+                if (!d.At)
+                {
+                    if (Go(c, tx, c.K * (Math.Abs(tx - c.X) > 150 ? 40 : 14), dt)) { d.At = true; c.T = 0; c.Facing = -side; }
+                    return false;
+                }
+                n.Food = Math.Min(100, n.Food + dt * 14);
+                bowl.Food = Math.Max(0, bowl.Food - dt * .06);
+                if (Rng.NextDouble() < dt * .8) Puff(c, ParticleKind.Heart);
+                return n.Food >= 99 || c.T > 9;
+            }
+
+            case CatState.Play:
+            {
+                if (Yarn is not { } y) return true;
+                var s = SurfOf(c);
+                d.Cool = Math.Max(0, d.Cool - dt);
+                if (y.On is { } tg && y.Vy == 0 && tg.Id != s.Id && Math.Abs(tg.Y - s.Y) > 20)
+                {
+                    if (d.Cool > 0) return false;
+                    int dir = Math.Sign(y.X - c.X); if (dir == 0) dir = 1;
+                    if (Math.Abs(y.X - c.X) > 110 && !Go(c, y.X - dir * 80, c.K * 40, dt)) return false;
+                    d.Cool = 1.5;
+                    JumpTo(c, M.Clamp(y.X - dir * Range(18, 44), tg.X0 + 8, tg.X1 - 8), tg.Y, tg.Y > s.Y ? .45 : M.Clamp(.45 + (s.Y - tg.Y) / 1100, .45, .75));
+                    return false;
+                }
+                d.Bat = Math.Max(0, d.Bat - dt);
+                double reach = (c.D.Bl + c.D.Rh * 1.6 + c.Id % 3 * 3) * c.K, dx = y.X - c.X; // a little apart per cat
+                if (Math.Abs(dx) > reach + 6 && d.Bat <= 0)
+                {
+                    Go(c, y.X - Math.Sign(dx) * reach, c.K * (Math.Abs(dx) > 140 ? 46 : 16), dt);
+                    return false;
+                }
+                c.Facing = dx > 0 ? 1 : -1;
+                if (d.Bat <= 0 && Math.Abs(y.Y + y.R - c.Y) < 40)
+                {
+                    d.Bat = .3; d.N++;
+                    y.Vx = c.Facing * Range(140, 300); y.Vy = -Range(120, 300);
+                    n.Fun = Math.Min(100, n.Fun + 14);
+                    if (Rng.NextDouble() < .3) Meow(c, 1.2);
+                }
+                return (d.N >= d.Max && d.Bat <= 0) || c.T > 25;
+            }
+
+            case CatState.Laser:
+            {
+                if (!Laser.On) return true;
+                n.Fun = Math.Min(100, n.Fun + dt * 5);
+                n.Energy = Math.Max(0, n.Energy - dt * .5);
+                d.Cool = Math.Max(0, d.Cool - dt);
+                if (!Laser.Visible) return false;
+                var s = SurfOf(c);
+                double dx = Laser.X - c.X;
+                bool near = Math.Abs(Laser.Y - s.Y) < 50 && Laser.X > s.X0 && Laser.X < s.X1;
+                if (!near)
+                {
+                    Span? tg = null;
+                    foreach (var q in _all)
+                        if (Math.Abs(Laser.Y - q.Y) < 50 && Laser.X > q.X0 && Laser.X < q.X1 && q.Id != s.Id) { tg = q; break; }
+                    if (tg is not null && d.Cool <= 0 && s.Y - tg.Y < ScreenHeightAt(c.X) * .8)
+                    {
+                        d.Cool = 1.2;
+                        JumpTo(c, M.Clamp(Laser.X, tg.X0 + 8, tg.X1 - 8), tg.Y, tg.Y > s.Y ? .45 : M.Clamp(.45 + (s.Y - tg.Y) / 1100, .45, .75));
+                        return false;
+                    }
+                    Go(c, Laser.X, c.K * 30, dt);
+                    d.LookUp = true;
+                    if (Rng.NextDouble() < dt * .4) Say(c, "แง้ก ๆ");
+                    return false;
+                }
+                d.LookUp = false;
+                if (Math.Abs(dx) > 90) { d.Cr = 0; Go(c, Laser.X - Math.Sign(dx) * 40, c.K * 48, dt); return false; }
+                c.Facing = dx > 0 ? 1 : -1;
+                d.Cr += dt;
+                if (d.Cr > .6) { d.Cr = 0; JumpTo(c, M.Clamp(Laser.X, s.X0 + 8, s.X1 - 8), s.Y, .38); }
+                return false;
+            }
+
+            case CatState.Follow:
+            {
+                if (!CursorRecent(2.5)) return true;
+                double dx = CurX - c.X;
+                if (Math.Abs(dx) > 50) Go(c, CurX - Math.Sign(dx) * 36, c.K * (Math.Abs(dx) > 200 ? 40 : 14), dt);
+                else c.Facing = dx > 0 ? 1 : -1;
+                return false;
+            }
+
+            case CatState.Come:
+            {
+                if (c.PlatformId is not null) { SetState(c, CatState.JumpDown); c.After = CatState.Come; return false; }
+                if (!d.At)
+                {
+                    if (Go(c, d.Tx, c.K * (Math.Abs(d.Tx - c.X) > 120 ? 44 : 14), dt))
+                    {
+                        d.At = true; c.T = 0;
+                        Say(c, "เมี้ยว?");
+                        Meow(c);
+                    }
+                    return false;
+                }
+                return c.T > 2.2;
+            }
+
+            case CatState.Pet:
+                n.Love = Math.Min(100, n.Love + dt * 12);
+                if (Rng.NextDouble() < dt * 2.2) Puff(c, ParticleKind.Heart);
+                if (Time - c.PetT > .7)
+                {
+                    c.After = Rng.NextDouble() < .35 ? CatState.Knead : Pick(CatState.Sit, CatState.Loaf, CatState.Groom);
+                    return true;
+                }
+                return false;
+
+            default:
+                return false;
+        }
+    }
+
+    Pose? StatePose(Cat c)
+    {
+        var D = c.D; double now = Time, t = c.T; var d = c.Data;
+        switch (c.State)
+        {
+            case CatState.Idle: return Poses.Stand(D, now, hy: Math.Sin(now * .8) * .3, tw: .16, tilt: Math.Sin(now * .6) * .08);
+            case CatState.Sit: return Poses.Sit(D, now, tw: .06, hx: Math.Sin(now * .5) * .25);
+            case CatState.Loaf: return Poses.Loaf(D, now, br: .02);
+            case CatState.Sleep: return Poses.Loaf(D, now, br: .04, tw: .015, sleep: true);
+            case CatState.Groom: return Poses.Groom(D, now, t);
+            case CatState.Stretch: return Poses.Stretch(D, now, t / 2.8);
+            case CatState.Yawn:
+            {
+                var p = Poses.Sit(D, now);
+                double e = Math.Sin(Math.Min(1, t / 1.8) * Math.PI);
+                p.Mouth = e; p.Tilt = e * .35; p.Eyes = e > .3 ? Eyes.Closed : Eyes.Open;
+                return p;
+            }
+            case CatState.Meow:
+            {
+                var p = Poses.Sit(D, now);
+                p.Mouth = Math.Max(0, Math.Sin(Math.Min(1, t / .7) * Math.PI)); p.Tilt = .22;
+                return p;
+            }
+            case CatState.Knead: return Poses.Knead(D, now);
+            case CatState.Hunt: return Poses.Crouch(D, now, c.T > d.Wait - .8);
+            case CatState.JumpUp: return d.At && !d.Jumped ? Poses.Crouch(D, now, false) : null;
+            case CatState.JumpDown: return d.At ? Poses.Crouch(D, now, false) : null;
+            case CatState.Eat: return d.At ? Poses.Eat(D, now) : null;
+            case CatState.Play: return d.Bat > 0 ? Poses.Bat(D, now, d.Bat) : (c.Moving > 0 ? null : Poses.Crouch(D, now, true));
+            case CatState.Laser: return c.Moving > 0 ? null : (d.LookUp ? Poses.SitUp(D, now) : Poses.Crouch(D, now, true));
+            case CatState.Follow: return c.Moving > 0 ? null : Poses.SitUp(D, now);
+            case CatState.Come: return d.At ? Poses.SitUp(D, now) : null;
+            case CatState.Pet:
+            {
+                var p = Poses.Sit(D, now, tw: .04);
+                p.Eyes = Eyes.Happy; p.Tilt = .12 + Math.Sin(now * 2) * .12;
+                return p;
+            }
+            default: return null;
+        }
+    }
+
+    internal Pose PoseOf(Cat c)
+    {
+        var D = c.D; double now = Time;
+        Pose p;
+        if (c.State == CatState.Held) p = Poses.Dangle(D, now);
+        else if (c.IsAirborne) p = Poses.Air(D, now, M.Clamp(-c.Vy / 900, -1, 1));
+        else if (c.LandT > 0) p = Poses.Crouch(D, now, false);
+        else p = StatePose(c) ?? (c.Moving > 0 ? (c.Moving > c.K * 25 ? Poses.Run(D, now) : Poses.Walk(D, now)) : Poses.Stand(D, now, tw: .15));
+        if (p.Eyes == Eyes.Open && c.BlinkT > 0) p.Eyes = Eyes.Closed;
+        p.Look = c.Look;
+        p.EarTw = Math.Max(p.EarTw, c.Ear);
+        return p;
+    }
+}

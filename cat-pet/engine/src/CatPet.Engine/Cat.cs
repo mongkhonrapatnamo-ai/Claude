@@ -1,0 +1,102 @@
+namespace CatPet.Engine;
+
+/// <summary>One cat in a <see cref="CatWorld"/>. Positions are world units (DIPs, y down); (X, Y) is the point between its paws.</summary>
+public sealed class Cat
+{
+    internal readonly CatWorld World;
+    CatProfile _profile;
+
+    internal Cat(CatWorld world, CatProfile profile, int id)
+    {
+        World = world;
+        Id = id;
+        _profile = profile.Sanitized();
+        Refresh();
+    }
+
+    public int Id { get; }
+
+    /// <summary>The look and personality. Setting it copies and cleans the value and redraws the cat.</summary>
+    public CatProfile Profile
+    {
+        get => _profile;
+        set { _profile = (value ?? CatProfile.DefaultMali()).Sanitized(); Refresh(); TagTime = 1.2; }
+    }
+
+    public CatState State { get; internal set; } = CatState.Idle;
+
+    /// <summary>Thai label for the current activity, as in the prototype's status line.</summary>
+    public string StateLabel => IsAirborne && State != CatState.Fall ? "กระโดด" : Labels[(int)State];
+
+    public CatNeeds Needs { get; } = new();
+    public double X { get; internal set; }
+    public double Y { get; internal set; }
+    /// <summary>+1 facing right, -1 facing left.</summary>
+    public int Facing { get; internal set; } = 1;
+    public bool IsAirborne { get; internal set; }
+    /// <summary>The surface the cat stands on, or null on the ground.</summary>
+    public string? PlatformId { get; internal set; }
+    public SpeechBubble? Bubble { get; internal set; }
+    /// <summary>Hit box from the last render, in world units.</summary>
+    public RectD? Box { get; internal set; }
+    public bool IsPurring { get; internal set; }
+    /// <summary>The host should show the name tag (just selected, changed or hovered).</summary>
+    public bool ShowName => TagTime > 0 || Hover > 0;
+    /// <summary>Seconds left to show the name tag; set it to show the tag, e.g. when the user selects this cat.</summary>
+    public double TagTime { get; set; }
+
+    internal static readonly string[] Labels =
+    [
+        "ยืนมองรอบ ๆ", "เดินเล่น", "วิ่งพล่าน", "นั่งพัก", "หมอบเป็นก้อนขนมปัง", "นอนหลับ", "เลียขน", "บิดขี้เกียจ", "หาว",
+        "ร้องเหมียว", "นวดแป้ง ย่ำเท้าไปมา", "ซุ่มตะครุบ", "กระโดดขึ้น", "กระโดดลง", "กินข้าว", "เล่นไหมพรม",
+        "ไล่จุดเลเซอร์", "เดินตามเมาส์", "เดินมาหา", "อ้อน ครางครืด ๆ", "ถูกอุ้มอยู่", "ร่วงลงมา",
+    ];
+
+    // ---- internal state (mirrors the prototype's cat object) ----
+    internal Dims D;
+    internal Palette Pal = null!;
+    internal Raster Ras = null!;
+    internal double K, Half, Hang;
+    internal double Vx, Vy, T, Dur, AirT, LandT, Blink, BlinkT, EarT, Ear, Hover, PetT = -9, Moving;
+    internal V2 Look = new(.4, 0);
+    internal CatState? After;
+    internal string? Ignore;
+    internal StateData Data = new();
+    readonly CatFrame _frame = new();
+
+    internal void Refresh()
+    {
+        D = Dims.Of(_profile);
+        Pal = new Palette(_profile);
+        int m = _profile.IsAnime ? 4 : 1;
+        if (Ras is null || Ras.M != m) Ras = new Raster(m);
+        double sc = World.Scale;
+        K = _profile.IsAnime ? 3 * _profile.Size * sc : Math.Max(2, M.Round(3 * _profile.Size * sc));
+        Half = (D.Bl + D.Rh) * K;
+        Hang = (D.Ll * .75 + D.Rb * .6 + D.Bl * 1.7) * K;
+    }
+
+    /// <summary>
+    /// Draws the cat for the current moment. <paramref name="deviceScale"/> is the monitor's DPI scale (1.0 = 96 DPI).
+    /// Returns a frame owned by this cat and reused on the next call.
+    /// </summary>
+    public CatFrame Render(double deviceScale = 1)
+    {
+        var pose = World.PoseOf(this);
+        Renderer.Draw(Ras, _profile, D, Pal, pose);
+        Renderer.Compose(Ras, K, Facing, X, Y, deviceScale, _profile.IsAnime, _frame);
+        Box = _frame.Box;
+        return _frame;
+    }
+
+    /// <summary>Approximate box when no render has happened yet.</summary>
+    internal RectD BoxOrGuess => Box ?? new RectD(X - Half, Y - Hang * 1.1, X + Half, Y);
+}
+
+internal sealed class StateData
+{
+    public double Tx, Wait, Bat, Cool, Cr;
+    public bool Jumped, At, No, LookUp;
+    public int N, Max, Side;
+    public string? Target;
+}

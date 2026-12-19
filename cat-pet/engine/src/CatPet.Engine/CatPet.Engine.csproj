@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>CatPet.Engine</RootNamespace>
+    <Version>0.1.0</Version>
+    <Description>Desktop pet cat engine: behaviour, procedural skeleton and software renderer (pixel and anime styles). No UI dependencies.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CatPet.Engine.Tests" />
+    <InternalsVisibleTo Include="CatPet.Snapshots" />
+  </ItemGroup>
+
+</Project>

@@ -189,3 +189,12 @@
 | # | อะไร | แผน |
 |---|---|---|
 | [22](https://www.instagram.com/cattylover79/reel/Dg6HZldJqTV/) | แมวเดินเล่นบนโต๊ะ | สร้าง **desktop pet แมวของเราเอง** ตั้งแต่ศูนย์ ไม่ลอกเกมในโพสต์ → ดู Phase 6 ใน PLAN.md |
+
+## ลิงก์เพิ่มเติม (19 ธ.ค.)
+
+| # | โพสต์ | เรื่อง | ใช้ทำอะไร |
+|---|---|---|---|
+| 36 | [@deskdash](https://www.instagram.com/deskdash/reel/DhG63ETSEuT/) | DeskDash: วิดเจ็ตบนวอลเปเปอร์ มีร้านวิดเจ็ต เลือกสไตล์แถบได้ (Dock ลอย, แถบข้าง, แถบกระจกตามเพลง) ซื้อครั้งเดียว | ต้นแบบการทำงานของ Dock ใน Aura Desk |
+| 37 | [@pinkeshpatel98](https://www.instagram.com/pinkeshpatel98/reel/DhFwi44Ba-N/) | Pinbar: วิดเจ็ต 108 ตัว 12 หมวด เลือกปักบน Dock ได้ ทดลองฟรี 7 วัน | ต้นแบบคลังวิดเจ็ตใน Aura Desk |
+
+ไม่ลงแอปทั้งสองตัว ทำความสามารถแบบเดียวกันใน Aura Desk แทน ดู [PROMPT-DOCK-MAC.md](PROMPT-DOCK-MAC.md)

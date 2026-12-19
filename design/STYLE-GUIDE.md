@@ -25,6 +25,7 @@
 | [09](gpt/09-cat-settings.png) | หน้าตั้งค่าแมว (หน้าเดียว รก) | แมว: ดูหน้าตาตัวเลือก |
 | [09-tabs](gemini/09-cat-settings-tabs.jpg) | หน้าตั้งค่าแมวแบบ 3 แท็บ (Gemini) | **แมว: ใช้การจัดวางตามภาพนี้** สีใช้ตามไฟล์นี้ เพราะภาพนี้โทนเทาเข้มกว่าแนว A |
 | [G4-1](gemini/G4-1-context-menus.jpg) | เมนูคลิกขวาบน Dock และแผงตั้งค่าวิดเจ็ตนาฬิกา (Gemini) | Dock, วิดเจ็ต (ดูข้อ 19) |
+| [G4-2](gemini/G4-2-notification-settings.jpg) | หน้าตั้งค่าการแจ้งเตือน (Gemini) | แจ้งเตือน (ค่าเริ่มต้นดู PROMPT-NOTIFY-SOCIAL ขั้น 8) |
 | [10](gpt/10-cat-sheet.png) | แผ่นตัวละครแมว | แมว |
 | [11](gpt/11-cat-storyboard.png) | แมวใช้ชีวิตบนเดสก์ท็อป | แมว |
 | [12](gpt/12-saved-desktops.png) | เดสก์ท็อปที่บันทึก (carousel) | เดสก์ท็อปที่บันทึก |

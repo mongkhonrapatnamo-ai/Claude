@@ -116,9 +116,13 @@
 
 ยังไม่มี prompt เพราะตกลงกันว่าจะทำด้วยกันทีหลัง แผนเดิมยังอยู่ใน [PLAN.md](PLAN.md) Phase 4
 
+ยกเว้นตัวเลือกเดียวที่เตรียมไว้แล้ว: **Dock แบบ Mac ใน Aura Desk** (ค่าเริ่มต้นปิด หน้าจอไม่เปลี่ยนจนกว่าจะเปิดเอง) ดู prompt และดีไซน์ที่ [PROMPT-DOCK-MAC.md](PROMPT-DOCK-MAC.md)
+
 ---
 
 ## 5. แอปแมวเดินเล่น (ทำทีหลัง)
+
+> ⚠️ prompt ข้อนี้ (Tauri) เลิกใช้แล้ว แมวย้ายไปอยู่ใน Aura Desk ใช้ [cat-pet/PROMPT-AURADESK.md](cat-pet/PROMPT-AURADESK.md) แทน
 
 ```text
 ผมมีต้นแบบแมวเดินเล่นบนหน้าจอ (desktop pet) เป็นไฟล์ HTML ไฟล์เดียว อยู่ใน repo github.com/mongkhonrapatnamo-ai/Claude branch claude/gracious-darwin-2hh83d ที่ cat-pet/index.html และสเปกอยู่ที่ cat-pet/README.md (ถ้า clone ไม่ได้ ให้บอกผม ผมจะดาวน์โหลดไฟล์มาวางให้)

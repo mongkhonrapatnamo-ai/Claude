@@ -118,6 +118,10 @@
 
 ยกเว้นตัวเลือกเดียวที่เตรียมไว้แล้ว: **Dock แบบ Mac ใน Aura Desk** (ค่าเริ่มต้นปิด หน้าจอไม่เปลี่ยนจนกว่าจะเปิดเอง) ดู prompt และดีไซน์ที่ [PROMPT-DOCK-MAC.md](PROMPT-DOCK-MAC.md)
 
+ตัวเลือกอื่นที่เตรียม prompt ไว้แล้ว (ค่าเริ่มต้นปิดทั้งหมด) ลำดับที่ทำบนคอม: แมว → Dock → แจ้งเตือน
+- **ศูนย์แจ้งเตือนของ Aura Desk + Facebook, Instagram, LINE, Discord**: [PROMPT-NOTIFY-SOCIAL.md](PROMPT-NOTIFY-SOCIAL.md)
+- **ให้ ChatGPT ออกแบบหน้าตาทั้งหมด** (Aura Desk, Dock, แจ้งเตือน, แมว): [PROMPT-DESIGN-GPT.md](PROMPT-DESIGN-GPT.md)
+
 ---
 
 ## 5. แอปแมวเดินเล่น (ทำทีหลัง)

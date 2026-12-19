@@ -122,6 +122,7 @@
 - **ศูนย์แจ้งเตือนของ Aura Desk + Facebook, Instagram, LINE, Discord**: [PROMPT-NOTIFY-SOCIAL.md](PROMPT-NOTIFY-SOCIAL.md)
 - **ให้ ChatGPT ออกแบบหน้าตาทั้งหมด** (Aura Desk, Dock, แจ้งเตือน, แมว): [PROMPT-DESIGN-GPT.md](PROMPT-DESIGN-GPT.md)
   - ✅ ทำแล้ว (19 ธ.ค.) เลือกแนว A กระจกใส โหมดมืด ภาพ 15 ภาพอยู่ใน [design/gpt/](design/gpt/) สเปกสไตล์ที่ [design/STYLE-GUIDE.md](design/STYLE-GUIDE.md)
+- **ให้ Gemini (บัญชีโรงเรียน) ช่วยตรวจ แก้ภาพ ทำโหมดสว่าง หน้าจอที่ยังขาด และต้นแบบกดเล่นได้**: [PROMPT-DESIGN-GEMINI.md](PROMPT-DESIGN-GEMINI.md)
 
 ---
 

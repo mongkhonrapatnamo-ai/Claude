@@ -1,7 +1,7 @@
 # Prompt: ศูนย์แจ้งเตือนของ Aura Desk + เชื่อม Facebook, Instagram, LINE, Discord
 
 - ทำ **หลัง** งานแมว ([cat-pet/PROMPT-AURADESK.md](cat-pet/PROMPT-AURADESK.md)) และงาน Dock ([PROMPT-DOCK-MAC.md](PROMPT-DOCK-MAC.md)) เสร็จและทดสอบผ่านแล้ว
-- ถ้าให้ GPT ออกแบบหน้าตาไว้แล้ว ([PROMPT-DESIGN-GPT.md](PROMPT-DESIGN-GPT.md) ภาพที่ 7) แนบภาพที่เลือกไปให้แชทบนคอมด้วย
+- หน้าตาที่ออกแบบไว้แล้ว: [design/STYLE-GUIDE.md](design/STYLE-GUIDE.md), [ภาพ 03 island](design/gpt/03-island.png), [ภาพ 07 ศูนย์แจ้งเตือน](design/gpt/07-notifications.png) (ระบุไว้ในกรอบแล้ว แชทบนคอมดึงจาก repo เอง)
 
 ## ทำได้แค่ไหน (อ่านก่อนส่ง)
 
@@ -90,7 +90,10 @@ Instagram, LINE, Discord เป็นตัวเลือกใน Aura Desk (D
   ถ้าเป็นการแจ้งเตือนเว็บให้เปิดเว็บนั้นในเบราว์เซอร์หลัก
 - ประหยัดเครื่อง: ตอนไม่มีการแจ้งเตือน CPU ต้องแทบเป็น 0
 
-ขั้น 3: ป๊อปอัปของ Aura Desk (ตามดีไซน์ที่ผมเลือก ถ้าไม่มีให้ใช้สไตล์ Aura Desk ปัจจุบัน)
+ขั้น 3: ป๊อปอัปของ Aura Desk
+  ดีไซน์อยู่ใน repo mongkhonrapatnamo-ai/Claude สาขา claude/gracious-darwin-2hh83d (git pull ที่ D:\catpet-src):
+  design/STYLE-GUIDE.md, design/gpt/03-island.png, design/gpt/07-notifications.png, design/gpt/14-micro-interactions.png
+  ภาพเป็นแนวทาง โลโก้แอปในภาพใช้แค่ในภาพตัวอย่าง ของจริงใช้ไอคอนที่ Windows ให้มา
 - เลือกตำแหน่งได้ 3 แบบ:
   ก) ขยายออกมาจากแถบ island ด้านบน (ค่าเริ่มต้น)
   ข) การ์ดซ้อนมุมขวาล่าง เหนือ Dock

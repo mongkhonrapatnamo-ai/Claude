@@ -9,7 +9,7 @@
 
 ส่วนของเครื่องยนต์ทำเสร็จและทดสอบแล้ว:
 - โค้ดอยู่ใน `cat-pet/engine/src/CatPet.Engine/Model/`
-- ทดสอบ 34 ข้อใน `ModelPackTests.cs` (รวมทั้งโปรเจกต์ผ่าน 104 ข้อ)
+- ทดสอบ 34 ข้อใน `ModelPackTests.cs` (รวมทั้งโปรเจกต์ผ่าน 119 ข้อ)
 
 ส่วนที่ Aura Desk ต้องทำคือหน้าโมเดลแมว ดู [PROMPT-CAT-MODELS.md](../PROMPT-CAT-MODELS.md)
 

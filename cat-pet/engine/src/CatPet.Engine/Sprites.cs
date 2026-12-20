@@ -74,6 +74,93 @@ public static class Sprites
         }
     });
 
+    static readonly Rgb BallC = Rgb.Parse("#4f9dff"), BallStripe = Rgb.Parse("#ffd34f"), White = new(255, 255, 255),
+        MouseC = Rgb.Parse("#9aa0aa"), MouseLight = Rgb.Parse("#c8ccd2"), Pink = Rgb.Parse("#ff8fa3"), Ink = Rgb.Parse("#2a2230"),
+        StringC = Rgb.Parse("#6b5a4e"), Plume1 = Rgb.Parse("#ff6f91"), Plume2 = Rgb.Parse("#ffd34f"), Plume3 = Rgb.Parse("#5fc3ff");
+
+    /// <summary>Any toy (yarn, ball, toy mouse). Anchor = the toy's centre (<see cref="Toy.X"/>, <see cref="Toy.Y"/>).</summary>
+    public static Sprite Toy(Toy t, double deviceScale = 1) => t.Kind switch
+    {
+        ToyKind.Ball => Ball(t.R, t.Angle, deviceScale),
+        ToyKind.Mouse => ToyMouse(t.R, t.Facing, Math.Abs(t.Vx) > 30 ? t.X : 0, deviceScale),
+        _ => Yarn(t.R, t.Angle, t.Vx, deviceScale),
+    };
+
+    /// <summary>The bouncy ball with a stripe that turns as it rolls. Anchor = centre.</summary>
+    public static Sprite Ball(double r, double angle, double deviceScale = 1) => Make(-r - 2, -r - 2, r + 2, r + 2, deviceScale, p =>
+    {
+        p.FillCircle(0, 0, r, BallC);
+        double c = Math.Cos(angle), s = Math.Sin(angle);
+        p.LineWidth = r * .55;
+        p.StrokeLine(-c * r * .82, -s * r * .82, c * r * .82, s * r * .82, BallStripe);
+        p.FillCircle(-r * .35, -r * .4, r * .22, White, .65);
+    });
+
+    /// <summary>The grey toy mouse with a pink tail, facing ±1. <paramref name="wiggle"/> (any changing number) swings the tail. Anchor = centre.</summary>
+    public static Sprite ToyMouse(double r, int facing, double wiggle = 0, double deviceScale = 1) => Make(-r * 2.8, -r * 1.1, r * 2.8, r + 2, deviceScale, p =>
+    {
+        int f = facing < 0 ? -1 : 1;
+        double sw = Math.Sin(wiggle * .15) * r * .35;
+        p.LineWidth = Math.Max(1.2, r * .2);
+        p.StrokePolyline(Painter.Quad(-f * r * 1.1, r * .45, -f * r * 1.9, r * .9 + sw, -f * r * 2.6, r * .1 - sw), Pink);
+        p.FillEllipse(0, r * .2, r * 1.25, r * .72, MouseC);
+        p.FillEllipse(f * r * .95, r * .32, r * .62, r * .45, MouseC);
+        p.FillCircle(f * r * .4, -r * .42, r * .4, MouseLight);
+        p.FillCircle(f * r * .4, -r * .42, r * .2, Pink);
+        p.FillCircle(f * r * 1.55, r * .35, r * .17, Pink);
+        p.FillCircle(f * r * .98, r * .1, r * .13, Ink);
+    });
+
+    /// <summary>
+    /// The feather wand: the string from the cursor to a bunch of feathers. Anchor = the cursor (<see cref="WandToy.AnchorX"/>,
+    /// <see cref="WandToy.AnchorY"/>).
+    /// </summary>
+    public static Sprite Wand(WandToy w, double deviceScale = 1)
+    {
+        double fx = w.X - w.AnchorX, fy = w.Y - w.AnchorY;
+        double dist = Math.Sqrt(fx * fx + fy * fy), slack = Math.Max(0, w.Length - dist);
+        double ang = dist > 1 ? Math.Atan2(fy, fx) : Math.PI / 2;
+        double x0 = Math.Min(0, fx) - 28, x1 = Math.Max(0, fx) + 28, y0 = Math.Min(0, fy) - 28, y1 = Math.Max(0, fy) + 28 + slack * .5;
+        return Make(x0, y0, x1, y1, deviceScale, p =>
+        {
+            p.LineWidth = 1.5;
+            p.StrokePolyline(Painter.Quad(0, 0, fx / 2, fy / 2 + slack * .5, fx, fy), StringC);
+            p.FillCircle(0, 0, 2.2, StringC);
+            double c = Math.Cos(ang), s = Math.Sin(ang);
+            (double, double) R(double lx, double ly) => (fx + lx * c - ly * s, fy + lx * s + ly * c);
+            Rgb[] cols = [Plume2, Plume1, Plume3];
+            for (int i = -1; i <= 1; i++)
+            {
+                double spread = i * .45;
+                var pts = new List<(double, double)>(16);
+                for (int k = 0; k < 16; k++)
+                {
+                    double t = k * Math.PI * 2 / 16, lx = 12 + Math.Cos(t) * 12, ly = Math.Sin(t) * 4;
+                    double rx = lx * Math.Cos(spread) - ly * Math.Sin(spread), ry = lx * Math.Sin(spread) + ly * Math.Cos(spread);
+                    pts.Add(R(rx, ry));
+                }
+                p.FillPolygon(pts, cols[i + 1]);
+            }
+            var (bx, by) = R(0, 0);
+            p.FillCircle(bx, by, 3, Plume1);
+        });
+    }
+
+    /// <summary>
+    /// Furniture behind the cats, as pixel art. Anchor = the item's foot (<see cref="Decor.X"/>, <see cref="Decor.Y"/>).
+    /// <paramref name="time"/> (e.g. <see cref="CatWorld.Time"/>) swings the hanging pom-poms and the grass.
+    /// </summary>
+    public static Sprite DecorBack(Decor d, double deviceScale = 1, double time = 0) => DecorShapes.Back(d.Kind, time).ToSprite(d.Pixel * deviceScale);
+
+    /// <summary>
+    /// The part of the furniture in front of the cat inside (the box's front), or null. Draw it over <see cref="Decor.Occupant"/>
+    /// only, e.g. into that cat's frame with <see cref="CatFrame.Draw"/>. Same anchor as <see cref="DecorBack"/>.
+    /// </summary>
+    public static Sprite? DecorFront(Decor d, double deviceScale = 1) => DecorShapes.Front(d.Kind)?.ToSprite(d.Pixel * deviceScale);
+
+    /// <summary>A preview of a kind of furniture for a menu (one decor pixel = <paramref name="pixel"/> device pixels).</summary>
+    public static Sprite DecorIcon(DecorKind kind, double pixel = 1) => DecorShapes.Back(kind, 0).ToSprite(pixel);
+
     /// <summary>The laser dot. Anchor = centre.</summary>
     public static Sprite LaserDot(double deviceScale = 1) => Make(-12, -12, 12, 12, deviceScale, p =>
         p.FillRadial(0, 0, 11, d => d < .35

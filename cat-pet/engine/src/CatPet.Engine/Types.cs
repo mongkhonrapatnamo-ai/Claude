@@ -5,6 +5,14 @@ public enum CatState
 {
     Idle, Walk, Run, Sit, Loaf, Sleep, Groom, Stretch, Yawn, Meow, Knead, Hunt,
     JumpUp, JumpDown, Eat, Play, Laser, Follow, Come, Pet, Held, Fall,
+    /// <summary>Chasing, swatting and leaping at the feather wand on the cursor.</summary>
+    Wand,
+    /// <summary>On the way to a favourite spot (a bed, a box, the top of the cat tree); then does <see cref="Cat"/>'s next plan there.</summary>
+    GoTo,
+    /// <summary>Scratching the scratching post.</summary>
+    Scratch,
+    /// <summary>Nibbling the cat grass.</summary>
+    Nibble,
 }
 
 /// <summary>Kinds of walkable surface the host reports.</summary>
@@ -20,6 +28,8 @@ public enum SurfaceKind
     Dock,
     /// <summary>The top edge of the Aura Desk island bar.</summary>
     Island,
+    /// <summary>A shelf or cushion of cat furniture (<see cref="Decor"/>); made by the world, not reported by the host.</summary>
+    Decor,
 }
 
 /// <summary>
@@ -91,17 +101,97 @@ public sealed class Bowl
     internal string SpanId = "";
 }
 
-/// <summary>The ball of yarn: centre (X, Y), radius R, rolling angle.</summary>
-public sealed class Yarn
+public enum ToyKind
 {
+    /// <summary>Ball of yarn (ไหมพรม): rolls and bounces a little.</summary>
+    Yarn,
+    /// <summary>Bouncy ball (ลูกบอล): bounces high and rolls far.</summary>
+    Ball,
+    /// <summary>Toy mouse (หนูของเล่น): slides along and sometimes scurries off by itself.</summary>
+    Mouse,
+}
+
+/// <summary>A toy on the desktop: centre (X, Y), radius R, rolling angle. Cats bat it; the user can pick it up and throw it.</summary>
+public class Toy
+{
+    internal Toy(ToyKind kind, int id) { Kind = kind; Id = id; }
+    public int Id { get; }
+    public ToyKind Kind { get; }
     public double X { get; internal set; }
     public double Y { get; internal set; }
     public double Vx { get; internal set; }
     public double Vy { get; internal set; }
     public double R { get; internal set; } = 9;
     public double Angle { get; internal set; }
+    /// <summary>True while the user holds it with the pointer.</summary>
+    public bool IsHeld { get; internal set; }
+    /// <summary>+1 or -1: which way a toy mouse faces.</summary>
+    public int Facing { get; internal set; } = 1;
     internal Span? On;
+    internal double Scurry, Rest;
 }
+
+/// <summary>The ball of yarn from <see cref="CatWorld.ToggleYarn"/> (one of <see cref="CatWorld.Toys"/>).</summary>
+public sealed class Yarn : Toy
+{
+    internal Yarn(int id) : base(ToyKind.Yarn, id) { }
+}
+
+/// <summary>
+/// The feather wand (ไม้ตกแมว): a feather on a string hanging from the cursor. It swings as the cursor moves; cats chase,
+/// swat and leap at it. (AnchorX, AnchorY) is the cursor, (X, Y) the feather.
+/// </summary>
+public sealed class WandToy
+{
+    public bool On { get; internal set; }
+    public bool Visible { get; internal set; }
+    public double AnchorX { get; internal set; }
+    public double AnchorY { get; internal set; }
+    public double X { get; internal set; }
+    public double Y { get; internal set; }
+    internal double Vx, Vy;
+    /// <summary>String length in world units.</summary>
+    public double Length { get; internal set; } = 70;
+}
+
+public enum DecorKind
+{
+    /// <summary>Cat tree / cat condo (คอนโดแมว): three shelves to climb, a cushion on top.</summary>
+    CatTree,
+    /// <summary>Cushion bed (เบาะนอน).</summary>
+    Bed,
+    /// <summary>Cardboard box (กล่องกระดาษ): cats climb in and sit with only the head showing.</summary>
+    Box,
+    /// <summary>Scratching post (ที่ลับเล็บ).</summary>
+    Scratcher,
+    /// <summary>Pot of cat grass (หญ้าแมว) to nibble.</summary>
+    CatGrass,
+}
+
+/// <summary>
+/// Cat furniture standing on a floor at (X, Y), X = centre. Size follows <see cref="CatWorld.Scale"/>: one decor pixel is
+/// <see cref="Pixel"/> world units. Draw <see cref="Sprites.DecorBack"/> behind the cats and, when <see cref="Occupant"/> is set,
+/// <see cref="Sprites.DecorFront"/> in front of them.
+/// </summary>
+public sealed class Decor
+{
+    internal Decor(string id, DecorKind kind) { Id = id; Kind = kind; }
+    public string Id { get; }
+    public DecorKind Kind { get; }
+    public double X { get; internal set; }
+    public double Y { get; internal set; }
+    /// <summary>World units per decor pixel (3 × the world's size setting).</summary>
+    public double Pixel { get; internal set; } = 3;
+    public double Width => DecorShapes.Size(Kind).W * Pixel;
+    public double Height => DecorShapes.Size(Kind).H * Pixel;
+    /// <summary>The cat inside (box) or on the cushion (bed), if any.</summary>
+    public Cat? Occupant { get; internal set; }
+    internal readonly List<Span> Spans = [];
+    internal int Monitor;
+}
+
+/// <summary>Where a piece of furniture stands, for saving and loading the layout (see <see cref="CatWorld.SaveDecor"/>).</summary>
+public sealed record DecorPlacement(string Id, DecorKind Kind, double X);
 
 /// <summary>The laser dot. When on, it follows the cursor.</summary>
 public sealed class LaserDot
@@ -114,7 +204,7 @@ public sealed class LaserDot
 
 public enum PointerAction { Down, Move, Up, Cancel }
 
-public enum CatCommand { Feed, ToggleYarn, ToggleLaser, Call }
+public enum CatCommand { Feed, ToggleYarn, ToggleLaser, Call, ToggleWand, AddBall, AddMouse, ClearToys }
 
 /// <summary>Internal walkable span: a platform, or a ground (several monitors at the same height are merged).</summary>
 internal sealed class Span
@@ -127,6 +217,9 @@ internal sealed class Span
     public double EdgeX0, EdgeX1;
     public double Y;
     public int Monitor;
+    /// <summary>The furniture this shelf belongs to (Kind = Decor), and which shelf it is (0 = lowest).</summary>
+    public Decor? Decor;
+    public int Level;
     public bool IsGround => Kind == SurfaceKind.Ground;
     public double Width => EdgeX1 - EdgeX0;
 }

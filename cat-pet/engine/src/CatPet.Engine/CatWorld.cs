@@ -45,7 +45,6 @@ public sealed partial class CatWorld
     public IReadOnlyList<Cat> Cats => _cats;
     public IReadOnlyList<Particle> Particles => _parts;
     public Bowl? Bowl { get; private set; }
-    public Yarn? Yarn { get; private set; }
     public LaserDot Laser { get; } = new();
     /// <summary>True while any cat purrs (also reported by PurrStart/PurrStop events).</summary>
     public bool IsPurring => _purring;
@@ -62,7 +61,13 @@ public sealed partial class CatWorld
     public double Scale
     {
         get => _scale;
-        set { _scale = M.Clamp(value, .5, 2); foreach (var c in _cats) c.Refresh(); }
+        set
+        {
+            _scale = M.Clamp(value, .5, 2);
+            RelayoutDecor();
+            RebuildAll();
+            foreach (var c in _cats) c.Refresh();
+        }
     }
 
     /// <summary>A frame rate that is enough for what is happening: low when every cat rests and nothing moves.</summary>
@@ -70,7 +75,7 @@ public sealed partial class CatWorld
     {
         get
         {
-            if (Yarn is not null || Laser.On || _parts.Count > 0) return 60;
+            if (_toys.Count > 0 || Wand.On || Laser.On || _parts.Count > 0) return 60;
             foreach (var c in _cats)
                 if (c.IsAirborne || c.State is not (CatState.Sleep or CatState.Loaf or CatState.Sit) || c.Bubble is not null) return 60;
             return 20;
@@ -110,6 +115,8 @@ public sealed partial class CatWorld
     public bool RemoveCat(Cat c)
     {
         if (_drag?.Cat == c) _drag = null;
+        if (c.InBox is { } bx && bx.Occupant == c) bx.Occupant = null;
+        c.InBox = c.IntoBox = null;
         bool ok = _cats.Remove(c);
         UpdatePurr();
         return ok;
@@ -119,7 +126,9 @@ public sealed partial class CatWorld
     public void Place(Cat c, double x, string? surfaceId = null, CatState state = CatState.Sit)
     {
         c.IsAirborne = false; c.Vx = c.Vy = 0;
-        if (surfaceId is not null && _plats.TryGetValue(surfaceId, out var s))
+        if (c.InBox is { } bx && bx.Occupant == c) bx.Occupant = null;
+        c.InBox = c.IntoBox = null;
+        if (surfaceId is not null && Plat(surfaceId) is { } s)
         {
             c.PlatformId = s.Id; c.X = M.Clamp(x, s.X0, s.X1); c.Y = s.Y;
         }
@@ -171,7 +180,8 @@ public sealed partial class CatWorld
             if (_plats.TryGetValue(c.PlatformId, out var p) && old.TryGetValue(c.PlatformId, out var o) && Math.Abs(p.Width - o.W) < 1)
                 c.X += p.EdgeX0 - o.X0;
         }
-        if (Yarn?.On is { IsGround: false } on) Yarn.On = _plats.GetValueOrDefault(on.Id);
+        foreach (var t in _toys)
+            if (t.On is { IsGround: false } on) t.On = Plat(on.Id);
     }
 
     void RebuildGrounds()
@@ -196,10 +206,11 @@ public sealed partial class CatWorld
         _grounds = merged;
         MinX = merged.Min(g => g.EdgeX0); MaxX = merged.Max(g => g.EdgeX1);
         Top = _screens.Count > 0 ? _screens.Min(s => s.Bounds.Y0) : merged.Min(g => g.Y) - 1080;
+        RelayoutDecor();
         RebuildAll();
     }
 
-    void RebuildAll() => _all = [.. _grounds, .. _plats.Values];
+    void RebuildAll() => _all = [.. _grounds, .. _plats.Values, .. _decorSpans.Values];
 
     internal double MinX, MaxX, Top;
     internal IReadOnlyList<Span> Surfs => _all;
@@ -219,10 +230,10 @@ public sealed partial class CatWorld
     }
 
     internal Span? FindSpan(string? id) =>
-        id is null ? null : _plats.TryGetValue(id, out var p) ? p : _grounds.FirstOrDefault(g => g.Id == id);
+        id is null ? null : Plat(id) ?? _grounds.FirstOrDefault(g => g.Id == id);
 
     internal Span SurfOf(Cat c) =>
-        c.PlatformId is not null && _plats.TryGetValue(c.PlatformId, out var p) ? p : GroundAt(c.X);
+        c.PlatformId is not null && Plat(c.PlatformId) is { } p ? p : GroundAt(c.X);
 
     internal double ScreenHeightAt(double x)
     {
@@ -278,6 +289,17 @@ public sealed partial class CatWorld
         {
             case PointerAction.Down:
             {
+                // A press while an earlier drag never got its release (lost capture): put down what was held.
+                if (_drag is { } old)
+                {
+                    _drag = null;
+                    if (old.Holding && old.Cat.State == CatState.Held)
+                    {
+                        old.Cat.Ignore = null; old.Cat.AirT = 0; old.Cat.IsAirborne = true; old.Cat.Vx = old.Cat.Vy = 0;
+                        SetState(old.Cat, CatState.Fall);
+                    }
+                }
+                if (_toyDrag is not null) ToyPointer(PointerAction.Cancel, x, y, t);
                 var c = HitTest(x, y);
                 if (c is not null)
                 {
@@ -286,12 +308,14 @@ public sealed partial class CatWorld
                     c.TagTime = 2;
                     return true;
                 }
+                if (GrabToy(x, y, isTouch, t)) return true;
                 if (Laser.On) { Laser.Visible = true; Laser.X = x; Laser.Y = y; }
                 return false;
             }
             case PointerAction.Move:
             {
                 if (Laser.On && _drag is null) { Laser.Visible = true; Laser.X = x; Laser.Y = y; }
+                if (_toyDrag is not null) return ToyPointer(action, x, y, t);
                 if (_drag is null) return false;
                 _drag.History.Add((t, x, y));
                 while (_drag.History.Count > 2 && t - _drag.History[0].T > .1) _drag.History.RemoveAt(0);
@@ -311,9 +335,10 @@ public sealed partial class CatWorld
             }
             default:
             {
+                if (Laser.On && isTouch) Laser.Visible = false;
+                if (_toyDrag is not null) return ToyPointer(action, x, y, t);
                 var d = _drag;
                 _drag = null;
-                if (Laser.On && isTouch) Laser.Visible = false;
                 if (d is null) return false;
                 var c = d.Cat;
                 if (!d.Holding)
@@ -364,6 +389,10 @@ public sealed partial class CatWorld
             case CatCommand.ToggleYarn: ToggleYarn(); break;
             case CatCommand.ToggleLaser: ToggleLaser(); break;
             case CatCommand.Call: Call(); break;
+            case CatCommand.ToggleWand: ToggleWand(); break;
+            case CatCommand.AddBall: AddToy(ToyKind.Ball); break;
+            case CatCommand.AddMouse: AddToy(ToyKind.Mouse); break;
+            case CatCommand.ClearToys: ClearToys(); break;
         }
     }
 
@@ -380,18 +409,11 @@ public sealed partial class CatWorld
     /// <summary>Takes the bowl away.</summary>
     public void RemoveBowl() => Bowl = null;
 
-    public void ToggleYarn()
-    {
-        if (Yarn is not null) { Yarn = null; return; }
-        var g = PrimaryGround;
-        Yarn = new Yarn { X = Range(g.X0 + g.Width * .3, g.X0 + g.Width * .7), Y = Top + 30, Vx = Range(-90, 90), Vy = 0, R = 9 };
-        foreach (var c in _cats)
-            if (c.Profile.Play > .3 && c.State is not (CatState.Sleep or CatState.Held) && !c.IsAirborne) SetState(c, CatState.Play);
-    }
-
+    /// <summary>Turns the laser dot on or off (the feather wand goes off while it is on).</summary>
     public void ToggleLaser()
     {
         Laser.On = !Laser.On;
+        if (Laser.On && Wand.On) ToggleWand();
         if (!Laser.On) Laser.Visible = false;
         else if (_curIn) { Laser.Visible = true; Laser.X = _curX; Laser.Y = _curY; }
     }
@@ -483,8 +505,19 @@ public sealed partial class CatWorld
                 if (c.State == CatState.Sleep && c.Needs.Energy < 40) continue;
                 SetState(c, CatState.Laser);
             }
-        if (Yarn is { } y) StepYarn(y, dt);
+        if (Wand.On && Wand.Visible)
+            foreach (var c in _cats)
+            {
+                if (c.State is CatState.Wand or CatState.Held or CatState.Fall or CatState.Pet or CatState.Eat || c.IsAirborne) continue;
+                if (c.Needs.Energy < 25 || c.Profile.Play <= .15 || (c.State == CatState.Sleep && c.Needs.Energy < 50)) continue;
+                // Cats notice it one by one; a cat resting in a box, a bed or up the cat tree takes longer to get up.
+                bool comfy = c.State is CatState.Sleep or CatState.Loaf || c.InBox is not null || Plat(c.PlatformId)?.Decor is not null;
+                if (Rng.NextDouble() < dt * (comfy ? .25 : 2) * (.3 + c.Profile.Play)) SetState(c, CatState.Wand);
+            }
+        foreach (var t in _toys) StepToy(t, dt);
         foreach (var c in _cats.ToArray()) StepCat(c, dt);
+        StepWand(dt);
+        UpdateOccupants();
 
         var hov = _curIn && _drag is null && !_curTouch ? HitTest(_curX, _curY) : null;
         foreach (var c in _cats)
@@ -505,36 +538,12 @@ public sealed partial class CatWorld
         UpdatePurr();
     }
 
-    void StepYarn(Yarn y, double dt)
-    {
-        double py = y.Y;
-        y.Vy += Gravity * dt; y.X += y.Vx * dt; y.Y += y.Vy * dt; y.Angle += y.Vx * dt / y.R;
-        Span? on = null;
-        if (y.Vy >= 0)
-        {
-            Span? best = null;
-            foreach (var s in _all)
-                if (py + y.R <= s.Y + 2 && y.Y + y.R >= s.Y && y.X > s.X0 - 2 && y.X < s.X1 + 2 && (best is null || s.Y < best.Y)) best = s;
-            if (best is not null)
-            {
-                y.Y = best.Y - y.R;
-                y.Vy = y.Vy > 120 ? -y.Vy * .35 : 0;
-                on = best;
-            }
-        }
-        y.On = on;
-        if (on is not null && y.Vy == 0) y.Vx *= Math.Pow(.2, dt);
-        if (y.X < MinX + y.R) { y.X = MinX + y.R; y.Vx = Math.Abs(y.Vx) * .6; }
-        if (y.X > MaxX - y.R) { y.X = MaxX - y.R; y.Vx = -Math.Abs(y.Vx) * .6; }
-        var g = GroundAt(y.X);
-        if (y.Y > g.Y - y.R) { y.Y = g.Y - y.R; y.Vy = 0; y.On = g; }
-    }
-
     void StepCat(Cat c, double dt)
     {
         var n = c.Needs;
         bool active = c.State is CatState.Walk or CatState.Run or CatState.Play or CatState.Laser or CatState.Hunt
-            or CatState.JumpUp or CatState.JumpDown or CatState.Follow or CatState.Come;
+            or CatState.JumpUp or CatState.JumpDown or CatState.Follow or CatState.Come or CatState.Wand or CatState.GoTo
+            or CatState.Scratch;
         n.Energy = M.Clamp(n.Energy - (active ? .5 : .1) * dt * (_night ? 1.25 : 1), 0, 100);
         n.Food = M.Clamp(n.Food - .09 * dt, 0, 100);
         n.Fun = M.Clamp(n.Fun - .2 * dt, 0, 100);
@@ -564,6 +573,11 @@ public sealed partial class CatWorld
             if (c.X < MinX + 10) { c.X = MinX + 10; c.Vx = Math.Abs(c.Vx) * .3; }
             if (c.X > MaxX - 10) { c.X = MaxX - 10; c.Vx = -Math.Abs(c.Vx) * .3; }
             if (c.Y < Top - 150) { c.Y = Top - 150; c.Vy = Math.Max(0, c.Vy); }
+            if (c.IntoBox is { } ib && c.Vy > 0)
+            {
+                if (!_decor.Contains(ib) || (ib.Occupant is not null && ib.Occupant != c)) c.IntoBox = null;
+                else if (c.Y >= ib.Y - BoxFloor(ib) && Math.Abs(c.X - ib.X) < ib.Width / 2) { EnterBox(c, ib); return; }
+            }
             if (c.Vy > 0)
             {
                 Span? best = null;
@@ -580,9 +594,14 @@ public sealed partial class CatWorld
         }
 
         if (c.LandT > 0) c.LandT -= dt;
-        if (c.PlatformId is not null)
+        if (c.InBox is { } box)
         {
-            if (!_plats.TryGetValue(c.PlatformId, out var p))
+            if (_decor.Contains(box)) { c.PlatformId = null; c.X = box.X; c.Y = box.Y - BoxFloor(box); }
+            else c.InBox = null;
+        }
+        if (c.InBox is null && c.PlatformId is not null)
+        {
+            if (Plat(c.PlatformId) is not { } p)
             {
                 StartFall(c, c.PlatformId);
                 return;
@@ -590,7 +609,7 @@ public sealed partial class CatWorld
             c.Y = p.Y;
             if (c.X < p.EdgeX0 + 2 || c.X > p.EdgeX1 - 2) { StartFall(c, p.Id); return; }
         }
-        if (c.PlatformId is null)
+        if (c.PlatformId is null && c.InBox is null)
         {
             var g = GroundAt(c.X);
             c.Y = g.Y;
@@ -610,8 +629,40 @@ public sealed partial class CatWorld
     void Land(Cat c, Span s)
     {
         c.IsAirborne = false; c.Y = s.Y; c.PlatformId = s.IsGround ? null : s.Id;
-        c.Vx = 0; c.Vy = 0; c.LandT = .16; c.Ignore = null;
+        c.Vx = 0; c.Vy = 0; c.LandT = .16; c.Ignore = null; c.IntoBox = null;
+        bool keep = c.KeepState;
+        c.KeepState = false;
+        if (keep) return;
         if (!HasLand(c.State) || OnLand(c)) Next(c);
+    }
+
+    /// <summary>How high above the floor a cat sits inside a box (on the folded flaps), so its head shows over the front.</summary>
+    static double BoxFloor(Decor box) => 4 * box.Pixel;
+
+    void EnterBox(Cat c, Decor box)
+    {
+        c.IntoBox = null; c.IsAirborne = false; c.Vx = c.Vy = 0; c.Ignore = null; c.PlatformId = null;
+        c.InBox = box; box.Occupant = c;
+        c.X = box.X; c.Y = box.Y - BoxFloor(box); c.LandT = .16;
+        if (c.State == CatState.GoTo) c.After = c.Data.Then ?? CatState.Sit;
+        Next(c);
+    }
+
+    /// <summary>States a cat may do sitting in a box; any other makes it hop out first.</summary>
+    static bool InBoxOk(CatState s) => s is CatState.Idle or CatState.Sit or CatState.Loaf or CatState.Sleep or CatState.Groom
+        or CatState.Stretch or CatState.Yawn or CatState.Meow or CatState.Knead or CatState.Pet;
+
+    void LeaveBox(Cat c, Decor box, bool hop)
+    {
+        c.InBox = null;
+        if (box.Occupant == c) box.Occupant = null;
+        c.NoBoxUntil = Time + 30;
+        if (!hop) return;
+        int side = Rng.NextDouble() < .5 ? -1 : 1;
+        var g = GroundAt(box.X);
+        double tx = M.Clamp(box.X + side * (box.Width / 2 + c.Half * .8), g.X0 + 10, g.X1 - 10);
+        JumpTo(c, tx, g.Y, .42);
+        c.KeepState = true;
     }
 
     /// <summary>Walk toward tx on the current surface; true when there.</summary>

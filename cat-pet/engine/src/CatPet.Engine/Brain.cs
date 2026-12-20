@@ -7,16 +7,19 @@ public sealed partial class CatWorld
     {
         [CatState.Idle] = (1.5, 4), [CatState.Sit] = (4, 10), [CatState.Loaf] = (6, 14), [CatState.Sleep] = (16, 36),
         [CatState.Groom] = (4, 8), [CatState.Stretch] = (2.8, 2.8), [CatState.Yawn] = (1.8, 1.8), [CatState.Meow] = (1.3, 1.3),
-        [CatState.Knead] = (4, 7), [CatState.Follow] = (8, 14),
+        [CatState.Knead] = (4, 7), [CatState.Follow] = (8, 14), [CatState.Scratch] = (3, 5), [CatState.Nibble] = (3, 6),
     };
 
     static bool HasDur(CatState s) => Durations.ContainsKey(s);
 
     static bool HasLand(CatState s) =>
-        s is CatState.Hunt or CatState.JumpUp or CatState.JumpDown or CatState.Play or CatState.Laser or CatState.Fall;
+        s is CatState.Hunt or CatState.JumpUp or CatState.JumpDown or CatState.Play or CatState.Laser or CatState.Fall
+            or CatState.Wand or CatState.GoTo;
 
     internal void SetState(Cat c, CatState s)
     {
+        if (c.InBox is { } bx && !InBoxOk(s)) LeaveBox(c, bx, hop: s is not (CatState.Held or CatState.Fall) && !c.IsAirborne);
+        if (s != CatState.GoTo) c.IntoBox = null;
         Exit(c);
         c.State = s; c.T = 0; c.Data = new StateData();
         c.Dur = Durations.TryGetValue(s, out var d) ? Range(d.Min, d.Max) : 0;
@@ -33,8 +36,17 @@ public sealed partial class CatWorld
     {
         var n = c.Needs; var P = c.Profile;
         double calm = ReducedMotion ? .4 : 1;
-        var o = new List<(CatState S, double W)>();
-        void Add(CatState s, double w) { if (w > 0) o.Add((s, s == c.State ? w * .3 : w)); }
+        bool inBox = c.InBox is not null;
+        var cur = c.PlatformId is null ? null : Plat(c.PlatformId);
+        bool onDecor = cur?.Decor is not null;
+        var o = new List<(CatState S, double W, Action? Go)>();
+        void Add(CatState s, double w, Action? go = null)
+        {
+            if (w <= 0) return;
+            if (go is null && s == c.State) w *= .3;
+            if (go is null && inBox && InBoxOk(s)) w *= 2.5; // a cat in a box likes to stay a while
+            o.Add((s, w, go));
+        }
         Add(CatState.Sleep, Math.Pow((100 - n.Energy) / 100, 1.5) * 4 * (.5 + P.Lazy) * (_night ? 2 : 1));
         Add(CatState.Loaf, .5 * (.3 + P.Lazy)); Add(CatState.Sit, .9); Add(CatState.Idle, .5);
         Add(CatState.Walk, 1.4 * (.3 + P.Curious) * (.25 + n.Energy / 100) * calm);
@@ -43,17 +55,28 @@ public sealed partial class CatWorld
         Add(CatState.Meow, .5 * P.Talk + (n.Food < 30 ? 1.2 * P.Talk + .4 : 0));
         Add(CatState.Knead, .3 * P.Cuddle * (n.Love > 50 ? 1 : .4));
         Add(CatState.Hunt, .35 * P.Play * (n.Energy > 35 ? 1 : .2) * calm);
-        if (c.PlatformId is null && UpTargets(c).Count > 0) Add(CatState.JumpUp, .55 * P.Curious * (n.Energy > 30 ? 1 : .3) * calm);
-        if (c.PlatformId is not null) Add(CatState.JumpDown, .6);
-        else if (DownSide(c) != 0) Add(CatState.JumpDown, .15 * calm);
+        if ((c.PlatformId is null || onDecor) && !inBox && UpTargets(c).Count > 0)
+            Add(CatState.JumpUp, (onDecor ? 1.1 : .55) * P.Curious * (n.Energy > 30 ? 1 : .3) * calm);
+        if (c.PlatformId is not null) Add(CatState.JumpDown, onDecor ? .3 : .6);
+        else if (!inBox && DownSide(c) != 0) Add(CatState.JumpDown, .15 * calm);
         if (Bowl is { Food: > 0 }) Add(CatState.Eat, Math.Pow((100 - n.Food) / 100, 1.2) * 5);
-        if (Yarn is not null) Add(CatState.Play, ((100 - n.Fun) / 100 + .2) * 3 * P.Play * (n.Energy > 20 ? 1 : .2));
+        if (_toys.Count > 0) Add(CatState.Play, ((100 - n.Fun) / 100 + .2) * 3 * P.Play * (n.Energy > 20 ? 1 : .2));
         if (FollowCursor && CursorRecent(2)) Add(CatState.Follow, P.Cuddle * (n.Love < 70 ? 1.2 : .5));
+        if (c.PlatformId is null && !inBox) AddSpots(c, Add, calm);
         double r = Rng.NextDouble() * o.Sum(x => x.W);
-        foreach (var (s, w) in o)
+        foreach (var (s, w, go) in o)
         {
             r -= w;
-            if (r <= 0) { SetState(c, s); return; }
+            if (r > 0) continue;
+            if (go is not null) { go(); return; }
+            // A cat about to nap often goes to its bed, box or the top of the cat tree first.
+            if (s is CatState.Sleep or CatState.Loaf && c.PlatformId is null && !inBox && _decor.Count > 0 && RestSpot(c) is { } spot && Rng.NextDouble() < .75)
+            {
+                GoToSpot(c, spot.Dec, spot.SpanId, s);
+                return;
+            }
+            SetState(c, s);
+            return;
         }
         SetState(c, CatState.Sit);
     }
@@ -65,8 +88,14 @@ public sealed partial class CatWorld
         var list = new List<Span>();
         foreach (var s in _all)
         {
-            if (s == cur || s.Width < 60) continue;
-            if (s.Y >= cur.Y - 40 || cur.Y - s.Y > MaxJumpUp) continue;
+            if (s == cur) continue;
+            double rise = cur.Y - s.Y;
+            if (s.Decor is { } dec)
+            {
+                // Furniture is climbed one shelf at a time; a bed is a small hop.
+                if (rise < 2 * dec.Pixel || rise > 40 * dec.Pixel) continue;
+            }
+            else if (s.Width < 60 || rise <= 40 || rise > MaxJumpUp) continue;
             if (s.EdgeX1 < cur.X0 - 80 || s.EdgeX0 > cur.X1 + 80) continue;
             list.Add(s);
         }
@@ -147,6 +176,7 @@ public sealed partial class CatWorld
             }
             case CatState.Play:
                 d.N = 0; d.Max = (int)Range(3, 7); d.Bat = 0; d.Cool = 0;
+                d.Toy = ToyFor(c);
                 break;
             case CatState.Come:
             {
@@ -177,6 +207,16 @@ public sealed partial class CatWorld
             case CatState.Play:
             case CatState.Laser:
                 return false;
+            case CatState.Wand:
+                c.Data.Cr = 0;
+                return false;
+            case CatState.GoTo:
+            {
+                var d = c.Data;
+                d.At = false; d.Jumped = false; c.T = 0;
+                if (d.Target is not null && c.PlatformId == d.Target) { c.After = d.Then ?? CatState.Sit; return true; }
+                return false;
+            }
             default:
                 return true;
         }
@@ -229,7 +269,9 @@ public sealed partial class CatWorld
                 if (c.T > .4)
                 {
                     d.Jumped = true;
-                    JumpTo(c, M.Clamp(c.X + c.Facing * 60, w.EdgeX0 + 24, w.EdgeX1 - 24), w.Y, M.Clamp(.45 + (c.Y - w.Y) / 1100, .45, .75));
+                    double inset = Math.Min(24, w.Width * .3), rise = c.Y - w.Y;
+                    double T = w.Decor is not null && rise < 30 ? .3 : M.Clamp(.45 + rise / 1100, .45, .75);
+                    JumpTo(c, M.Clamp(c.X + c.Facing * 60, w.EdgeX0 + inset, w.EdgeX1 - inset), w.Y, T);
                 }
                 return false;
             }
@@ -282,9 +324,24 @@ public sealed partial class CatWorld
 
             case CatState.Play:
             {
-                if (Yarn is not { } y) return true;
+                if (d.Toy is not { } y || !_toys.Contains(y))
+                {
+                    d.Toy = ToyFor(c);
+                    if (d.Toy is null) return true;
+                    y = d.Toy;
+                }
                 var s = SurfOf(c);
                 d.Cool = Math.Max(0, d.Cool - dt);
+                if (y.IsHeld)
+                {
+                    // Watches the toy in the user's hand, ready to chase it.
+                    d.Bat = 0; d.LookUp = true;
+                    double hx = y.X - c.X;
+                    if (Math.Abs(hx) > 160) Go(c, y.X - Math.Sign(hx) * 100, c.K * 30, dt);
+                    else c.Facing = hx >= 0 ? 1 : -1;
+                    return c.T > 25;
+                }
+                d.LookUp = false;
                 if (y.On is { } tg && y.Vy == 0 && tg.Id != s.Id && Math.Abs(tg.Y - s.Y) > 20)
                 {
                     if (d.Cool > 0) return false;
@@ -298,19 +355,36 @@ public sealed partial class CatWorld
                 double reach = (c.D.Bl + c.D.Rh * 1.6 + c.Id % 3 * 3) * c.K, dx = y.X - c.X; // a little apart per cat
                 if (Math.Abs(dx) > reach + 6 && d.Bat <= 0)
                 {
-                    Go(c, y.X - Math.Sign(dx) * reach, c.K * (Math.Abs(dx) > 140 ? 46 : 16), dt);
+                    bool rolling = Math.Abs(y.Vx) > 40 && Math.Sign(y.Vx) == Math.Sign(dx); // running away: run after it
+                    Go(c, y.X - Math.Sign(dx) * reach, c.K * (rolling ? 55 : Math.Abs(dx) > 140 ? 46 : 16), dt);
                     return false;
                 }
                 c.Facing = dx > 0 ? 1 : -1;
                 if (d.Bat <= 0 && Math.Abs(y.Y + y.R - c.Y) < 40)
                 {
                     d.Bat = .3; d.N++;
-                    y.Vx = c.Facing * Range(140, 300); y.Vy = -Range(120, 300);
+                    Kick(c, y);
                     n.Fun = Math.Min(100, n.Fun + 14);
                     if (Rng.NextDouble() < .3) Meow(c, 1.2);
                 }
                 return (d.N >= d.Max && d.Bat <= 0) || c.T > 25;
             }
+
+            case CatState.Wand:
+                return UpdWand(c, dt);
+
+            case CatState.GoTo:
+                return UpdGoTo(c, dt);
+
+            case CatState.Scratch:
+                n.Fun = Math.Min(100, n.Fun + dt * 3);
+                return false;
+
+            case CatState.Nibble:
+                n.Fun = Math.Min(100, n.Fun + dt * 1.5);
+                n.Food = Math.Min(100, n.Food + dt * 1.2);
+                if (Rng.NextDouble() < dt * .3) Puff(c, ParticleKind.Heart);
+                return false;
 
             case CatState.Laser:
             {
@@ -415,7 +489,15 @@ public sealed partial class CatWorld
             case CatState.JumpUp: return d.At && !d.Jumped ? Poses.Crouch(D, now, false) : null;
             case CatState.JumpDown: return d.At ? Poses.Crouch(D, now, false) : null;
             case CatState.Eat: return d.At ? Poses.Eat(D, now) : null;
-            case CatState.Play: return d.Bat > 0 ? Poses.Bat(D, now, d.Bat) : (c.Moving > 0 ? null : Poses.Crouch(D, now, true));
+            case CatState.Play:
+                if (d.Bat > 0) return Poses.Bat(D, now, d.Bat);
+                return c.Moving > 0 ? null : d.LookUp ? Poses.SitUp(D, now) : Poses.Crouch(D, now, true);
+            case CatState.Wand:
+                if (d.Bat > 0) return Poses.Bat(D, now, d.Bat);
+                return c.Moving > 0 ? null : d.LookUp ? Poses.SitUp(D, now) : Poses.Crouch(D, now, d.Cr > .15);
+            case CatState.GoTo: return d.At && !d.Jumped ? Poses.Crouch(D, now, false) : null;
+            case CatState.Scratch: return Poses.Stretch(D, now, .16 + .06 * Math.Sin(t * 10));
+            case CatState.Nibble: return Poses.Eat(D, now);
             case CatState.Laser: return c.Moving > 0 ? null : (d.LookUp ? Poses.SitUp(D, now) : Poses.Crouch(D, now, true));
             case CatState.Follow: return c.Moving > 0 ? null : Poses.SitUp(D, now);
             case CatState.Come: return d.At ? Poses.SitUp(D, now) : null;
@@ -455,7 +537,12 @@ public sealed partial class CatWorld
             CatState.JumpDown when d.At => ("crouch", now, null),
             CatState.Eat when d.At => ("eat", now, null),
             CatState.Play when d.Bat > 0 => ("bat", 0, Math.Clamp(1 - d.Bat / .3, 0, .99)),
-            CatState.Play when c.Moving <= 0 => ("crouch", now, null),
+            CatState.Play when c.Moving <= 0 => (d.LookUp ? "lookup" : "crouch", now, null),
+            CatState.Wand when d.Bat > 0 => ("bat", 0, Math.Clamp(1 - d.Bat / .3, 0, .99)),
+            CatState.Wand when c.Moving <= 0 => (d.LookUp ? "lookup" : "crouch", now, null),
+            CatState.GoTo when d.At && !d.Jumped => ("crouch", now, null),
+            CatState.Scratch => ("stretch", 0, .25 + .12 * Math.Sin(t * 10)),
+            CatState.Nibble => ("eat", now, null),
             CatState.Laser when c.Moving <= 0 => (d.LookUp ? "lookup" : "crouch", now, null),
             CatState.Follow when c.Moving <= 0 => ("lookup", now, null),
             CatState.Come when d.At => ("lookup", now, null),

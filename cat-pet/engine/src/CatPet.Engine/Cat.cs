@@ -48,8 +48,9 @@ public sealed class Cat
     internal static readonly string[] Labels =
     [
         "ยืนมองรอบ ๆ", "เดินเล่น", "วิ่งพล่าน", "นั่งพัก", "หมอบเป็นก้อนขนมปัง", "นอนหลับ", "เลียขน", "บิดขี้เกียจ", "หาว",
-        "ร้องเหมียว", "นวดแป้ง ย่ำเท้าไปมา", "ซุ่มตะครุบ", "กระโดดขึ้น", "กระโดดลง", "กินข้าว", "เล่นไหมพรม",
+        "ร้องเหมียว", "นวดแป้ง ย่ำเท้าไปมา", "ซุ่มตะครุบ", "กระโดดขึ้น", "กระโดดลง", "กินข้าว", "เล่นของเล่น",
         "ไล่จุดเลเซอร์", "เดินตามเมาส์", "เดินมาหา", "อ้อน ครางครืด ๆ", "ถูกอุ้มอยู่", "ร่วงลงมา",
+        "เล่นไม้ตกแมว", "ไปที่โปรด", "ลับเล็บ", "แทะหญ้าแมว",
     ];
 
     // ---- internal state (mirrors the prototype's cat object) ----
@@ -66,6 +67,12 @@ public sealed class Cat
     internal CatState? After;
     internal string? Ignore;
     internal StateData Data = new();
+    /// <summary>The box the cat sits in, and the box it is jumping into.</summary>
+    internal Decor? InBox, IntoBox;
+    /// <summary>Keep the current state when the next landing happens (a hop out of a box).</summary>
+    internal bool KeepState;
+    /// <summary>World time before which the cat does not choose a box again.</summary>
+    internal double NoBoxUntil = -99;
     readonly CatFrame _frame = new();
 
     internal void Refresh()
@@ -134,4 +141,9 @@ internal sealed class StateData
     public bool Jumped, At, No, LookUp;
     public int N, Max, Side;
     public string? Target;
+    /// <summary>The toy a playing cat is after.</summary>
+    public Toy? Toy;
+    /// <summary>The furniture a cat is going to, and what it does once there.</summary>
+    public Decor? Dec;
+    public CatState? Then;
 }

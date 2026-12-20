@@ -10,7 +10,7 @@
 engine/
 ├─ CatPet.Engine.slnx
 ├─ src/CatPet.Engine/        ← ไลบรารี (ให้ Aura Desk อ้างถึงโปรเจกต์นี้)
-├─ tests/CatPet.Engine.Tests ← xUnit 63 ข้อ
+├─ tests/CatPet.Engine.Tests ← xUnit 119 ข้อ
 ├─ tools/CatPet.Snapshots    ← วาดภาพรวมทุกท่าออกมาเป็น PNG และสร้างไฟล์เสียง WAV
 └─ docs/                     ← ภาพรวมที่วาดไว้แล้ว: poses, breeds, hats-patterns, world
 ```
@@ -18,6 +18,7 @@ engine/
 ```powershell
 dotnet test                                                  # ทดสอบทั้งหมด
 dotnet run --project tools/CatPet.Snapshots -- snapshots     # ภาพ poses / breeds / hats-patterns / world + เสียง
+dotnet run --project tools/CatPet.Snapshots -- --play play  # เฟรมภาพตัวอย่างของเล่นและของตกแต่ง (ใส่ไฟล์ .auracat ต่อท้ายได้)
 dotnet run -c Release --project tools/CatPet.Snapshots -- --bench
 ```
 
@@ -92,11 +93,63 @@ foreach (var e in world.DrainEvents()) HandleSound(e);
 |---|---|
 | ให้อาหาร | `world.Feed()` หรือ `world.Feed(x)` เพื่อวางชามตรงตำแหน่ง x |
 | ไหมพรม เปิด/ปิด | `world.ToggleYarn()` |
-| เลเซอร์ เปิด/ปิด | `world.ToggleLaser()` จุดเลเซอร์จะวิ่งตามเคอร์เซอร์ วาดด้วย `Sprites.LaserDot()` ที่ `world.Laser.X/Y` |
+| ลูกบอล / หนูของเล่น | `world.AddToy(ToyKind.Ball)` / `world.AddToy(ToyKind.Mouse)` (หรือ `Command(CatCommand.AddBall / AddMouse)`) |
+| เก็บของเล่นทั้งหมด | `world.ClearToys()` |
+| ไม้ตกแมว เปิด/ปิด | `world.ToggleWand()` ขนนกห้อยจากเคอร์เซอร์ (เปิดแล้วเลเซอร์ปิดเอง) |
+| เลเซอร์ เปิด/ปิด | `world.ToggleLaser()` จุดเลเซอร์จะวิ่งตามเคอร์เซอร์ วาดด้วย `Sprites.LaserDot()` ที่ `world.Laser.X/Y` (เปิดแล้วไม้ตกแมวปิดเอง) |
 | เรียกแมว | `world.Call()` |
 | ซ่อนแมว | โฮสต์ซ่อนหน้าต่างและหยุดเรียก `Step` เอง |
 
-ชาม (`Sprites.Bowl(world.Bowl.Food)`) และไหมพรม (`Sprites.Yarn(world.Yarn)`) เป็นภาพเล็ก ให้แสดงในหน้าต่าง layered เล็ก ๆ ของมันเอง
+ชาม (`Sprites.Bowl(world.Bowl.Food)`) และของเล่น (`Sprites.Toy(toy)`) เป็นภาพเล็ก ให้แสดงในหน้าต่าง layered เล็ก ๆ ของมันเอง
+
+## ของเล่นและของตกแต่ง
+
+ภาพตัวอย่าง: [design/cat/play-preview.gif](../../design/cat/play-preview.gif)
+
+**ของเล่น** (`world.Toys` สูงสุด `CatWorld.MaxToys` = 6 ชิ้น)
+
+| ชนิด | นิสัย |
+|---|---|
+| `Yarn` ไหมพรม | กลิ้งนิดหน่อย เด้งต่ำ |
+| `Ball` ลูกบอล | เด้งสูง กลิ้งไกล แมววิ่งไล่ |
+| `Mouse` หนูของเล่น | ไถลไปแล้วหยุด บางทีวิ่งหนีเองเหมือนหนูไขลาน โดยเฉพาะหลังโดนตะปบ |
+
+- แมวขี้เล่นจะมาเล่นเองเมื่อมีของเล่นใหม่หรือของเล่นถูกขว้าง
+- **หยิบและขว้างด้วยเมาส์**: `world.Pointer(...)` จัดการให้เอง กดบนของเล่นแล้วลาก ปล่อยแล้วของเล่นพุ่งไปตามความเร็วเมาส์
+  แตะเฉย ๆ ของเล่นจะเด้งขึ้นเล็กน้อย ถ้าโฮสต์ต้องรู้ว่าเคอร์เซอร์อยู่บนของเล่นไหม ใช้ `world.HitTestToy(x, y)`
+- ระหว่างผู้ใช้ถือของเล่น (`toy.IsHeld`) แมวที่กำลังเล่นจะนั่งเงยหน้ามองรอ
+
+**ไม้ตกแมว** (`world.Wand`)
+- ขนนกห้อยจากเคอร์เซอร์ด้วยเชือกยาว `Length` แกว่งตามการขยับเมาส์ และเด้งไปเมื่อแมวตะปบโดน
+- แมวจะค่อย ๆ มาเล่นทีละตัว ไล่ตาม ตะปบตอนขนนกต่ำ หมอบแล้วกระโดดคว้าตอนขนนกอยู่สูง เงยหน้ามองถ้าสูงเกินเอื้อม
+  และกระโดดขึ้นหน้าต่างหรือคอนโดถ้าขนนกห้อยอยู่เหนือที่นั้น แมวเหนื่อยแล้วจะเลิกเล่นเอง
+- วาดด้วย `Sprites.Wand(world.Wand)` ตำแหน่งยึดคือเคอร์เซอร์ (`AnchorX`, `AnchorY`) วาดเมื่อ `On` และ `Visible`
+
+**ของตกแต่ง** (`world.Furniture` สูงสุด `CatWorld.MaxDecor` = 12 ชิ้น)
+
+| ชนิด | แมวทำอะไร |
+|---|---|
+| `CatTree` คอนโดแมว | ปีนทีละชั้น 3 ชั้น ชอบไปหมอบหรือนอนบนเบาะชั้นบนสุด |
+| `Bed` เบาะนอน | ไปนอนหรือนวดแป้งบนเบาะ |
+| `Box` กล่องกระดาษ | กระโดดลงไปนั่งในกล่อง เห็นแค่หัว (ทีละตัว) จะออกเมื่อจะทำอย่างอื่น |
+| `Scratcher` ที่ลับเล็บ | ไปยืนลับเล็บ |
+| `CatGrass` หญ้าแมว | ไปแทะหญ้า |
+
+- แมวเลือกไปเองตามนิสัย และตอนง่วงมักไปนอนที่เบาะ กล่อง หรือบนคอนโด
+- `AddDecor(kind, x)` วางบนพื้นใต้ตำแหน่ง x (ไม่ใส่ x = หาที่ว่างให้), `MoveDecor(d, x)` ย้าย (แมวที่อยู่บนนั้นย้ายตาม),
+  `RemoveDecor(d)` เอาออก (แมวที่อยู่บนนั้นร่วงลงมาเอง), `ClearDecor()`
+- บันทึกตำแหน่ง: `CatWorld.DecorToJson(world.SaveDecor())` และโหลดกลับด้วย `world.LoadDecor(CatWorld.DecorFromJson(json))`
+  ค่าที่เสียหรือชนิดที่ไม่รู้จักจะถูกข้ามทีละชิ้น ไม่ทำให้โปรแกรมล่ม
+- ขนาดตาม `world.Scale` (1 พิกเซลของของตกแต่ง = `d.Pixel` หน่วย world เท่ากับพิกเซลของแมวพิกเซล)
+
+**ลำดับการวาด** (หลังสุดไปหน้าสุด)
+1. ของตกแต่ง: `Sprites.DecorBack(d, deviceScale, world.Time)` ที่ (`d.X`, `d.Y`) หน้าต่างละชิ้น อยู่หลังหน้าต่างแมวทุกบาน
+   (ส่ง `world.Time` เพื่อให้พู่ห้อยกับหญ้าไหว วาดใหม่ทุก 0.1–0.2 วินาทีก็พอ)
+2. ของเล่น: `Sprites.Toy(toy, deviceScale)` ที่ (`toy.X`, `toy.Y`)
+3. แมว: `cat.Render()` ถ้า `cat.InBox` มีค่า ให้วาดหน้ากล่องทับลงในภาพแมวก่อนแสดง
+   `frame.Draw(Sprites.DecorFront(cat.InBox, deviceScale)!, cat.InBox.X, cat.InBox.Y)` แมวจะดูเหมือนนั่งอยู่ในกล่อง
+4. ไม้ตกแมว: `Sprites.Wand(world.Wand, deviceScale)` อยู่หน้าสุด แต่ต้องคลิกทะลุได้
+5. ภาพไอคอนสำหรับเมนู: `Sprites.DecorIcon(kind, pixel)`
 
 ## เสียง (ปิดไว้ก่อนจนกว่าผู้ใช้จะเปิด เหมือนต้นแบบ)
 
@@ -128,7 +181,7 @@ switch (e.Kind)
 
 - ถ้าแอปที่อยู่หน้าสุดเปิดเต็มจอ (`SHQueryUserNotificationState` คืนค่า `QUNS_BUSY`, `QUNS_RUNNING_D3D_FULL_SCREEN` หรือ `QUNS_PRESENTATION_MODE`)
   ให้ซ่อนแมวและหยุด `Step`
-- เมื่อแมวทุกตัวนั่ง หมอบ หรือนอน และไม่มีของเล่นหรือเอฟเฟกต์ `world.SuggestedFps` จะลดเหลือ 20 ให้โฮสต์ลดเฟรมเรตตาม
+- เมื่อแมวทุกตัวนั่ง หมอบ หรือนอน และไม่มีของเล่น ไม้ตกแมว เลเซอร์ หรือเอฟเฟกต์ `world.SuggestedFps` จะลดเหลือ 20 ให้โฮสต์ลดเฟรมเรตตาม
 
 ## โมเดลแมว (แพ็ก .auracat)
 

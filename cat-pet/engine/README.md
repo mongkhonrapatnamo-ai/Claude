@@ -20,14 +20,18 @@ dotnet test                                                  # ทดสอบ�
 dotnet run --project tools/CatPet.Snapshots -- snapshots     # ภาพ poses / breeds / hats-patterns / world + เสียง
 dotnet run --project tools/CatPet.Snapshots -- --play play  # เฟรมภาพตัวอย่างของเล่นและของตกแต่ง (ใส่ไฟล์ .auracat ต่อท้ายได้)
 dotnet run --project tools/CatPet.Snapshots -- --recolor <pack.auracat> <map.json>   # ใส่ตารางเปลี่ยนสีให้แพ็ก
-dotnet run --project tools/CatPet.Snapshots -- --colors colors <pack.auracat>        # เฟรมแมวจากแพ็กในสีขน 8 สีและพันธุ์ไทย 8 แบบ
+dotnet run --project tools/CatPet.Snapshots -- --colors colors <pack.auracat>        # เฟรมแมวจากแพ็กในสีขน 8 สีและพันธุ์ไทย 8 แบบ (ต่อท้าย all ได้ทุกท่า)
 dotnet run --project tools/CatPet.Snapshots -- --reel reel <pack.auracat>            # ฉากห้องแมวสำหรับคลิปแนวตั้ง (ต่อด้วย tools/reel/make_reel.py)
 dotnet run --project tools/CatPet.Snapshots -- --eat reel <pack.auracat>             # ฉากแมวสองตัวกินข้าวจากชาม สำหรับคลิปเดียวกัน
 python3 -I tools/reel/make_reel.py colors reel reel.mp4 cover.png [brand]             # คลิปแนวตั้งพร้อมเพลงและเสียงประกอบ (tools/reel/reel_audio.py)
-python3 -I tools/brand/make_logo.py fonts ../../design/brand                          # โลโก้ Mewander ทุกขนาดและ .ico (ฟอนต์ดูใน design/brand/README.md)
+python3 -I tools/brand/make_logo.py fonts ../../design/brand                          # โลโก้ Mewander ทุกขนาดและ .ico ทั้งคำอังกฤษและ -th (ฟอนต์ดูใน design/brand/README.md)
 python3 -I tools/reel/make_promo.py colors reel ../../design/brand fonts promo.mp4 cover.jpg   # คลิปโปรโมท Mewander
+python3 -I tools/packfix/set_name.py <pack.auracat> "<name>" --th "<ชื่อไทย>"          # เปลี่ยนชื่อที่แสดงของแพ็ก (id เดิม)
 dotnet run -c Release --project tools/CatPet.Snapshots -- --bench
 ```
+
+ข้อความและชื่อในภาพกับคลิปเป็นภาษาอังกฤษ ถ้าจะทำฉบับไทยให้ตั้ง `CATPET_LANG=th` ทั้งตอนรันตัว Snapshots และสคริปต์ Python
+(ชื่อสีในคลิปมาจากโฟลเดอร์ colors จึงต้องทำ colors ด้วยภาษาเดียวกับคลิป)
 
 ความเร็ว (วัดบนเครื่อง cloud 4 คอร์ ที่สเกล 125%): แมวพิกเซล 4 ตัวใช้ ~1.2 ms/เฟรม แมวอนิเมะ 4 ตัวใช้ ~4.8 ms/เฟรม รวมทั้งคิดและวาด
 
@@ -168,6 +172,25 @@ switch (e.Kind)
     case CatEventKind.PurrStop:  purr.Stop(); break;
 }
 ```
+
+## ภาษา
+
+ข้อความของเครื่องยนต์เป็นภาษาอังกฤษเป็นค่าเริ่มต้น และเป็นภาษาไทยได้ ข้อความที่เปลี่ยนตามภาษามีดังนี้:
+- ป้ายสถานะ (`Cat.StateLabel`)
+- ชื่อลาย หมวก สไตล์ (`CatProfile.Labels`)
+- ชื่อสีขน (`Coats`) และชื่อพันธุ์ (`Presets`)
+- ชื่อสุ่ม (`Names`)
+- ชื่อท่า (`ModelPack.PoseNames`) และชื่อแผ่นภาพ (`ModelTools.GuideSheetTitles`)
+- คำพูดในฟองของแมว
+- คำเตือนของแพ็ก และบันทึกตอนนำเข้า
+
+วิธีใช้:
+- โฮสต์ตั้ง `Lang.Code = "en"` หรือ `"th"` ตามภาษาของแอป ตอนเปิดโปรแกรม (ก่อนสร้างแมว) และทุกครั้งที่ผู้ใช้เปลี่ยนภาษา แล้ววาดรายการในหน้าตั้งค่าใหม่
+- ข้อความถูกอ่านใหม่ทุกครั้ง จึงเปลี่ยนทันที ส่วนสีและหน้าตาของแมวไม่ขึ้นกับภาษา
+- ชื่อแมวเป็นข้อมูลของผู้ใช้ จึงไม่เปลี่ยนเอง ถ้าจะแปลงชื่อสำเร็จรูปข้ามภาษา ใช้ `CatProfile.NameIn(name, "th")` (ชื่อที่ผู้ใช้ตั้งเองคืนค่าเดิม)
+- แพ็กมีชื่อไทยใน `name_th` ได้ ให้แสดง `pack.DisplayName`
+- `ModelPack.ThaiNames` และ `ModelTools.GuideSheets` ยังเป็นภาษาไทยเหมือนเดิม
+- เทสต์ใช้ `using (Lang.Use("th")) { ... }` ซึ่งเปลี่ยนภาษาเฉพาะงานนั้น ไม่กระทบเทสต์อื่นที่รันพร้อมกัน
 
 ## การตั้งค่าและการเก็บข้อมูล
 

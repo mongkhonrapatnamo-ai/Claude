@@ -19,7 +19,8 @@ public class ProfileTests
         foreach (var key in new[] { "\"name\"", "\"style\"", "\"base\"", "\"whiteAmt\"", "\"collarOn\"", "\"eye2\"", "\"curious\"", "\"seed\"" })
             Assert.Contains(key, json);
         Assert.DoesNotContain("isAnime", json, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("ชาเย็น", json); // Thai is written as is, not \u escapes
+        Assert.Contains("\"Cha Yen\"", json); // English is the default language
+        Assert.Contains("ชาเย็น", new CatProfile { Name = "ชาเย็น" }.ToJson()); // Thai is written as is, not \u escapes
     }
 
     [Fact]

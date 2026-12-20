@@ -3,6 +3,8 @@ Needs Pillow (with raqm for Thai text), numpy and ffmpeg, the logo files from to
 fonts (SIL Open Font License, from the google/fonts repo): Fredoka[wdth,wght].ttf and Mitr-Medium.ttf / Mitr-SemiBold.ttf.
 From cat-pet/engine, after the --colors ... all, --reel and --eat steps listed in make_reel.py:
   python3 -I tools/reel/make_promo.py <colors-dir> <reel-dir> <brand-dir> <fonts-dir> <out.mp4> <cover.jpg>
+The words are English; set CATPET_LANG=th for the Thai clip. Make <colors-dir> with the same CATPET_LANG, because the
+coat names on screen come from it.
 Set STILLS=<file.png> to save one still per part instead of the clip (to check the layout)."""
 import json, math, os, subprocess, sys
 import numpy as np
@@ -12,13 +14,40 @@ CD, RD, BD, FD, OUT, COVER = sys.argv[1:7]
 W, H, FPS = 1080, 1920, 30
 INK, SOFT, ORANGE, TEAL, TEAL_D, CREAM = (59, 38, 30), (138, 106, 85), (232, 120, 48), (58, 176, 168), (30, 110, 118), (255, 250, 242)
 
+# ------------------------------------------------------------------ words on screen, English first, Thai as an option
+LANG = 'th' if os.environ.get('CATPET_LANG', 'en').lower().startswith('th') else 'en'
+WORDS = {
+    'en': dict(
+        hook=('Want a cat', 'wandering your screen?'), meow='Meow~', tagline='A cat that wanders your screen',
+        poses=('18 poses', 'Walk, sit, nap, groom, stretch, knead'),
+        pose_names=dict(sit='Sit', loaf='Loaf', sleep='Nap', groom='Groom', stretch='Stretch', knead='Knead'),
+        wand=('Plays with your mouse', 'Move it and the cat pounces on the feather'),
+        toys=('Chases balls and mice', 'Plus a cat tree, bed, box and scratcher'),
+        eat=('Dinner time', 'Press Feed and the cats come to the bowl'), feed='Feed',
+        colors=('Any coat you like', '17 ready-made looks, or mix your own'),
+        names=('Up to 4 cats', 'Give each one a name'), named=('Cha Yen', 'Kati', 'Oliang', 'Nom Yen'),
+        soon='Coming soon · for Windows', ai='Cats drawn with the help of AI'),
+    'th': dict(
+        hook=('อยากมีแมว', 'มาเดินเล่นบนจอคอมไหม?'), meow='เหมียว~', tagline='แมวเดินเล่นบนจอคอม',
+        poses=('ทำท่าได้ 18 ท่า', 'เดิน นั่ง นอน เลียขน บิดขี้เกียจ นวดแป้ง'),
+        pose_names=dict(sit='นั่ง', loaf='หมอบ', sleep='นอนหลับ', groom='เลียขน', stretch='บิดขี้เกียจ', knead='นวดแป้ง'),
+        wand=('เล่นกับเมาส์คุณได้', 'ขยับเมาส์ แมวกระโดดตะปบขนนก'),
+        toys=('เตะบอล ไล่จับหนู', 'มีคอนโด เบาะ กล่อง ที่ลับเล็บให้ด้วย'),
+        eat=('ถึงเวลาข้าว', 'กดให้อาหาร แมวเดินมากินจากชาม'), feed='ให้อาหาร',
+        colors=('เปลี่ยนสีได้ตามใจ', '17 แบบสำเร็จรูป หรือผสมสีเอง'),
+        names=('เลี้ยงได้ถึง 4 ตัว', 'ตั้งชื่อให้แต่ละตัวได้เลย'), named=('ชาเย็น', 'กะทิ', 'โอเลี้ยง', 'นมเย็น'),
+        soon='เร็ว ๆ นี้ · สำหรับ Windows', ai='วาดแมวโดยใช้ AI ช่วย'),
+}[LANG]
+
 # ------------------------------------------------------------------ fonts and text
 _fonts = {}
 def font(kind, px):
     key = (kind, px)
     if key not in _fonts:
-        if kind == 'latin':
-            f = ImageFont.truetype(os.path.join(FD, 'Fredoka[wdth,wght].ttf'), px); f.set_variation_by_axes([600, 100])
+        if kind == 'latin' or LANG == 'en':
+            # English uses Fredoka, like the logo: 600 for titles, 500 for the softer lines
+            f = ImageFont.truetype(os.path.join(FD, 'Fredoka[wdth,wght].ttf'), px)
+            f.set_variation_by_axes([500 if kind == 'medium' else 600, 100])
         else:
             f = ImageFont.truetype(os.path.join(FD, 'Mitr-SemiBold.ttf' if kind == 'bold' else 'Mitr-Medium.ttf'), px)
         _fonts[key] = f
@@ -104,6 +133,8 @@ def sparkle(img, cx, cy, size, col, a):
 
 # ------------------------------------------------------------------ the cat sprites (from ColorSheet "all")
 variants = json.load(open(os.path.join(CD, 'variants.json'), encoding='utf-8'))
+if LANG == 'en' and any('\u0e00' <= ch <= '\u0e7f' for v in variants for ch in v['name']):
+    sys.exit(f'{CD} has Thai coat names: make it with CATPET_LANG=en, or set CATPET_LANG=th for the Thai clip')
 anims = json.load(open(os.path.join(CD, 'anims.json')))
 AX, AY = 48, 62
 _cells, _scaled = {}, {}
@@ -226,9 +257,9 @@ def hook_state(t):
 def seg_hook(t):
     img = DESK.copy()
     a = ease_out(t / .4)
-    place(img, txt('อยากมีแมว', 82), W / 2, 300 + 30 * (1 - a), a)
+    place(img, txt(WORDS['hook'][0], 82), W / 2, 300 + 30 * (1 - a), a)
     b = ease_out((t - .15) / .4)
-    place(img, txt('มาเดินเล่นบนจอคอมไหม?', 70, 'bold', ORANGE), W / 2, 400 + 30 * (1 - b), b)
+    place(img, txt(WORDS['hook'][1], 70, 'bold', ORANGE), W / 2, 400 + 30 * (1 - b), b)
     anim, k, x = hook_state(t)
     put_cat(img, 0, anim, k, CAT_S, x, BAR_Y, shadow=False)
     u = t - WALK_END - .35
@@ -239,7 +270,7 @@ def seg_hook(t):
         bd.rounded_rectangle((4, 4, 246, 96), 30, fill=(255, 255, 255), outline=(230, 215, 200), width=3)
         bd.polygon([(60, 94), (96, 94), (54, 126)], fill=(255, 255, 255))
         bd.line([(60, 96), (54, 124), (96, 96)], fill=(230, 215, 200), width=3)
-        t2 = txt('เหมียว~', 46)
+        t2 = txt(WORDS['meow'], 46)
         b.alpha_composite(t2, ((250 - t2.width) // 2, (100 - t2.height) // 2))
         place(img, b, x + 120, BAR_Y - 250, min(1, u / .15), sc)
     return img
@@ -253,19 +284,19 @@ def seg_logo(t):
     a = ease_out((t - .35) / .45)
     place(img, word(170), W / 2, 1035 + 40 * (1 - a), a)
     b = ease_out((t - .6) / .45)
-    place(img, txt('แมวเดินเล่นบนจอคอม', 58, 'medium', SOFT), W / 2, 1160 + 30 * (1 - b), b)
+    place(img, txt(WORDS['tagline'], 58, 'medium', SOFT), W / 2, 1160 + 30 * (1 - b), b)
     for i, (dx, dy, sz, col, ph) in enumerate(((-230, -150, 9, ORANGE, .5), (220, -120, 7, TEAL, .7), (250, 90, 10, ORANGE, .9),
                                                (-250, 110, 7, TEAL, 1.1), (-130, -220, 6, (255, 196, 120), 1.3), (150, 200, 6, TEAL, 1.0))):
         u = t - ph
         if u > 0: sparkle(img, W / 2 + dx, 760 + dy, sz, col, max(0, math.sin(min(math.pi, u * 3.2))))
     return img
 
-POSES = [('sit', 0, 'นั่ง'), ('loaf', 3, 'หมอบ'), ('sleep', 2, 'นอนหลับ'), ('groom', 7, 'เลียขน'), ('stretch', 9, 'บิดขี้เกียจ'), ('knead', 12, 'นวดแป้ง')]
+POSES = [(a, v, WORDS['pose_names'][a]) for a, v in (('sit', 0), ('loaf', 3), ('sleep', 2), ('groom', 7), ('stretch', 9), ('knead', 12))]
 POSE_CX = {(a, v): body_cx(a, v) for a, v, _ in POSES}
 PART_LEN = 3.6
 def seg_poses(t):
     img = BG.copy(); brand_mark(img)
-    heading(img, t, 'ทำท่าได้ 18 ท่า', 'เดิน นั่ง นอน เลียขน บิดขี้เกียจ นวดแป้ง')
+    heading(img, t, *WORDS['poses'])
     cw, ch, gap, top = 316, 360, 22, 600
     x0 = (W - 3 * cw - 2 * gap) / 2
     for n, (anim, v, name) in enumerate(POSES):
@@ -313,21 +344,21 @@ def room_part(t, start_frame, title, sub, crop=250):
     screen(img, fr, SCREEN_BOX)
     return img
 
-def seg_wand(t): return room_part(t, 250, 'เล่นกับเมาส์คุณได้', 'ขยับเมาส์ แมวกระโดดตะปบขนนก')
-def seg_toys(t): return room_part(t, 130, 'เตะบอล ไล่จับหนู', 'มีคอนโด เบาะ กล่อง ที่ลับเล็บให้ด้วย')
+def seg_wand(t): return room_part(t, 250, *WORDS['wand'])
+def seg_toys(t): return room_part(t, 130, *WORDS['toys'])
 
 EAT_START, EAT_CROP, EAT_BOX = 40, (130, 170, 950, 600), (40, 640, 1040, 1164)
 BOWL = Image.open(os.path.join(RD, 'bowl.png')).convert('RGBA')
 def seg_eat(t):
     img = BG.copy(); brand_mark(img)
-    heading(img, t, 'ถึงเวลาข้าว', 'กดให้อาหาร แมวเดินมากินจากชาม')
+    heading(img, t, *WORDS['eat'])
     f = min(299, EAT_START + int(t * FPS))
     fr = Image.open(os.path.join(RD, f'e{f:03d}.png')).convert('RGB').crop(EAT_CROP)
     screen(img, fr, EAT_BOX)
     # the "feed" button being clicked
     press = max(0, 1 - abs(t - .45) / .15)
     bw = BOWL.crop(BOWL.getbbox())
-    lab = txt('ให้อาหาร', 46)
+    lab = txt(WORDS['feed'], 46)
     bwid = 50 + bw.width + 24 + lab.width + 50
     btn = Image.new('RGBA', (bwid + 20, 130), (0, 0, 0, 0))
     bd = ImageDraw.Draw(btn)
@@ -345,7 +376,7 @@ SIT_CX = {v: body_cx('sit', v) for v in range(len(variants))}
 def hexrgb(h): h = h.lstrip('#'); return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
 def seg_colors(t):
     img = BG.copy(); brand_mark(img)
-    heading(img, t, 'เปลี่ยนสีได้ตามใจ', '17 แบบสำเร็จรูป หรือผสมสีเอง')
+    heading(img, t, *WORDS['colors'])
     n = len(variants)
     i = min(n - 1, int(max(0, t - .2) / ((PART_LEN - .5) / n)))
     v = variants[i]
@@ -362,11 +393,11 @@ def seg_colors(t):
         d.ellipse((x - r, 1495 - r, x + r, 1495 + r), fill=ORANGE if k == i else (222, 205, 188))
     return img
 
-NAMED = [('ชาเย็น', 0, 'sit'), ('กะทิ', 3, 'groom'), ('โอเลี้ยง', 2, 'loaf'), ('นมเย็น', 7, 'knead')]
+NAMED = list(zip(WORDS['named'], (0, 3, 2, 7), ('sit', 'groom', 'loaf', 'knead')))
 NAMED_CX = {(v, a): body_cx(a, v) for _, v, a in NAMED}
 def seg_names(t):
     img = BG.copy(); brand_mark(img)
-    heading(img, t, 'เลี้ยงได้ถึง 4 ตัว', 'ตั้งชื่อให้แต่ละตัวได้เลย')
+    heading(img, t, *WORDS['names'])
     cw, ch, gap = 470, 400, 30
     x0, top = (W - 2 * cw - gap) / 2, 590
     for n, (name, v, anim) in enumerate(NAMED):
@@ -389,15 +420,16 @@ def seg_outro(t):
     a = ease_out((t - .25) / .45)
     place(img, word(150), W / 2, 900 + 30 * (1 - a), a)
     b = ease_out((t - .45) / .45)
-    place(img, txt('แมวเดินเล่นบนจอคอม', 54, 'medium', SOFT), W / 2, 1010 + 30 * (1 - b), b)
+    place(img, txt(WORDS['tagline'], 54, 'medium', SOFT), W / 2, 1010 + 30 * (1 - b), b)
     # the four cats sit in a row under the name
     for n, (name, v, _) in enumerate(NAMED):
         u = ease_back((t - .7 - n * .12) / .35)
         if u > 0:
             x = W / 2 + (n - 1.5) * 190
             put_cat(img, v, 'sit', frame_of('sit', t + n * .5), 3, x, 1290 - 40 * (1 - u), SIT_CX[v], a=min(1, u))
-    pill(img, 'เร็ว ๆ นี้ · สำหรับ Windows', W / 2, 1420, 44, fill=TEAL_D, col=(255, 255, 255),
+    pill(img, WORDS['soon'], W / 2, 1420, 44, fill=TEAL_D, col=(255, 255, 255),
          a=min(1, max(0, (t - 1.4) / .3)), scale=.9 + .1 * ease_back((t - 1.4) / .35))
+    place(img, txt(WORDS['ai'], 36, 'medium', SOFT), W / 2, 1530, min(1, max(0, (t - 1.7) / .3)))
     for i, (dx, dy, sz, col, ph) in enumerate(((-200, -110, 8, ORANGE, .4), (200, -90, 7, TEAL, .6), (220, 120, 8, ORANGE, .8), (-210, 130, 6, TEAL, 1.0))):
         u = t - ph
         if u > 0: sparkle(img, W / 2 + dx, 640 + dy, sz, col, max(0, math.sin(min(math.pi, u * 3))))

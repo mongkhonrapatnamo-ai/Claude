@@ -47,6 +47,15 @@ internal static class BuiltinAnimations
         ("5-people", "กับคน", ["lookup", "pet", "held"]),
     ];
 
+    static readonly Dictionary<string, string> SheetEnglish = new()
+    {
+        ["1-move"] = "Moving", ["2-rest"] = "Resting", ["3-gesture"] = "Gestures", ["4-play"] = "Playing", ["5-people"] = "With people",
+    };
+
+    /// <summary>The title of a pose-guide sheet ("1-move" …) in the current <see cref="Lang"/>.</summary>
+    public static string SheetTitle(string file) =>
+        Lang.IsThai ? Sheets.First(s => s.File == file).Thai : SheetEnglish[file];
+
     public const int GuideScale = 4, GuideGap = 8, GuideCols = 4;
 
     public static (Anim Anim, int Start) ParseRow(string row)

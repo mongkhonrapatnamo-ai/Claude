@@ -29,10 +29,10 @@ static class ReelScene
             look?.Invoke(p);
             return p.Sanitized();
         }
-        var orange = world.AddCat(Cat("ชาเย็น", null), x: 150);
-        var white = world.AddCat(Cat("กะทิ", p => { CatProfile.Presets[2].Apply(p); p.CollarOn = false; }), x: 240);
-        var tux = world.AddCat(Cat("โอเลี้ยง", p => CatProfile.Presets[5].Apply(p)), x: 350);
-        var pink = world.AddCat(Cat("นมเย็น", p => { p.Base = "#f6b3cf"; p.Second = "#d77ea6"; p.Collar = "#5aa8f0"; }), x: 460);
+        var orange = world.AddCat(Cat(CatProfile.Names[0], null), x: 150);
+        var white = world.AddCat(Cat(CatProfile.Names[1], p => { CatProfile.Presets[2].Apply(p); p.CollarOn = false; }), x: 240);
+        var tux = world.AddCat(Cat(CatProfile.Names[2], p => CatProfile.Presets[5].Apply(p)), x: 350);
+        var pink = world.AddCat(Cat(CatProfile.Names[3], p => { p.Base = "#f6b3cf"; p.Second = "#d77ea6"; p.Collar = "#5aa8f0"; }), x: 460);
         foreach (var c in world.Cats) { c.Needs.Energy = 90; c.Needs.Fun = 30; }
 
         world.GoToSpot(orange, tree, tree.Spans[2].Id, CatState.Loaf);
@@ -138,7 +138,7 @@ static class ReelScene
         var world = new CatWorld(seed: 5, clock: () => new DateTime(2026, 12, 20, 12, 0, 0));
         world.Models.Add(pack);
         world.SetScreens([new ScreenArea(0, new RectD(0, 0, w, h), new RectD(0, 0, w, floor))]);
-        var orange = new CatProfile { Name = "ชาเย็น", Model = pack.Id };
+        var orange = new CatProfile { Name = CatProfile.Names[0], Model = pack.Id };
         pack.ApplyOwnColors(orange);
         var white = orange.Clone();
         CatProfile.Presets[2].Apply(white);

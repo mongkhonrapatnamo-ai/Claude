@@ -27,15 +27,16 @@ static class ImportTool
             if (anim != "idle" && pack.Animations.Remove(anim))
             {
                 rep.Frames.Remove(anim);
-                rep.Notes.Add($"ไม่ใช้ท่า{ModelPack.ThaiNames[anim]} (สั่ง skip) แมวจะใช้ท่า{ModelPack.ThaiNames[pack.Resolve(anim)!.Name]}แทน");
+                rep.Notes.Add(Lang.T($"{ModelPack.PoseNames[anim]} is not used (skip), so the cat uses {ModelPack.PoseNames[pack.Resolve(anim)!.Name]} instead",
+                                     $"ไม่ใช้ท่า{ModelPack.PoseNames[anim]} (สั่ง skip) แมวจะใช้ท่า{ModelPack.PoseNames[pack.Resolve(anim)!.Name]}แทน"));
             }
         pack.Preview = ModelTools.Preview(pack);
         pack.Author = author;
-        pack.License = "ใช้และแก้ได้อิสระ";
+        pack.License = "Free to use and change";
         pack.SaveZip(outPath);
         Console.WriteLine($"wrote {outPath}");
-        foreach (var (k, v) in rep.Frames) Console.WriteLine($"  {k}: {v} เฟรม");
-        Console.WriteLine($"  palette: {rep.Palette.Count} สี");
+        foreach (var (k, v) in rep.Frames) Console.WriteLine($"  {k}: {v} frames");
+        Console.WriteLine($"  palette: {rep.Palette.Count} colours");
         foreach (var n in rep.Notes) Console.WriteLine($"  note: {n}");
 
         // Preview: each animation on a row at 4×, the built-in frame under it for comparison.

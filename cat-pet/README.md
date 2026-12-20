@@ -1,4 +1,4 @@
-# Mewander · แมวเดินเล่นบนจอคอม (desktop pet) · สเปกและแผน
+# Mewander · A cat that wanders your screen (แมวเดินเล่นบนจอคอม) · สเปกและแผน
 
 ชื่อ โลโก้ และคลิปโปรโมท: [design/brand](../design/brand/README.md)
 

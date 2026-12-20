@@ -1,10 +1,11 @@
 """Draws the Mewander logo: a pixel-art cat peeking over a window, plus the word mark.
 Usage (from cat-pet/engine):  python3 -I tools/brand/make_logo.py <fonts-dir> <out-dir>
 <fonts-dir> holds two free fonts (SIL Open Font License) from the google/fonts repository on GitHub:
-  Fredoka[wdth,wght].ttf  (ofl/fredoka)   for the word "Mewander"
+  Fredoka[wdth,wght].ttf  (ofl/fredoka)   for the word "Mewander" and the English line
   Mitr-Medium.ttf         (ofl/mitr)      for the Thai line
 The fonts are only used to draw the pictures; they are not stored in this repo.
-Writes mewander-icon-<size>.png (16-1024), mewander.ico, mewander-logo*.png and mewander-brand.png."""
+Writes mewander-icon-<size>.png (16-1024), mewander.ico, mewander-logo*.png and mewander-brand.png.
+The lock-ups carry the English line; the same files ending in -th carry the Thai line."""
 import os, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -129,9 +130,9 @@ def icon_png(size):
 
 
 # ------------------------------------------------------------------ the word mark and lock-ups
-def fredoka(px):
+def fredoka(px, weight=600):
     f = ImageFont.truetype(os.path.join(FONTS, 'Fredoka[wdth,wght].ttf'), px)
-    f.set_variation_by_axes([600, 100])      # weight, width
+    f.set_variation_by_axes([weight, 100])   # weight, width
     return f
 
 
@@ -153,7 +154,12 @@ def wordmark(px, dark=False):
     return img.resize((img.width // 4, img.height // 4), Image.LANCZOS)
 
 
-TAGLINE = 'แมวเดินเล่นบนจอคอม'
+TAGLINE = {'en': 'A cat that wanders your screen', 'th': 'แมวเดินเล่นบนจอคอม'}
+
+
+def tagline_font(px, lang):
+    """English in Fredoka; Thai in Mitr, drawn a little bigger so both lines look the same size."""
+    return fredoka(int(px * .92), 500) if lang == 'en' else thai(px)
 
 
 def text_img(text, font, fill):
@@ -164,10 +170,10 @@ def text_img(text, font, fill):
     return img
 
 
-def lockup_row(icon_px=256, dark=False, tagline=True):
+def lockup_row(icon_px=256, dark=False, tagline=True, lang='en'):
     ic = icon_png(icon_px)
     wm = wordmark(int(icon_px * .62), dark)
-    tl = text_img(TAGLINE, thai(int(icon_px * .2)), (220, 200, 185) if dark else SOFT) if tagline else None
+    tl = text_img(TAGLINE[lang], tagline_font(int(icon_px * .2), lang), (220, 200, 185) if dark else SOFT) if tagline else None
     gap = int(icon_px * .2)
     text_h = wm.height + (int(icon_px * .08) + tl.height if tl else 0)
     w = ic.width + gap + max(wm.width, tl.width if tl else 0)
@@ -180,10 +186,10 @@ def lockup_row(icon_px=256, dark=False, tagline=True):
     return img
 
 
-def lockup_stack(icon_px=384, dark=False):
+def lockup_stack(icon_px=384, dark=False, lang='en'):
     ic = icon_png(icon_px)
     wm = wordmark(int(icon_px * .42), dark)
-    tl = text_img(TAGLINE, thai(int(icon_px * .13)), (220, 200, 185) if dark else SOFT)
+    tl = text_img(TAGLINE[lang], tagline_font(int(icon_px * .13), lang), (220, 200, 185) if dark else SOFT)
     g1, g2 = int(icon_px * .12), int(icon_px * .06)
     w = max(ic.width, wm.width, tl.width)
     h = ic.height + g1 + wm.height + g2 + tl.height
@@ -207,9 +213,10 @@ for s in SIZES:
 ico_sizes = [16, 24, 32, 48, 64, 128, 256]
 icon_png(256).save(os.path.join(OUT, 'mewander.ico'), sizes=[(s, s) for s in ico_sizes],
                    append_images=[icon_png(s) for s in ico_sizes if s != 256])
-pad(lockup_row(256), 24).save(os.path.join(OUT, 'mewander-logo.png'))
-pad(lockup_row(256, dark=True), 24).save(os.path.join(OUT, 'mewander-logo-dark.png'))
-pad(lockup_stack(384), 24).save(os.path.join(OUT, 'mewander-logo-stacked.png'))
+for lang, end in (('en', ''), ('th', '-th')):
+    pad(lockup_row(256, lang=lang), 24).save(os.path.join(OUT, f'mewander-logo{end}.png'))
+    pad(lockup_row(256, dark=True, lang=lang), 24).save(os.path.join(OUT, f'mewander-logo-dark{end}.png'))
+    pad(lockup_stack(384, lang=lang), 24).save(os.path.join(OUT, f'mewander-logo-stacked{end}.png'))
 pad(wordmark(160), 16).save(os.path.join(OUT, 'mewander-wordmark.png'))
 
 # A one-page look at everything, on light and dark backgrounds.
@@ -222,19 +229,22 @@ sheet.alpha_composite(dark, (80, 370))
 x = 80
 for s in (16, 24, 32, 48, 64, 128, 256):
     sheet.alpha_composite(icon_png(s), (x, 980 - s))
-    d.text((x + s / 2, 1000), f'{s}', font=thai(26), fill=SOFT, anchor='mt')
+    d.text((x + s / 2, 1000), f'{s}', font=fredoka(26, 500), fill=SOFT, anchor='mt')
     x += s + 60
 bar = Image.new('RGBA', (560, 64), (32, 32, 36, 255))
 for i, s in enumerate((16, 24, 32)):
     bar.alpha_composite(icon_png(s), (40 + i * 70, (64 - s) // 2))
 sheet.alpha_composite(bar, (1160, 900))
-d.text((1160, 980), 'บนแถบงานสีเข้ม', font=thai(26), fill=SOFT)
-for i, (name, col) in enumerate((('ส้มชาเย็น', ORANGE), ('ฟ้าอมเขียว', TEAL_TOP), ('ฟ้าอมเขียวเข้ม', TEAL_BOTTOM),
-                                  ('น้ำตาลเข้ม', INK), ('ครีม', CREAM), ('น้ำตาลอ่อน', SOFT))):
+d.text((1160, 980), 'on a dark taskbar', font=fredoka(26, 500), fill=SOFT)
+d.text((1160, 712), 'Thai option (files ending in -th)', font=fredoka(26, 500), fill=SOFT)
+sheet.alpha_composite(lockup_row(96, lang='th'), (1160, 752))
+for i, (name, col) in enumerate((('Cha Yen orange', ORANGE), ('Teal', TEAL_TOP), ('Deep teal', TEAL_BOTTOM),
+                                  ('Dark brown', INK), ('Cream', CREAM), ('Soft brown', SOFT))):
     cx = 80 + i * 270
     d.rounded_rectangle((cx, 1120, cx + 230, 1260), 24, fill=col, outline=(220, 205, 190), width=2)
-    d.text((cx, 1280), name, font=thai(30), fill=INK)
-    d.text((cx, 1325), '#%02X%02X%02X' % col, font=thai(26), fill=SOFT)
-d.text((80, 1400), 'ฟอนต์: Fredoka (ชื่อ) และ Mitr (ภาษาไทย) ทั้งคู่ใช้ฟรีภายใต้ SIL Open Font License', font=thai(28), fill=SOFT)
+    d.text((cx, 1280), name, font=fredoka(30, 500), fill=INK)
+    d.text((cx, 1325), '#%02X%02X%02X' % col, font=fredoka(26, 500), fill=SOFT)
+d.text((80, 1400), 'Fonts: Fredoka (the name and English) and Mitr (Thai), both free under the SIL Open Font License',
+       font=fredoka(28, 500), fill=SOFT)
 sheet.convert('RGB').save(os.path.join(OUT, 'mewander-brand.png'))
 print('wrote', sorted(os.listdir(OUT)))

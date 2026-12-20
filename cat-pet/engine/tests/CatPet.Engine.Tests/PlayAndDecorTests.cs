@@ -326,7 +326,8 @@ public class PlayAndDecorTests
         });
         Assert.True(scratched);
         Assert.True(nibbled);
-        Assert.Equal("ลับเล็บ", Cat.Labels[(int)CatState.Scratch]);
+        Assert.Equal("Scratching", Cat.Labels[(int)CatState.Scratch]);
+        using (Lang.Use(Lang.Th)) Assert.Equal("ลับเล็บ", Cat.Labels[(int)CatState.Scratch]);
         Assert.Equal(Enum.GetValues<CatState>().Length, Cat.Labels.Length);
     }
 

@@ -1,11 +1,13 @@
 """Builds a 1080x1920 vertical preview clip (30 fps, for reels) of the AI cat: colours, poses, a room scene and a colour grid.
 Needs Pillow (with raqm for Thai text), ffmpeg on PATH and the Loma font (fonts-tlwg-loma).
+The words are English; set CATPET_LANG=th for the Thai clip, and make <colors-dir> with the same CATPET_LANG (the coat
+names on screen come from it). Set FONTS=<fonts-dir> (holding Fredoka[wdth,wght].ttf) to draw English in the logo's font.
 From cat-pet/engine:
   dotnet run --project tools/CatPet.Snapshots -- --colors <colors-dir> ../../design/cat/packs/moji-ai.auracat all
   dotnet run --project tools/CatPet.Snapshots -- --reel <reel-dir> ../../design/cat/packs/moji-ai.auracat
   dotnet run --project tools/CatPet.Snapshots -- --eat <reel-dir> ../../design/cat/packs/moji-ai.auracat
   python3 -I tools/reel/make_reel.py <colors-dir> <reel-dir> <out.mp4> <cover.png> [<brand-dir>]
-With <brand-dir> (from tools/brand/make_logo.py) the end shows the Mewander logo.
+With <brand-dir> (from tools/brand/make_logo.py) the end shows the Mewander logo (mewander-logo-th.png for Thai).
 Set STILLS=<file.png> to save six still frames instead of the clip (to check the layout).
 Set AUDIO_ONLY=1 to keep <out>.silent.mp4 from the last run and only redo the sound track.
 The sound track comes from reel_audio.py (next to this file)."""
@@ -17,10 +19,50 @@ BRAND = sys.argv[5] if len(sys.argv) > 5 else None
 W, H, FPS = 1080, 1920, 30
 FONT = '/usr/share/fonts/opentype/tlwg/Loma.otf'
 BOLD = '/usr/share/fonts/opentype/tlwg/Loma-Bold.otf'
-def font(sz, bold=False): return ImageFont.truetype(BOLD if bold else FONT, sz)
+LANG = 'th' if os.environ.get('CATPET_LANG', 'en').lower().startswith('th') else 'en'
+FREDOKA = os.path.join(os.environ['FONTS'], 'Fredoka[wdth,wght].ttf') if os.environ.get('FONTS') else None
+_fonts = {}
+def font(sz, bold=False):
+    if (sz, bold) not in _fonts:
+        if LANG == 'en' and FREDOKA:
+            f = ImageFont.truetype(FREDOKA, sz); f.set_variation_by_axes([600 if bold else 500, 100])
+        else:
+            f = ImageFont.truetype(BOLD if bold else FONT, sz)
+        _fonts[(sz, bold)] = f
+    return _fonts[(sz, bold)]
 INK, SOFT, ACC = (59, 42, 34), (138, 106, 85), (232, 120, 48)
 
+# Words on screen: English first, Thai as an option. Each entry is (title, second line).
+WORDS = {
+    'en': dict(
+        intro=('A cat for your desktop', 'Cha Yen · drawn by AI', 'Walks, sits, naps and plays on your screen'),
+        colors=('Change the coat colour', 'The shading the AI drew stays'),
+        poses=('18 poses', 'Every colour, every pose'),
+        room=[('Furniture for your cats', 'Cat tree, bed, box, scratcher, cat grass'),
+              ('Toys to play with', 'Batting a ball, chasing a toy mouse'),
+              ('A feather wand on your mouse', 'Move it and the cat pounces on the feather')],
+        eat=('Eats from a bowl', 'Head down, look up, chew, bite by bite'),
+        outro=('Pick your cat\'s colours', '17 ready-made looks, or mix your own'), custom='Custom',
+        tagline='A cat that wanders your screen',
+        pose_names=dict(sit='Sit', loaf='Loaf', sleep='Nap', groom='Groom', stretch='Stretch', knead='Knead', bat='Swat',
+                        eat='Eat', run='Run')),
+    'th': dict(
+        intro=('แมวเดินเล่นบนเดสก์ท็อป', 'ชาเย็น  วาดโดย AI', 'เดิน นั่ง นอน เล่นของเล่น อยู่บนจอคอม'),
+        colors=('เปลี่ยนสีแมวได้', 'แสงเงาที่ AI วาดยังอยู่ครบ'),
+        poses=('ทำท่าได้ 18 ท่า', 'ทุกสีทำได้ครบทุกท่า'),
+        room=[('มีของตกแต่งให้แมว', 'คอนโด เบาะ กล่อง ที่ลับเล็บ หญ้าแมว'),
+              ('เล่นของเล่นได้', 'เตะบอล ไล่จับหนูของเล่น'),
+              ('ไม้ตกแมวตามเมาส์', 'ขยับเมาส์ แมวกระโดดตะปบขนนก')],
+        eat=('กินข้าวจากชาม', 'ก้มกิน เงยเคี้ยว ค่อย ๆ กินจนอิ่ม'),
+        outro=('เลือกสีแมวเองได้', '17 แบบสำเร็จรูป หรือผสมสีเอง'), custom='ผสมสีเอง',
+        tagline='แมวเดินเล่นบนจอคอม',
+        pose_names=dict(sit='นั่ง', loaf='หมอบ', sleep='นอนหลับ', groom='เลียขน', stretch='บิดขี้เกียจ', knead='นวดแป้ง', bat='ตะปบ',
+                        eat='กินข้าว', run='วิ่ง')),
+}[LANG]
+
 variants = json.load(open(os.path.join(CD, 'variants.json'), encoding='utf-8'))
+if LANG == 'en' and any('\u0e00' <= ch <= '\u0e7f' for v in variants for ch in v['name']):
+    sys.exit(f'{CD} has Thai coat names: make it with CATPET_LANG=en, or set CATPET_LANG=th for the Thai clip')
 anims = json.load(open(os.path.join(CD, 'anims.json')))
 AX, AY = 48, 62     # the pack's anchor (feet) in the cell
 
@@ -148,8 +190,6 @@ def seg_colors(t):
     return img
 
 POSES = [('sit', 0), ('loaf', 2), ('sleep', 3), ('groom', 14), ('stretch', 6), ('knead', 7), ('bat', 11), ('eat', 4), ('run', 16)]
-THAI = {'sit': 'นั่ง', 'loaf': 'หมอบ', 'sleep': 'นอนหลับ', 'groom': 'เลียขน', 'stretch': 'บิดขี้เกียจ', 'knead': 'นวดแป้ง',
-        'bat': 'ตะปบ', 'eat': 'กินข้าว', 'run': 'วิ่ง'}
 POSE_CX = {a: bbox_cx(a, v)[0] for a, v in POSES}
 def seg_poses(t):
     img = BG.copy()
@@ -169,7 +209,7 @@ def seg_poses(t):
             img.alpha_composite(BOWL, (int(ax + (EAT_REACH + 3) * 4 - BOWL_O[0]), int(by + 232 - BOWL_O[1])))
         else:
             put_cat(img, v, anim, frame_of(anim, tt), 4, bx + cw / 2, by + 232, POSE_CX[anim])
-        ImageDraw.Draw(img).text((bx + cw / 2, by + 280), THAI[anim], font=font(38, True), fill=INK, anchor='mm')
+        ImageDraw.Draw(img).text((bx + cw / 2, by + 280), WORDS['pose_names'][anim], font=font(38, True), fill=INK, anchor='mm')
     return img
 
 BOWL = Image.open(os.path.join(RD, 'bowl.png')).convert('RGBA')
@@ -236,21 +276,19 @@ def seg_outro(t):
         else:
             d = ImageDraw.Draw(img)
             d.text((bx + cw / 2, by + 78), '+', font=font(84, True), fill=ACC, anchor='mm')
-            d.text((bx + cw / 2, by + 150), 'ผสมสีเอง', font=font(30, True), fill=INK, anchor='mm')
+            d.text((bx + cw / 2, by + 150), WORDS['custom'], font=font(30, True), fill=INK, anchor='mm')
     return img
 
-TXT_INTRO = text_layer([('แมวเดินเล่นบนเดสก์ท็อป', 80, True, INK, 300), ('ชาเย็น  วาดโดย AI', 56, True, ACC, 410),
-                        ('เดิน นั่ง นอน เล่นของเล่น อยู่บนจอคอม', 42, False, SOFT, 490)])
-TXT_COLORS = text_layer([('เปลี่ยนสีแมวได้', 84, True, INK, 290), ('แสงเงาที่ AI วาดยังอยู่ครบ', 46, False, SOFT, 395)])
-TXT_POSES = text_layer([('ทำท่าได้ 18 ท่า', 84, True, INK, 260), ('ทุกสีทำได้ครบทุกท่า', 46, False, SOFT, 360)])
-TXT_ROOM = [text_layer([('มีของตกแต่งให้แมว', 78, True, INK, 300), ('คอนโด เบาะ กล่อง ที่ลับเล็บ หญ้าแมว', 44, False, SOFT, 400)]),
-            text_layer([('เล่นของเล่นได้', 78, True, INK, 300), ('เตะบอล ไล่จับหนูของเล่น', 44, False, SOFT, 400)]),
-            text_layer([('ไม้ตกแมวตามเมาส์', 78, True, INK, 300), ('ขยับเมาส์ แมวกระโดดตะปบขนนก', 44, False, SOFT, 400)])]
-TXT_EAT = text_layer([('กินข้าวจากชาม', 84, True, INK, 290), ('ก้มกิน เงยเคี้ยว ค่อย ๆ กินจนอิ่ม', 46, False, SOFT, 395)])
-TXT_OUTRO = text_layer([('เลือกสีแมวเองได้', 84, True, INK, 270), ('17 แบบสำเร็จรูป หรือผสมสีเอง', 46, False, SOFT, 370)]
-                       + ([] if BRAND else [('Mewander', 58, True, ACC, 1330), ('แมวเดินเล่นบนจอคอม', 40, False, SOFT, 1400)]))
+_W = WORDS
+TXT_INTRO = text_layer([(_W['intro'][0], 80, True, INK, 300), (_W['intro'][1], 56, True, ACC, 410), (_W['intro'][2], 42, False, SOFT, 490)])
+TXT_COLORS = text_layer([(_W['colors'][0], 84, True, INK, 290), (_W['colors'][1], 46, False, SOFT, 395)])
+TXT_POSES = text_layer([(_W['poses'][0], 84, True, INK, 260), (_W['poses'][1], 46, False, SOFT, 360)])
+TXT_ROOM = [text_layer([(a, 78, True, INK, 300), (b, 44, False, SOFT, 400)]) for a, b in _W['room']]
+TXT_EAT = text_layer([(_W['eat'][0], 84, True, INK, 290), (_W['eat'][1], 46, False, SOFT, 395)])
+TXT_OUTRO = text_layer([(_W['outro'][0], 84, True, INK, 270), (_W['outro'][1], 46, False, SOFT, 370)]
+                       + ([] if BRAND else [('Mewander', 58, True, ACC, 1330), (_W['tagline'], 40, False, SOFT, 1400)]))
 if BRAND:
-    _logo = Image.open(os.path.join(BRAND, 'mewander-logo.png')).convert('RGBA')
+    _logo = Image.open(os.path.join(BRAND, 'mewander-logo-th.png' if LANG == 'th' else 'mewander-logo.png')).convert('RGBA')
     _logo = _logo.resize((600, int(_logo.height * 600 / _logo.width)), Image.LANCZOS)
     TXT_OUTRO.alpha_composite(_logo, ((W - _logo.width) // 2, 1370 - _logo.height // 2))
 EDGE = Image.new('RGBA', (W, 90))

@@ -13,12 +13,12 @@ static class ColorSheet
         var variants = new List<(string Name, CatProfile P)>();
         var own = new CatProfile { Model = pack.Id };
         pack.ApplyOwnColors(own);
-        variants.Add(("สีเดิม (AI วาด)", own));
+        variants.Add((Lang.T("Original (AI drawn)", "สีเดิม (AI วาด)"), own));
         foreach (var (name, b, s) in CatProfile.Coats)
         {
             var p = own.Clone();
             p.Base = b; p.Second = s;
-            variants.Add(("ขน" + name, p));
+            variants.Add((Lang.T(name, "ขน" + name), p));
         }
         foreach (var (name, apply) in CatProfile.Presets)
         {

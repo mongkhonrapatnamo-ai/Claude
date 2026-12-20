@@ -2,6 +2,8 @@
 // Usage: dotnet run --project tools/CatPet.Snapshots -- [outDir]
 using CatPet.Engine;
 
+// Text and names follow CATPET_LANG ("en" by default, "th" for Thai).
+if (Environment.GetEnvironmentVariable("CATPET_LANG") is { Length: > 0 } lang) Lang.Code = lang;
 if (args.Length > 0 && args[0] == "--bench") { Bench(); return; }
 if (args.Length > 0 && args[0] == "--guides") { Guides.Write(args.Length > 1 ? args[1] : "guides"); return; }
 if (args.Length > 0 && args[0] == "--import") { ImportTool.Run(args[1..]); return; }
@@ -17,18 +19,19 @@ if (args.Length > 0 && args[0] == "--packs")
     Directory.CreateDirectory(dir);
     var mali = CatProfile.DefaultMali();
     var maliPixel = CatProfile.DefaultMali(); maliPixel.Style = "pixel";
-    foreach (var (id, name, prof) in new[]
+    foreach (var (id, name, nameTh, prof) in new[]
              {
-                 ("moji-pixel", "โมจิ (พิกเซล)", new CatProfile()),
-                 ("mali-pixel", "มะลิ (พิกเซล)", maliPixel),
-                 ("mali-anime", "มะลิ (อนิเมะ)", mali),
+                 ("moji-pixel", "Cha Yen (pixel)", "ชาเย็น (พิกเซล)", new CatProfile()),
+                 ("mali-pixel", "Kati (pixel)", "กะทิ (พิกเซล)", maliPixel),
+                 ("mali-anime", "Kati (anime)", "กะทิ (อนิเมะ)", mali),
              })
     {
         var pack = ModelTools.ExportBuiltin(prof, id, name, "Aura Desk");
-        pack.License = "ใช้และแก้ได้อิสระ";
+        pack.NameTh = nameTh;
+        pack.License = "Free to use and change";
         pack.SaveZip(Path.Combine(dir, id + ".auracat"));
         var back = ModelPack.LoadZip(Path.Combine(dir, id + ".auracat"));
-        Console.WriteLine($"{id}.auracat: {back.Animations.Count} ท่า, {back.Animations.Values.Sum(a => a.Frames.Count)} เฟรม, warnings {back.Warnings.Count}");
+        Console.WriteLine($"{id}.auracat: {back.Animations.Count} poses, {back.Animations.Values.Sum(a => a.Frames.Count)} frames, warnings {back.Warnings.Count}");
     }
     return;
 }

@@ -328,7 +328,7 @@ public sealed partial class CatWorld
         if (h - c.Hang * .8 > LeapHeight(c))
         {
             d.Cr = 0; d.LookUp = true;
-            if (Rng.NextDouble() < dt * .3) Say(c, Pick("แง้ว!", "เอื้อมไม่ถึง~"));
+            if (Rng.NextDouble() < dt * .3) Say(c, Lang.IsThai ? Pick("แง้ว!", "เอื้อมไม่ถึง~") : Pick("Mrrow!", "Can't reach~"));
             return false;
         }
         d.LookUp = false;

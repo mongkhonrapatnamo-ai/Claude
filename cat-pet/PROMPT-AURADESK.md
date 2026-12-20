@@ -36,7 +36,7 @@
 frame.DeviceLeft/DeviceTop คือพิกัดพิกเซลจริงบนจอ, frame.Pixels เป็น premultiplied BGRA ส่งเข้า LayeredWindow.Update ได้ตรง ๆ
 เพิ่มไฟล์:
 a) CatPetSettings.cs: JSON { cats:[CatProfile...], sel, sound, volume, scale, followCursor, pauseOnFullscreen, climbWindows, enabled }
-   เก็บที่ %AppData%\CatPet\settings.json (ให้ส่ง path อื่นได้) แมวเริ่มต้น 2 ตัว: new CatProfile() (ชาเย็น) และ CatProfile.DefaultMali() (กะทิ)
+   เก็บที่ %AppData%\CatPet\settings.json (ให้ส่ง path อื่นได้) แมวเริ่มต้น 2 ตัว: new CatProfile() (Cha Yen / ชาเย็น) และ CatProfile.DefaultMali() (Kati / กะทิ)
    ใช้ CatProfile.ToJson/FromJson (ทนค่าพัง) แมวสูงสุด CatWorld.MaxCats = 4
 b) SoundBox.cs: เล่น SoundSynth.Meow(pitch) / SoundSynth.PurrLoop() ด้วย WPF MediaPlayer
    แคชไฟล์ WAV ที่ %TEMP%\CatPet (ปัด pitch ทีละ 0.05) เสียงครางวนด้วย MediaEnded, ปิดเสียงได้, ปรับระดับเสียงได้
@@ -63,7 +63,7 @@ e) SettingsWindow.cs: หน้าต่างตั้งค่าภาษา�
    รายชื่อแมว (เพิ่ม/ลบ/สุ่ม/preset จาก CatProfile.Presets), ชื่อ, สไตล์ pixel/anime, สี (ช่องสี + hex), ลาย (CatProfile.Patterns),
    ปริมาณขาว, ตา 2 สี, ขนาด/อ้วน/ขา/หาง/หู, ปลอกคอ/กระดิ่ง/ผ้าพันคอ/หมวก (CatProfile.Hats), นิสัย (Play/Lazy/Cuddle/Talk/Curious),
    ตัวเลือกรวม (เสียง, ขนาดทั้งหมด, เดินตามเมาส์, ปีนหน้าต่าง, หยุดตอนเต็มจอ) พรีวิวสดด้วย CatPreview.Render(profile, pose, time, scale)
-   ข้อความ label ภาษาไทยมีใน CatProfile.Labels
+   ข้อความ label มีใน CatProfile.Labels (ภาษาตาม Lang.Code อังกฤษเป็นค่าเริ่มต้น ดู README หัวข้อภาษา)
 ข้อควรระวัง: ถ้าโปรเจกต์ใช้ทั้ง UseWPF และ UseWindowsForms ชื่อ Application จะชนกัน ให้เขียน System.Windows.Application เต็ม ๆ
 สร้าง/ใช้ LayeredWindow บน UI thread เท่านั้น
 

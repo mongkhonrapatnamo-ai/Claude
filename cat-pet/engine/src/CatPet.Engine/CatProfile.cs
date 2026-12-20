@@ -10,7 +10,7 @@ namespace CatPet.Engine;
 /// </summary>
 public sealed partial class CatProfile
 {
-    public string Name { get; set; } = "ชาเย็น";
+    public string Name { get; set; } = Lang.T("Cha Yen", "ชาเย็น");
     /// <summary>"pixel" or "anime".</summary>
     public string Style { get; set; } = "pixel";
     public string Base { get; set; } = "#f29a4a";
@@ -48,8 +48,18 @@ public sealed partial class CatProfile
     public static readonly string[] Hats = ["none", "bow", "party", "flower", "crown"];
     public static readonly string[] Styles = ["pixel", "anime"];
 
-    /// <summary>Thai labels for UI, keyed like <see cref="Patterns"/> / <see cref="Hats"/>.</summary>
-    public static readonly IReadOnlyDictionary<string, string> Labels = new Dictionary<string, string>
+    /// <summary>UI labels in the current <see cref="Lang"/>, keyed like <see cref="Patterns"/>, <see cref="Hats"/> and <see cref="Styles"/>.</summary>
+    public static IReadOnlyDictionary<string, string> Labels => Lang.IsThai ? LabelsTh : LabelsEn;
+
+    static readonly IReadOnlyDictionary<string, string> LabelsEn = new Dictionary<string, string>
+    {
+        ["solid"] = "Solid", ["tabby"] = "Tabby", ["calico"] = "Calico", ["tortie"] = "Tortoiseshell",
+        ["siamese"] = "Pointed", ["tuxedo"] = "Tuxedo", ["spots"] = "Spotted",
+        ["none"] = "None", ["bow"] = "Bow", ["party"] = "Party hat", ["flower"] = "Flower", ["crown"] = "Crown",
+        ["pixel"] = "Pixel", ["anime"] = "Anime",
+    };
+
+    static readonly IReadOnlyDictionary<string, string> LabelsTh = new Dictionary<string, string>
     {
         ["solid"] = "สีเดียว", ["tabby"] = "ลายสลิด", ["calico"] = "สามสี", ["tortie"] = "กระดองเต่า",
         ["siamese"] = "แต้มสี", ["tuxedo"] = "ทักซิโด้", ["spots"] = "ลายจุด",
@@ -57,28 +67,53 @@ public sealed partial class CatProfile
         ["pixel"] = "พิกเซล", ["anime"] = "อนิเมะ",
     };
 
-    /// <summary>Ready-made coat colours: (Thai name, base, second).</summary>
-    public static readonly (string Name, string Base, string Second)[] Coats =
-    [
-        ("ส้ม", "#f29a4a", "#c2602a"), ("ดำ", "#302b33", "#18151b"), ("ขาว", "#f7f3ec", "#d9d0c2"), ("เทา", "#9ca4ae", "#636a75"),
-        ("ครีม", "#f3d7a3", "#cfa96b"), ("น้ำตาล", "#8c5b3d", "#583622"), ("ชมพู", "#f6b3cf", "#d77ea6"), ("ฟ้า", "#a9d3f5", "#6aa4d6"),
-    ];
+    /// <summary>Ready-made coat colours: (name in the current <see cref="Lang"/>, base, second).</summary>
+    public static (string Name, string Base, string Second)[] Coats => Lang.IsThai ? CoatsTh : CoatsEn;
 
-    /// <summary>Names for new and random cats: Thai drinks and desserts (the first four go with orange, white, black and pink coats).</summary>
-    public static readonly string[] Names = ["ชาเย็น", "กะทิ", "โอเลี้ยง", "นมเย็น", "อัญชัน", "ทองหยอด", "เฉาก๊วย", "ข้าวเหนียว", "ใบเตย", "บัวลอย", "ทองหยิบ", "ลูกชุบ"];
-
-    /// <summary>Thai breed presets. Each only sets the look, never the name or personality.</summary>
-    public static readonly (string Name, Action<CatProfile> Apply)[] Presets =
+    static readonly (string En, string Th, string Base, string Second)[] CoatList =
     [
-        ("ส้มลายสลิด", p => p.Look("#f29a4a", "#c2602a", "#fff7ec", "tabby", .32, "#7ccf6a")),
-        ("วิเชียรมาศ", p => p.Look("#f1e4cc", "#4b3428", "#fbf6ec", "siamese", 0, "#5aa8f0")),
-        ("ขาวมณี", p => { p.Look("#f8f6f1", "#e3ddd2", "#ffffff", "solid", 0, "#f2c94c"); p.Eye2 = "#5aa8f0"; p.Hetero = true; }),
-        ("โคราช (สีสวาด)", p => p.Look("#8f9ba7", "#6b7682", "#e9edf1", "solid", 0, "#8fd16a")),
-        ("ศุภลักษณ์", p => p.Look("#8a5232", "#64391f", "#f3e6da", "solid", 0, "#e8b04a")),
-        ("ดำทักซิโด้", p => p.Look("#2e2a31", "#18151b", "#fbfaf7", "tuxedo", .55, "#f2c94c")),
-        ("สามสี", p => p.Look("#f2994a", "#2e2a31", "#fffaf2", "calico", .4, "#e0b84a")),
-        ("เทาลายจุด", p => p.Look("#bcc2ca", "#59606b", "#f4f6f8", "spots", .2, "#7ccf6a")),
+        ("Orange", "ส้ม", "#f29a4a", "#c2602a"), ("Black", "ดำ", "#302b33", "#18151b"), ("White", "ขาว", "#f7f3ec", "#d9d0c2"),
+        ("Grey", "เทา", "#9ca4ae", "#636a75"), ("Cream", "ครีม", "#f3d7a3", "#cfa96b"), ("Brown", "น้ำตาล", "#8c5b3d", "#583622"),
+        ("Pink", "ชมพู", "#f6b3cf", "#d77ea6"), ("Blue", "ฟ้า", "#a9d3f5", "#6aa4d6"),
     ];
+    static readonly (string Name, string Base, string Second)[] CoatsEn = [.. CoatList.Select(c => (c.En, c.Base, c.Second))];
+    static readonly (string Name, string Base, string Second)[] CoatsTh = [.. CoatList.Select(c => (c.Th, c.Base, c.Second))];
+
+    /// <summary>
+    /// Names for new and random cats in the current <see cref="Lang"/>: Thai drinks and desserts, spelled in English
+    /// letters or in Thai (the first four go with orange, white, black and pink coats). Both lists are in the same order.
+    /// </summary>
+    public static string[] Names => Lang.IsThai ? NamesTh : NamesEn;
+
+    static readonly string[] NamesEn = ["Cha Yen", "Kati", "Oliang", "Nom Yen", "Anchan", "Thong Yod", "Chao Kuay", "Khao Niao", "Bai Toey", "Bua Loy", "Thong Yip", "Look Choob"];
+    static readonly string[] NamesTh = ["ชาเย็น", "กะทิ", "โอเลี้ยง", "นมเย็น", "อัญชัน", "ทองหยอด", "เฉาก๊วย", "ข้าวเหนียว", "ใบเตย", "บัวลอย", "ทองหยิบ", "ลูกชุบ"];
+
+    /// <summary>The same name in the other language ("Cha Yen" ↔ "ชาเย็น"), or the name unchanged when it is not a ready-made one.</summary>
+    public static string NameIn(string name, string language)
+    {
+        int i = Array.IndexOf(NamesEn, name);
+        if (i < 0) i = Array.IndexOf(NamesTh, name);
+        if (i < 0) return name;
+        using var _ = Lang.Use(language);
+        return Names[i];
+    }
+
+    /// <summary>Thai breed presets, named in the current <see cref="Lang"/>. Each only sets the look, never the name or personality.</summary>
+    public static (string Name, Action<CatProfile> Apply)[] Presets => Lang.IsThai ? PresetsTh : PresetsEn;
+
+    static readonly (string En, string Th, Action<CatProfile> Apply)[] PresetList =
+    [
+        ("Orange Tabby", "ส้มลายสลิด", p => p.Look("#f29a4a", "#c2602a", "#fff7ec", "tabby", .32, "#7ccf6a")),
+        ("Siamese", "วิเชียรมาศ", p => p.Look("#f1e4cc", "#4b3428", "#fbf6ec", "siamese", 0, "#5aa8f0")),
+        ("Khao Manee", "ขาวมณี", p => { p.Look("#f8f6f1", "#e3ddd2", "#ffffff", "solid", 0, "#f2c94c"); p.Eye2 = "#5aa8f0"; p.Hetero = true; }),
+        ("Korat", "โคราช (สีสวาด)", p => p.Look("#8f9ba7", "#6b7682", "#e9edf1", "solid", 0, "#8fd16a")),
+        ("Suphalak", "ศุภลักษณ์", p => p.Look("#8a5232", "#64391f", "#f3e6da", "solid", 0, "#e8b04a")),
+        ("Tuxedo", "ดำทักซิโด้", p => p.Look("#2e2a31", "#18151b", "#fbfaf7", "tuxedo", .55, "#f2c94c")),
+        ("Calico", "สามสี", p => p.Look("#f2994a", "#2e2a31", "#fffaf2", "calico", .4, "#e0b84a")),
+        ("Spotted Grey", "เทาลายจุด", p => p.Look("#bcc2ca", "#59606b", "#f4f6f8", "spots", .2, "#7ccf6a")),
+    ];
+    static readonly (string Name, Action<CatProfile> Apply)[] PresetsEn = [.. PresetList.Select(p => (p.En, p.Apply))];
+    static readonly (string Name, Action<CatProfile> Apply)[] PresetsTh = [.. PresetList.Select(p => (p.Th, p.Apply))];
 
     void Look(string b, string s, string w, string pattern, double white, string eye)
     {
@@ -196,12 +231,12 @@ public sealed partial class CatProfile
         return p;
     }
 
-    /// <summary>The second default cat: white odd-eyed cat with a flower, named กะทิ (the method keeps its old name).</summary>
+    /// <summary>The second default cat: white odd-eyed cat with a flower, named Kati (กะทิ in Thai; the method keeps its old name).</summary>
     public static CatProfile DefaultMali()
     {
         var p = new CatProfile();
         Presets[2].Apply(p);
-        p.Name = "กะทิ"; p.Style = "anime"; p.Chub = .35; p.Leg = .6; p.Tail = .7; p.Hat = "flower"; p.Acc = "#ff5fa2";
+        p.Name = Lang.T("Kati", "กะทิ"); p.Style = "anime"; p.Chub = .35; p.Leg = .6; p.Tail = .7; p.Hat = "flower"; p.Acc = "#ff5fa2";
         p.CollarOn = false; p.Bell = false; p.Lazy = .6; p.Seed = 21;
         return p;
     }

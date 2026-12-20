@@ -103,10 +103,14 @@ public static class ModelTools
         return b;
     }
 
-    /// <summary>Guide sheet ids in order, with Thai titles.</summary>
+    /// <summary>Guide sheet ids in order, with Thai titles (see <see cref="GuideSheetTitles"/> for the current language).</summary>
     public static IReadOnlyList<(string File, string Thai)> GuideSheets => BuiltinAnimations.Sheets.Select(s => (s.File, s.Thai)).ToList();
 
-    /// <summary>Notes from an import, in Thai, plus what was found.</summary>
+    /// <summary>Guide sheet ids in order, with titles in the current <see cref="Lang"/>.</summary>
+    public static IReadOnlyList<(string File, string Title)> GuideSheetTitles =>
+        BuiltinAnimations.Sheets.Select(s => (s.File, BuiltinAnimations.SheetTitle(s.File))).ToList();
+
+    /// <summary>Notes from an import, in the current <see cref="Lang"/>, plus what was found.</summary>
     public sealed class ImportReport
     {
         public List<string> Notes { get; } = [];
@@ -137,15 +141,18 @@ public static class ModelTools
         uint[] RefFrame(string anim, int i) =>
             refs.TryGetValue((anim, i), out var f) ? f : refs[(anim, i)] = BuiltinAnimations.Render(refP, BuiltinAnimations.Get(anim), i, 1);
         int fitW = Raster.ArtW - 2, fitH = Raster.ArtH - 2;
-        var found = new List<(string File, string Thai, List<(string Anim, int Index, Bitmap32 Cell)> Cells, double? Pitch, double Fit, double? Scale)>();
-        foreach (var (file, thai, rows) in BuiltinAnimations.Sheets)
+        var found = new List<(string File, string Title, List<(string Anim, int Index, Bitmap32 Cell)> Cells, double? Pitch, double Fit, double? Scale)>();
+        foreach (var (file, _, rows) in BuiltinAnimations.Sheets)
         {
+            var title = BuiltinAnimations.SheetTitle(file);
             if (!sheets.TryGetValue(file, out var bytes)) continue;
             Bitmap32 img;
             try { img = PngReader.Decode(bytes, 8192); }
-            catch (PngReader.FormatException e) { rep.Notes.Add($"ภาพ {file} ({thai}): {e.Message}"); continue; }
+            catch (PngReader.FormatException e) { rep.Notes.Add(Lang.T($"Sheet {file} ({title}): {e.Message}", $"ภาพ {file} ({title}): {e.Message}")); continue; }
             var (xs, ys, exact) = FindGrid(img, BuiltinAnimations.GuideCols, rows.Length);
-            if (!exact) rep.Notes.Add($"ภาพ {file} ({thai}): หาเส้นแบ่งช่องไม่ครบ จึงแบ่งตามสัดส่วนของภาพต้นแบบ ควรตรวจทุกเฟรม");
+            if (!exact) rep.Notes.Add(Lang.T(
+                $"Sheet {file} ({title}): could not find every grid line, so the cells follow the guide's proportions. Check every frame",
+                $"ภาพ {file} ({title}): หาเส้นแบ่งช่องไม่ครบ จึงแบ่งตามสัดส่วนของภาพต้นแบบ ควรตรวจทุกเฟรม"));
             var cells = new List<(string Anim, int Index, Bitmap32 Cell)>();
             for (int r = 0; r < rows.Length; r++)
             {
@@ -165,7 +172,7 @@ public static class ModelTools
             }
             if (cells.Count == 0) continue;
             double fit = cells.Max(c => Math.Max(c.Cell.Width / (double)fitW, c.Cell.Height / (double)fitH));
-            found.Add((file, thai, cells, EstimatePitch(cells.Select(c => c.Cell).ToList()), fit, SheetScale(cells, RefFrame)));
+            found.Add((file, title, cells, EstimatePitch(cells.Select(c => c.Cell).ToList()), fit, SheetScale(cells, RefFrame)));
         }
 
         // One AI pixel becomes one art pixel when the AI kept a pixel grid (found from the outline thickness);
@@ -177,7 +184,7 @@ public static class ModelTools
         string unitSheet = keyIndex >= 0 ? found[keyIndex].File : "";
         for (int si = 0; si < found.Count; si++)
         {
-            var (file, thai, cells, est, fit, _) = found[si];
+            var (file, title, cells, est, fit, _) = found[si];
             double p = choice[si].P ?? fit;
             bool matched = choice[si].Matched, native = est is not null && !matched;
             List<Bitmap32?> got = [];
@@ -191,17 +198,23 @@ public static class ModelTools
                 native = false; squeezed = true;
             }
             rep.Notes.Add(native
-                ? $"ภาพ {file} ({thai}): พิกเซลของ AI กว้างประมาณ {p:0.0} จุด ย่อให้หนึ่งพิกเซลของ AI เป็นหนึ่งพิกเซลของแมว"
+                ? Lang.T($"Sheet {file} ({title}): the AI's pixels are about {p:0.0} px wide, so it was shrunk to make one AI pixel one cat pixel",
+                         $"ภาพ {file} ({title}): พิกเซลของ AI กว้างประมาณ {p:0.0} จุด ย่อให้หนึ่งพิกเซลของ AI เป็นหนึ่งพิกเซลของแมว")
                 : matched && !squeezed
                     ? est is null
-                        ? $"ภาพ {file} ({thai}): หาขนาดพิกเซลของ AI ไม่ได้ จึงย่อ {p:0.0} เท่าให้แมวตัวเท่ากับในภาพ {unitSheet}"
-                        : $"ภาพ {file} ({thai}): AI วาดพิกเซลขนาดต่างจากภาพ {unitSheet} (ประมาณ {est:0.0} จุด) จึงย่อ {p:0.0} เท่าให้แมวตัวเท่ากันทุกภาพ รายละเอียดเล็ก ๆ อาจหายบ้าง"
-                    : $"ภาพ {file} ({thai}): ย่อทั้งภาพ {p:0.0} เท่าให้แมวพอดีช่อง (สัดส่วนเดิม)");
+                        ? Lang.T($"Sheet {file} ({title}): could not measure the AI's pixels, so it was shrunk {p:0.0}× to make the cat the same size as in sheet {unitSheet}",
+                                 $"ภาพ {file} ({title}): หาขนาดพิกเซลของ AI ไม่ได้ จึงย่อ {p:0.0} เท่าให้แมวตัวเท่ากับในภาพ {unitSheet}")
+                        : Lang.T($"Sheet {file} ({title}): the AI drew bigger or smaller pixels than in sheet {unitSheet} (about {est:0.0} px), so it was shrunk {p:0.0}× to keep the cat the same size in every sheet. Some small details may be lost",
+                                 $"ภาพ {file} ({title}): AI วาดพิกเซลขนาดต่างจากภาพ {unitSheet} (ประมาณ {est:0.0} จุด) จึงย่อ {p:0.0} เท่าให้แมวตัวเท่ากันทุกภาพ รายละเอียดเล็ก ๆ อาจหายบ้าง")
+                    : Lang.T($"Sheet {file} ({title}): the whole sheet was shrunk {p:0.0}× to fit the cat in its cells (same proportions)",
+                             $"ภาพ {file} ({title}): ย่อทั้งภาพ {p:0.0} เท่าให้แมวพอดีช่อง (สัดส่วนเดิม)"));
             for (int k = 0; k < cells.Count; k++) cuts[cells[k].Anim][cells[k].Index] = got[k];
         }
 
         var all = cuts.Values.SelectMany(l => l).Where(f => f is not null).Select(f => f!.Pixels).ToList();
-        if (all.Count == 0) throw new ModelPack.LoadException("ไม่พบแมวในภาพที่นำเข้าเลย ตรวจว่าพื้นหลังยังเป็นสีชมพูม่วง (#FF00FF)");
+        if (all.Count == 0) throw new ModelPack.LoadException(Lang.T(
+            "No cat was found in the imported pictures. Check that the background is still magenta (#FF00FF)",
+            "ไม่พบแมวในภาพที่นำเข้าเลย ตรวจว่าพื้นหลังยังเป็นสีชมพูม่วง (#FF00FF)"));
         var palette = ReducePalette(all, Math.Clamp(maxColors, 2, 64));
         rep.Palette.AddRange(palette);
 
@@ -221,7 +234,9 @@ public static class ModelTools
         pack.PixelSize = Math.Clamp(Math.Round(3 / ratio), 1, 4);
         rep.SizeRatio = ratio;
         if (Math.Abs(ratio - 1) > .15)
-            rep.Notes.Add($"แมวที่วาดใหม่ใหญ่เป็น {ratio:0.00} เท่าของต้นแบบ จึงตั้งขนาดพิกเซลบนจอเป็น {pack.PixelSize:0} (เดิม 3) ให้ตัวบนจอใกล้ขนาดเดิม");
+            rep.Notes.Add(Lang.T(
+                $"The redrawn cat is {ratio:0.00}× the size of the guide cat, so the on-screen pixel size is set to {pack.PixelSize:0} (was 3) to keep it about the same size",
+                $"แมวที่วาดใหม่ใหญ่เป็น {ratio:0.00} เท่าของต้นแบบ จึงตั้งขนาดพิกเซลบนจอเป็น {pack.PixelSize:0} (เดิม 3) ให้ตัวบนจอใกล้ขนาดเดิม"));
 
         foreach (var a in BuiltinAnimations.All)
         {
@@ -229,7 +244,12 @@ public static class ModelTools
             var frames = new List<uint[]>();
             for (int i = 0; i < list.Length; i++)
             {
-                if (list[i] is not { } f) { rep.Notes.Add($"ท่า {ModelPack.ThaiNames[a.Name]} เฟรม {i + 1}: ช่องว่างหรือหาแมวไม่เจอ จึงข้ามเฟรมนี้"); continue; }
+                if (list[i] is not { } f)
+                {
+                    rep.Notes.Add(Lang.T($"Pose {ModelPack.PoseNames[a.Name]}, frame {i + 1}: the cell is empty or has no cat, so this frame was skipped",
+                                         $"ท่า {ModelPack.PoseNames[a.Name]} เฟรม {i + 1}: ช่องว่างหรือหาแมวไม่เจอ จึงข้ามเฟรมนี้"));
+                    continue;
+                }
                 frames.Add(Place(f, refs[(a.Name, i)]));
             }
             if (frames.Count == 0) continue;
@@ -244,7 +264,8 @@ public static class ModelTools
             // A pack needs idle; borrow the first frame of whatever came in (usually sit) so the import is still usable.
             var first = pack.Animations.Values.First();
             pack.Animations["idle"] = new SpriteAnimation { Name = "idle", Frames = [first.Frames[0]], Fps = 1 };
-            rep.Notes.Add($"ยังไม่มีท่ายืนเฉย ๆ จึงใช้เฟรมแรกของท่า{ModelPack.ThaiNames[first.Name]}แทนไปก่อน");
+            rep.Notes.Add(Lang.T($"There is no {ModelPack.PoseNames["idle"]} pose yet, so the first frame of {ModelPack.PoseNames[first.Name]} stands in for now",
+                                 $"ยังไม่มีท่ายืนเฉย ๆ จึงใช้เฟรมแรกของท่า{ModelPack.PoseNames[first.Name]}แทนไปก่อน"));
         }
         pack.Preview = Preview(pack);
         return (pack, rep);

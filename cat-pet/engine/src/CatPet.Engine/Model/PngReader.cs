@@ -56,7 +56,7 @@ public static class PngReader
     public static (int Width, int Height) Size(ReadOnlySpan<byte> data)
     {
         if (data.Length < 33 || !data[..8].SequenceEqual(Sig) || !data.Slice(12, 4).SequenceEqual("IHDR"u8))
-            throw new FormatException("ไม่ใช่ไฟล์ PNG");
+            throw new FormatException(Lang.T("This is not a PNG file", "ไม่ใช่ไฟล์ PNG"));
         return (BinaryPrimitives.ReadInt32BigEndian(data[16..]), BinaryPrimitives.ReadInt32BigEndian(data[20..]));
     }
 
@@ -66,9 +66,9 @@ public static class PngReader
     {
         var (w, h) = Size(data);
         if (w <= 0 || h <= 0 || w > maxSide || h > maxSide)
-            throw new FormatException($"ภาพใหญ่เกินไป ({w}×{h}) ต้องไม่เกิน {maxSide}×{maxSide}");
+            throw new FormatException(Lang.T($"The picture is too big ({w}×{h}). It must be at most {maxSide}×{maxSide}", $"ภาพใหญ่เกินไป ({w}×{h}) ต้องไม่เกิน {maxSide}×{maxSide}"));
         int depth = data[24], type = data[25], interlace = data[28];
-        if (interlace != 0) throw new FormatException("ภาพ PNG แบบ interlaced ยังไม่รองรับ บันทึกใหม่โดยปิด interlace");
+        if (interlace != 0) throw new FormatException(Lang.T("Interlaced PNG pictures are not supported yet. Save it again with interlacing turned off", "ภาพ PNG แบบ interlaced ยังไม่รองรับ บันทึกใหม่โดยปิด interlace"));
         int ch = type switch { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4, _ => 0 };
         bool okDepth = type switch
         {
@@ -76,7 +76,7 @@ public static class PngReader
             3 => depth is 1 or 2 or 4 or 8,
             _ => depth is 8 or 16,
         };
-        if (ch == 0 || !okDepth) throw new FormatException($"รูปแบบ PNG ไม่รองรับ (color type {type}, bit depth {depth})");
+        if (ch == 0 || !okDepth) throw new FormatException(Lang.T($"This kind of PNG is not supported (color type {type}, bit depth {depth})", $"รูปแบบ PNG ไม่รองรับ (color type {type}, bit depth {depth})"));
 
         byte[]? plte = null, trns = null;
         using var idat = new MemoryStream();
@@ -84,7 +84,7 @@ public static class PngReader
         while (pos + 8 <= data.Length)
         {
             int len = BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(pos));
-            if (len < 0 || pos + 12L + len > data.Length) throw new FormatException("ไฟล์ PNG เสีย (chunk ยาวเกินไฟล์)");
+            if (len < 0 || pos + 12L + len > data.Length) throw new FormatException(Lang.T("The PNG file is damaged (a chunk runs past the end of the file)", "ไฟล์ PNG เสีย (chunk ยาวเกินไฟล์)"));
             var kind = data.AsSpan(pos + 4, 4);
             var body = data.AsSpan(pos + 8, len);
             if (kind.SequenceEqual("PLTE"u8)) plte = body.ToArray();
@@ -93,12 +93,12 @@ public static class PngReader
             else if (kind.SequenceEqual("IEND"u8)) break;
             pos += 12 + len;
         }
-        if (type == 3 && plte is null) throw new FormatException("ไฟล์ PNG เสีย (ไม่มี palette)");
+        if (type == 3 && plte is null) throw new FormatException(Lang.T("The PNG file is damaged (no palette)", "ไฟล์ PNG เสีย (ไม่มี palette)"));
 
         int bpp = Math.Max(1, ch * depth / 8);                 // bytes per pixel for filtering
         long stride = ((long)w * ch * depth + 7) / 8;
         long rawLen = (stride + 1) * h;
-        if (rawLen > 300_000_000) throw new FormatException("ภาพใหญ่เกินไป");
+        if (rawLen > 300_000_000) throw new FormatException(Lang.T("The picture is too big", "ภาพใหญ่เกินไป"));
         var raw = new byte[rawLen];
         idat.Position = 0;
         using (var z = new ZLibStream(idat, CompressionMode.Decompress))
@@ -110,7 +110,7 @@ public static class PngReader
                 if (n <= 0) break;
                 got += n;
             }
-            if (got < raw.Length) throw new FormatException("ไฟล์ PNG เสีย (ข้อมูลภาพไม่ครบ)");
+            if (got < raw.Length) throw new FormatException(Lang.T("The PNG file is damaged (picture data is incomplete)", "ไฟล์ PNG เสีย (ข้อมูลภาพไม่ครบ)"));
         }
 
         // Undo the per-row filters in place.
@@ -131,7 +131,7 @@ public static class PngReader
                     2 => (byte)(raw[cur + i] + b),
                     3 => (byte)(raw[cur + i] + ((a + b) >> 1)),
                     4 => (byte)(raw[cur + i] + Paeth(a, b, c)),
-                    _ => throw new FormatException("ไฟล์ PNG เสีย (filter ไม่รู้จัก)"),
+                    _ => throw new FormatException(Lang.T("The PNG file is damaged (unknown filter)", "ไฟล์ PNG เสีย (filter ไม่รู้จัก)")),
                 };
             }
         }

@@ -78,6 +78,17 @@ public sealed partial class ModelPack
         ["jump"] = "crouch", ["bat"] = "crouch", ["eat"] = "crouch", ["lookup"] = "sit", ["pet"] = "sit", ["held"] = "idle",
     };
 
+    /// <summary>Pose names for UI in the current <see cref="Lang"/>, keyed by animation name.</summary>
+    public static IReadOnlyDictionary<string, string> PoseNames => Lang.IsThai ? ThaiNames : EnglishNames;
+
+    public static readonly IReadOnlyDictionary<string, string> EnglishNames = new Dictionary<string, string>
+    {
+        ["idle"] = "Standing", ["walk"] = "Walk", ["run"] = "Run", ["sit"] = "Sit", ["loaf"] = "Loaf", ["sleep"] = "Sleep",
+        ["groom"] = "Groom", ["stretch"] = "Stretch", ["yawn"] = "Yawn", ["meow"] = "Meow", ["knead"] = "Knead",
+        ["crouch"] = "Crouch", ["jump"] = "Jump", ["bat"] = "Swat", ["eat"] = "Eat", ["lookup"] = "Look up",
+        ["pet"] = "Being petted", ["held"] = "Being held",
+    };
+
     public static readonly IReadOnlyDictionary<string, string> ThaiNames = new Dictionary<string, string>
     {
         ["idle"] = "ยืนเฉย ๆ", ["walk"] = "เดิน", ["run"] = "วิ่ง", ["sit"] = "นั่ง", ["loaf"] = "หมอบ", ["sleep"] = "นอนหลับ",
@@ -96,7 +107,11 @@ public sealed partial class ModelPack
     public static readonly string[] SoundNames = ["meow", "purr"];
 
     public string Id { get; set; } = "my-cat";
-    public string Name { get; set; } = "แมวของฉัน";
+    public string Name { get; set; } = Lang.T("My cat", "แมวของฉัน");
+    /// <summary>Optional Thai name ("name_th" in pack.json); <see cref="DisplayName"/> shows it when the language is Thai.</summary>
+    public string NameTh { get; set; } = "";
+    /// <summary>The name to show: <see cref="NameTh"/> when the language is Thai and it is set, otherwise <see cref="Name"/>.</summary>
+    public string DisplayName => Lang.IsThai && NameTh.Length > 0 ? NameTh : Name;
     public string Author { get; set; } = "";
     public string License { get; set; } = "";
     /// <summary>"sprite" (frames) or "builtin" (a look for the drawn cat, in <see cref="Profile"/>).</summary>
@@ -246,9 +261,9 @@ public sealed partial class ModelPack
             if (key is null) continue;
             var len = new FileInfo(path).Length;
             total += len;
-            if (total > MaxTotalBytes) throw new LoadException("แพ็กใหญ่เกิน 32 MB");
-            if (files.Count >= MaxFiles) throw new LoadException($"แพ็กมีไฟล์เกิน {MaxFiles} ไฟล์");
-            if (!files.TryAdd(key, File.ReadAllBytes(path))) throw new LoadException($"มีไฟล์ชื่อซ้ำกัน: {key}");
+            if (total > MaxTotalBytes) throw new LoadException(Lang.T("The pack is bigger than 32 MB", "แพ็กใหญ่เกิน 32 MB"));
+            if (files.Count >= MaxFiles) throw new LoadException(Lang.T($"The pack has more than {MaxFiles} files", $"แพ็กมีไฟล์เกิน {MaxFiles} ไฟล์"));
+            if (!files.TryAdd(key, File.ReadAllBytes(path))) throw new LoadException(Lang.T($"Two files have the same name: {key}", $"มีไฟล์ชื่อซ้ำกัน: {key}"));
         }
         return FromFiles(files);
     }
@@ -267,7 +282,7 @@ public sealed partial class ModelPack
         try
         {
             using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
-            if (zip.Entries.Count > MaxFiles * 2) throw new LoadException($"แพ็กมีไฟล์เกิน {MaxFiles} ไฟล์");
+            if (zip.Entries.Count > MaxFiles * 2) throw new LoadException(Lang.T($"The pack has more than {MaxFiles} files", $"แพ็กมีไฟล์เกิน {MaxFiles} ไฟล์"));
             // A zip made by zipping the folder itself has everything inside one top folder: look through it.
             string prefix = "";
             if (!zip.Entries.Any(e => e.FullName.Equals("pack.json", StringComparison.OrdinalIgnoreCase)))
@@ -281,12 +296,12 @@ public sealed partial class ModelPack
                 if (full.EndsWith('/')) continue;
                 if (prefix.Length > 0)
                 {
-                    if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) { if (CheckName(full) is not null) throw new LoadException($"ไฟล์อยู่นอกโฟลเดอร์ของแพ็ก: {full}"); continue; }
+                    if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) { if (CheckName(full) is not null) throw new LoadException(Lang.T($"A file is outside the pack folder: {full}", $"ไฟล์อยู่นอกโฟลเดอร์ของแพ็ก: {full}")); continue; }
                     full = full[prefix.Length..];
                 }
                 var key = CheckName(full);
                 if (key is null) continue;
-                if (files.Count >= MaxFiles) throw new LoadException($"แพ็กมีไฟล์เกิน {MaxFiles} ไฟล์");
+                if (files.Count >= MaxFiles) throw new LoadException(Lang.T($"The pack has more than {MaxFiles} files", $"แพ็กมีไฟล์เกิน {MaxFiles} ไฟล์"));
                 using var s = e.Open();
                 using var ms = new MemoryStream();
                 var buf = new byte[81920];
@@ -294,13 +309,13 @@ public sealed partial class ModelPack
                 while ((n = s.Read(buf, 0, buf.Length)) > 0)
                 {
                     total += n;
-                    if (total > MaxTotalBytes) throw new LoadException("แพ็กใหญ่เกิน 32 MB เมื่อแตกไฟล์");
+                    if (total > MaxTotalBytes) throw new LoadException(Lang.T("The pack is bigger than 32 MB when unpacked", "แพ็กใหญ่เกิน 32 MB เมื่อแตกไฟล์"));
                     ms.Write(buf, 0, n);
                 }
-                if (!files.TryAdd(key, ms.ToArray())) throw new LoadException($"มีไฟล์ชื่อซ้ำกัน: {key}");
+                if (!files.TryAdd(key, ms.ToArray())) throw new LoadException(Lang.T($"Two files have the same name: {key}", $"มีไฟล์ชื่อซ้ำกัน: {key}"));
             }
         }
-        catch (InvalidDataException) { throw new LoadException("ไฟล์ .auracat เสียหรือไม่ใช่ zip"); }
+        catch (InvalidDataException) { throw new LoadException(Lang.T("The .auracat file is damaged or is not a zip", "ไฟล์ .auracat เสียหรือไม่ใช่ zip")); }
         return FromFiles(files);
     }
 
@@ -321,16 +336,16 @@ public sealed partial class ModelPack
     {
         // Path tricks are refused before anything is skipped as junk (".." also starts with a dot).
         if (rel.Length == 0 || rel.StartsWith('/') || rel.Contains(':') || rel.Contains('\0') || rel.Split('/').Any(s => s is "." or ".." or ""))
-            throw new LoadException($"ชื่อไฟล์ในแพ็กไม่ปลอดภัย: {rel}");
+            throw new LoadException(Lang.T($"Unsafe file name in the pack: {rel}", $"ชื่อไฟล์ในแพ็กไม่ปลอดภัย: {rel}"));
         if (IsJunk(rel)) return null;
         var parts = rel.ToLowerInvariant().Split('/');
-        if (parts.Length > 2) throw new LoadException($"แพ็กมีโฟลเดอร์ซ้อนเกิน 1 ชั้น: {rel}");
+        if (parts.Length > 2) throw new LoadException(Lang.T($"The pack has folders more than 1 level deep: {rel}", $"แพ็กมีโฟลเดอร์ซ้อนเกิน 1 ชั้น: {rel}"));
         foreach (var s in parts)
             if (s is "." or ".." || !SafeSegment().IsMatch(s) || s.EndsWith('.'))
-                throw new LoadException($"ชื่อไฟล์ในแพ็กใช้ได้แค่ a-z 0-9 - _ . : {rel}");
+                throw new LoadException(Lang.T($"File names in a pack may only use a-z 0-9 - _ . : {rel}", $"ชื่อไฟล์ในแพ็กใช้ได้แค่ a-z 0-9 - _ . : {rel}"));
         var ext = Path.GetExtension(parts[^1]);
         if (ext is not (".png" or ".json" or ".wav" or ".txt"))
-            throw new LoadException($"แพ็กมีไฟล์ชนิดที่ไม่อนุญาต ({rel}) ใช้ได้แค่ PNG, JSON, WAV, TXT");
+            throw new LoadException(Lang.T($"The pack has a file type that is not allowed ({rel}). Only PNG, JSON, WAV and TXT are allowed", $"แพ็กมีไฟล์ชนิดที่ไม่อนุญาต ({rel}) ใช้ได้แค่ PNG, JSON, WAV, TXT"));
         return string.Join('/', parts);
     }
 
@@ -346,37 +361,38 @@ public sealed partial class ModelPack
     /// <summary>Builds a pack from its files (lower-case relative path → bytes). Bad values are fixed and reported in <see cref="Warnings"/>.</summary>
     public static ModelPack FromFiles(IReadOnlyDictionary<string, byte[]> files)
     {
-        if (!files.TryGetValue("pack.json", out var json)) throw new LoadException("ไม่พบ pack.json ในแพ็ก");
+        if (!files.TryGetValue("pack.json", out var json)) throw new LoadException(Lang.T("pack.json is missing from the pack", "ไม่พบ pack.json ในแพ็ก"));
         JsonDocument doc;
         try { doc = JsonDocument.Parse(json, JsonOpts); }
-        catch (JsonException e) { throw new LoadException($"pack.json อ่านไม่ได้: {e.Message}"); }
+        catch (JsonException e) { throw new LoadException(Lang.T($"pack.json could not be read: {e.Message}", $"pack.json อ่านไม่ได้: {e.Message}")); }
         using var _ = doc;
         var r = doc.RootElement;
-        if (r.ValueKind != JsonValueKind.Object) throw new LoadException("pack.json ต้องเป็น object");
+        if (r.ValueKind != JsonValueKind.Object) throw new LoadException(Lang.T("pack.json must be an object", "pack.json ต้องเป็น object"));
 
         var p = new ModelPack();
         var w = p.Warnings;
         int fmt = Int(r, "format") ?? 1;
-        if (fmt > Format) w.Add($"แพ็กนี้ทำด้วยรูปแบบรุ่นใหม่กว่า ({fmt}) บางส่วนอาจไม่แสดง");
-        p.Name = Text(r, "name", 40) ?? "ไม่มีชื่อ";
+        if (fmt > Format) w.Add(Lang.T($"This pack uses a newer format ({fmt}), so some parts may not show", $"แพ็กนี้ทำด้วยรูปแบบรุ่นใหม่กว่า ({fmt}) บางส่วนอาจไม่แสดง"));
+        p.Name = Text(r, "name", 40) ?? Lang.T("Untitled", "ไม่มีชื่อ");
         var id = Str(r, "id");
         p.Id = CleanId(id ?? p.Name);
-        if (id is not null && id != p.Id) w.Add($"แก้ id เป็น \"{p.Id}\"");
+        if (id is not null && id != p.Id) w.Add(Lang.T($"Changed the id to \"{p.Id}\"", $"แก้ id เป็น \"{p.Id}\""));
+        p.NameTh = Text(r, "name_th", 40) ?? "";
         p.Author = Text(r, "author", 60) ?? "";
         p.License = Text(r, "license", 120) ?? "";
         p.Kind = Str(r, "kind") switch
         {
             "builtin" => "builtin",
-            "model3d" => throw new LoadException("โมเดล 3D (.glb) ยังไม่รองรับในรุ่นนี้"),
+            "model3d" => throw new LoadException(Lang.T("3D models (.glb) are not supported in this version yet", "โมเดล 3D (.glb) ยังไม่รองรับในรุ่นนี้")),
             null or "sprite" => "sprite",
-            var k => throw new LoadException($"ไม่รู้จักชนิดโมเดล \"{k}\""),
+            var k => throw new LoadException(Lang.T($"Unknown model kind \"{k}\"", $"ไม่รู้จักชนิดโมเดล \"{k}\"")),
         };
         if (files.TryGetValue("preview.png", out var prev)) p.Preview = prev;
 
         if (p.Kind == "builtin")
         {
             if (!r.TryGetProperty("profile", out var prof) || prof.ValueKind != JsonValueKind.Object)
-                throw new LoadException("แพ็กชนิด builtin ต้องมี \"profile\"");
+                throw new LoadException(Lang.T("A builtin pack needs a \"profile\"", "แพ็กชนิด builtin ต้องมี \"profile\""));
             p.Profile = CatProfile.FromJson(prof);
             p.Profile.Model = "";
             LoadSounds(p, r, files);
@@ -390,7 +406,7 @@ public sealed partial class ModelPack
             int cw = Int(cell, "w") ?? Raster.ArtW, chh = Int(cell, "h") ?? Raster.ArtH;
             if (cw % Raster.ArtW == 0 && chh % Raster.ArtH == 0 && cw / Raster.ArtW == chh / Raster.ArtH && cw / Raster.ArtW is >= 1 and <= 4)
                 scale = cw / Raster.ArtW;
-            else throw new LoadException($"ขนาดช่อง {cw}×{chh} ใช้ไม่ได้ ต้องเป็น 96×80, 192×160, 288×240 หรือ 384×320");
+            else throw new LoadException(Lang.T($"Cell size {cw}×{chh} is not allowed. It must be 96×80, 192×160, 288×240 or 384×320", $"ขนาดช่อง {cw}×{chh} ใช้ไม่ได้ ต้องเป็น 96×80, 192×160, 288×240 หรือ 384×320"));
         }
         p.SetScale(scale);
         if (r.TryGetProperty("anchor", out var an) && an.ValueKind == JsonValueKind.Object)
@@ -399,7 +415,7 @@ public sealed partial class ModelPack
             p.AnchorY = Math.Clamp(Int(an, "y") ?? p.AnchorY, 0, p.CellH - 1);
         }
         if (Bool(r, "smooth") is { } sm) p.Smooth = sm;
-        if (!p.Smooth && p.Scale > 1) { p.Smooth = true; w.Add("ช่องใหญ่กว่า 96×80 ต้องใช้แบบเรียบ (smooth) จึงเปลี่ยนให้"); }
+        if (!p.Smooth && p.Scale > 1) { p.Smooth = true; w.Add(Lang.T("Cells bigger than 96×80 must be smooth, so smooth was turned on", "ช่องใหญ่กว่า 96×80 ต้องใช้แบบเรียบ (smooth) จึงเปลี่ยนให้")); }
         p.Faces = Str(r, "faces") == "left" ? -1 : 1;
         if (Num(r, "pixelSize") is { } ps) p.PixelSize = Math.Clamp(ps, .5, 8);
 
@@ -408,24 +424,28 @@ public sealed partial class ModelPack
         {
             foreach (var a in anims.EnumerateObject())
             {
-                if (!AnimationNames.Contains(a.Name)) { w.Add($"ข้ามท่าที่ไม่รู้จัก \"{a.Name}\""); continue; }
-                if (a.Value.ValueKind != JsonValueKind.Object) { w.Add($"ท่า {a.Name}: ต้องเป็น object"); continue; }
+                if (!AnimationNames.Contains(a.Name)) { w.Add(Lang.T($"Skipped the unknown pose \"{a.Name}\"", $"ข้ามท่าที่ไม่รู้จัก \"{a.Name}\"")); continue; }
+                if (a.Value.ValueKind != JsonValueKind.Object) { w.Add(Lang.T($"Pose {a.Name}: must be an object", $"ท่า {a.Name}: ต้องเป็น object")); continue; }
                 try { p.Animations[a.Name] = ReadAnim(p, a.Name, a.Value, files, sheets); }
-                catch (LoadException e) { w.Add($"ท่า {a.Name}: {e.Message}"); }
+                catch (LoadException e) { w.Add(Lang.T($"Pose {a.Name}: {e.Message}", $"ท่า {a.Name}: {e.Message}")); }
             }
         }
-        if (!p.Animations.ContainsKey("idle")) throw new LoadException("แพ็กต้องมีท่า idle (ยืนเฉย ๆ) อย่างน้อยหนึ่งท่า");
-        var missing = new[] { "walk", "sit", "sleep" }.Where(n => !p.Animations.ContainsKey(n)).Select(n => ThaiNames[n]).ToList();
-        if (missing.Count > 0) w.Add($"ยังไม่มีท่า {string.Join(", ", missing)} จะใช้ท่าใกล้เคียงแทน");
+        if (!p.Animations.ContainsKey("idle")) throw new LoadException(Lang.T("A pack needs at least the idle (standing) pose", "แพ็กต้องมีท่า idle (ยืนเฉย ๆ) อย่างน้อยหนึ่งท่า"));
+        var missing = new[] { "walk", "sit", "sleep" }.Where(n => !p.Animations.ContainsKey(n)).Select(n => PoseNames[n]).ToList();
+        if (missing.Count > 0)
+        {
+            var list = string.Join(", ", missing);
+            w.Add(Lang.T($"Missing poses: {list}. The closest poses are used instead", $"ยังไม่มีท่า {list} จะใช้ท่าใกล้เคียงแทน"));
+        }
 
         if (r.TryGetProperty("recolor", out var rc) && rc.ValueKind == JsonValueKind.Object)
         {
             foreach (var e in rc.EnumerateObject())
             {
-                if (p.Recolor.Count >= 64) { w.Add("ตารางเปลี่ยนสีเกิน 64 สี ส่วนที่เกินถูกข้าม"); break; }
+                if (p.Recolor.Count >= 64) { w.Add(Lang.T("The recolour table has more than 64 colours, so the rest were skipped", "ตารางเปลี่ยนสีเกิน 64 สี ส่วนที่เกินถูกข้าม")); break; }
                 var slot = e.Value.ValueKind == JsonValueKind.String ? e.Value.GetString() : null;
-                if (!TryHex(e.Name, out var rgb)) { w.Add($"สี \"{e.Name}\" ในตารางเปลี่ยนสีไม่ถูกต้อง"); continue; }
-                if (slot is null || !Slots.Contains(slot)) { w.Add($"ช่องสี \"{slot}\" ไม่รู้จัก"); continue; }
+                if (!TryHex(e.Name, out var rgb)) { w.Add(Lang.T($"The colour \"{e.Name}\" in the recolour table is not valid", $"สี \"{e.Name}\" ในตารางเปลี่ยนสีไม่ถูกต้อง")); continue; }
+                if (slot is null || !Slots.Contains(slot)) { w.Add(Lang.T($"Unknown colour slot \"{slot}\"", $"ช่องสี \"{slot}\" ไม่รู้จัก")); continue; }
                 p.Recolor[rgb] = slot;
             }
         }
@@ -433,7 +453,7 @@ public sealed partial class ModelPack
         {
             var mode = rm.ValueKind == JsonValueKind.String ? rm.GetString() : null;
             if (mode is not null && RecolorModes.Contains(mode)) p.RecolorMode = mode;
-            else w.Add($"วิธีเปลี่ยนสี \"{mode}\" ไม่รู้จัก ใช้แบบ slot แทน");
+            else w.Add(Lang.T($"Unknown recolour mode \"{mode}\", so slot is used instead", $"วิธีเปลี่ยนสี \"{mode}\" ไม่รู้จัก ใช้แบบ slot แทน"));
         }
         LoadSounds(p, r, files);
         return p;
@@ -441,10 +461,10 @@ public sealed partial class ModelPack
 
     static SpriteAnimation ReadAnim(ModelPack p, string name, JsonElement a, IReadOnlyDictionary<string, byte[]> files, Dictionary<string, Bitmap32> sheets)
     {
-        var sheetName = Str(a, "sheet")?.ToLowerInvariant() ?? throw new LoadException("ไม่มี \"sheet\"");
+        var sheetName = Str(a, "sheet")?.ToLowerInvariant() ?? throw new LoadException(Lang.T("No \"sheet\"", "ไม่มี \"sheet\""));
         if (!sheets.TryGetValue(sheetName, out var sheet))
         {
-            if (!files.TryGetValue(sheetName, out var bytes) || !sheetName.EndsWith(".png")) throw new LoadException($"ไม่พบภาพ {sheetName}");
+            if (!files.TryGetValue(sheetName, out var bytes) || !sheetName.EndsWith(".png")) throw new LoadException(Lang.T($"Picture {sheetName} was not found", $"ไม่พบภาพ {sheetName}"));
             try { sheet = PngReader.Decode(bytes, MaxSheetSide); }
             catch (PngReader.FormatException e) { throw new LoadException($"{sheetName}: {e.Message}"); }
             sheets[sheetName] = sheet;
@@ -453,7 +473,7 @@ public sealed partial class ModelPack
         int row = Math.Max(0, Int(a, "row") ?? 0), gap = Math.Clamp(Int(a, "gap") ?? 0, 0, 64);
         int x0 = Math.Max(0, Int(a, "x") ?? 0), y0 = Math.Max(0, Int(a, "y") ?? row * (p.CellH + gap));
         int fit = (sheet.Width - x0 + gap) / (p.CellW + gap);
-        if (y0 + p.CellH > sheet.Height || fit < 1) throw new LoadException($"ภาพ {sheetName} เล็กกว่าช่องที่ระบุ");
+        if (y0 + p.CellH > sheet.Height || fit < 1) throw new LoadException(Lang.T($"Picture {sheetName} is smaller than the cells it should hold", $"ภาพ {sheetName} เล็กกว่าช่องที่ระบุ"));
         if (fit < frames) frames = fit;
         var list = new List<uint[]>(frames);
         for (int i = 0; i < frames; i++) list.Add(sheet.Crop(x0 + i * (p.CellW + gap), y0, p.CellW, p.CellH).Pixels);
@@ -496,13 +516,13 @@ public sealed partial class ModelPack
         if (!r.TryGetProperty("sounds", out var snd) || snd.ValueKind != JsonValueKind.Object) return;
         foreach (var e in snd.EnumerateObject())
         {
-            if (!SoundNames.Contains(e.Name)) { p.Warnings.Add($"ข้ามเสียงที่ไม่รู้จัก \"{e.Name}\""); continue; }
+            if (!SoundNames.Contains(e.Name)) { p.Warnings.Add(Lang.T($"Skipped the unknown sound \"{e.Name}\"", $"ข้ามเสียงที่ไม่รู้จัก \"{e.Name}\"")); continue; }
             var f = e.Value.ValueKind == JsonValueKind.String ? e.Value.GetString()!.ToLowerInvariant() : "";
-            if (!files.TryGetValue(f, out var wav) || !f.EndsWith(".wav")) { p.Warnings.Add($"ไม่พบไฟล์เสียง {f}"); continue; }
+            if (!files.TryGetValue(f, out var wav) || !f.EndsWith(".wav")) { p.Warnings.Add(Lang.T($"Sound file {f} was not found", $"ไม่พบไฟล์เสียง {f}")); continue; }
             var secs = WavSeconds(wav);
-            if (secs is null) { p.Warnings.Add($"{f} ไม่ใช่ไฟล์ WAV ที่อ่านได้"); continue; }
-            if (secs > MaxSoundSeconds && e.Name != "purr") { p.Warnings.Add($"{f} ยาวเกิน {MaxSoundSeconds} วินาที จึงไม่ใช้"); continue; }
-            if (secs > 10) { p.Warnings.Add($"{f} ยาวเกิน 10 วินาที จึงไม่ใช้"); continue; }
+            if (secs is null) { p.Warnings.Add(Lang.T($"{f} is not a WAV file that can be read", $"{f} ไม่ใช่ไฟล์ WAV ที่อ่านได้")); continue; }
+            if (secs > MaxSoundSeconds && e.Name != "purr") { p.Warnings.Add(Lang.T($"{f} is longer than {MaxSoundSeconds} seconds, so it is not used", $"{f} ยาวเกิน {MaxSoundSeconds} วินาที จึงไม่ใช้")); continue; }
+            if (secs > 10) { p.Warnings.Add(Lang.T($"{f} is longer than 10 seconds, so it is not used", $"{f} ยาวเกิน 10 วินาที จึงไม่ใช้")); continue; }
             p.Sounds[e.Name] = wav;
         }
     }
@@ -554,6 +574,7 @@ public sealed partial class ModelPack
         {
             ["format"] = Format, ["id"] = Id, ["name"] = Name, ["author"] = Author, ["license"] = License, ["kind"] = Kind,
         };
+        if (NameTh.Length > 0) json["name_th"] = NameTh;
         if (IsSprite)
         {
             json["cell"] = new { w = CellW, h = CellH };

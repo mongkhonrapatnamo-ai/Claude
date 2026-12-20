@@ -20,15 +20,15 @@ static class PlayScene
 
         var moji = world.AddCat(new CatProfile(), x: 330);
         var mali = world.AddCat(CatProfile.DefaultMali(), x: 560);
-        var third = new CatProfile { Name = "ส้ม", Base = "#f0a04b", Second = "#b86a2a" };
+        var third = new CatProfile { Name = CatProfile.Names[2], Base = "#f0a04b", Second = "#b86a2a" };
         if (modelFile is not null && File.Exists(modelFile))
         {
             var pack = ModelPack.LoadZip(modelFile);
             world.Models.Add(pack);
-            third = new CatProfile { Name = "ชาเย็น", Model = pack.Id };
+            third = new CatProfile { Name = CatProfile.Names[0], Model = pack.Id };
         }
         var c3 = world.AddCat(third, x: 980);
-        var c4 = world.AddCat(new CatProfile { Name = "ดำ", Base = "#3a3440", Second = "#26212b", Pattern = "solid", Play = 1 }, x: 1100);
+        var c4 = world.AddCat(new CatProfile { Name = CatProfile.Names[3], Base = "#3a3440", Second = "#26212b", Pattern = "solid", Play = 1 }, x: 1100);
         foreach (var c in world.Cats) { c.Needs.Energy = 90; c.Needs.Fun = 30; }
 
         world.GoToSpot(moji, tree, tree.Spans[2].Id, CatState.Loaf);

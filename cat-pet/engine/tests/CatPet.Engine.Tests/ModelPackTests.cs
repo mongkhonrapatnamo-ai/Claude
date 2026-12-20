@@ -368,7 +368,7 @@ public class ModelPackTests
         Assert.Equal(4, rep.Frames["run"]);
         Assert.Equal(4, rep.Frames["idle"]);
         Assert.Equal(4, rep.Frames["sleep"]);
-        Assert.DoesNotContain(rep.Notes, n => n.Contains("หาเส้นแบ่งช่องไม่ครบ"));
+        Assert.DoesNotContain(rep.Notes, n => n.Contains("could not find every grid line"));
         Assert.True(rep.Palette.Count <= 32);
 
         // Each frame should overlap the built-in frame it was drawn from.
@@ -392,7 +392,7 @@ public class ModelPackTests
         }
         // The result is a normal pack: it saves, loads and runs.
         var back = ModelPack.FromFiles(pack.ToFiles());
-        Assert.DoesNotContain(back.Warnings, x => !x.Contains("ยังไม่มีท่า"));
+        Assert.DoesNotContain(back.Warnings, x => !x.StartsWith("Missing poses"));
     }
 
     [Fact]
@@ -461,7 +461,7 @@ public class ModelPackTests
             new Dictionary<string, byte[]> { ["1-move"] = FakeSquareRedraw(moji, "1-move", 1.5, 4, 300) }, moji, "sq", "sq");
         Assert.InRange(rep.SizeRatio, 1.35, 1.65);
         Assert.Equal(2, pack.PixelSize);              // 1.5× bigger cat drawn with 2-DIP pixels ≈ the old 3-DIP size
-        Assert.Contains(rep.Notes, n => n.Contains("หนึ่งพิกเซลของ AI"));
+        Assert.Contains(rep.Notes, n => n.Contains("one AI pixel one cat pixel"));
         Assert.Equal(Math.Round(10 * rep.SizeRatio, 1), pack.Animations["walk"].Stride);
 
         static (int W, int H, int Bottom) Box(uint[] f)
@@ -520,7 +520,7 @@ public class ModelPackTests
             ["1-move"] = FakeSquareRedraw(moji, "1-move", 1.5, 4, 300),
             ["2-rest"] = FakeSquareRedraw(moji, "2-rest", 1.5, 3, 300),
         }, moji, "two", "two");
-        Assert.Contains(rep.Notes, n => n.StartsWith("ภาพ 1-move") && n.Contains("หนึ่งพิกเซลของ AI"));
+        Assert.Contains(rep.Notes, n => n.StartsWith("Sheet 1-move (Moving)") && n.Contains("one AI pixel one cat pixel"));
         Assert.InRange(rep.SizeRatio, 1.35, 1.65);
         static double Size(uint[] f) => Math.Sqrt(f.Count(v => v >> 24 != 0));
         var p = moji.Sanitized(); p.Style = "pixel";

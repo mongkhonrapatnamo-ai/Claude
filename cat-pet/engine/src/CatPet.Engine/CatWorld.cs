@@ -375,7 +375,7 @@ public sealed partial class CatWorld
     void TapCat(Cat c)
     {
         c.Needs.Love = Math.Min(100, c.Needs.Love + 5);
-        if (c.State == CatState.Sleep) { Say(c, "งือ..."); SetState(c, CatState.Stretch); }
+        if (c.State == CatState.Sleep) { Say(c, Lang.T("Mmm...", "งือ...")); SetState(c, CatState.Stretch); }
         else if (!c.IsAirborne) SetState(c, CatState.Meow);
     }
 

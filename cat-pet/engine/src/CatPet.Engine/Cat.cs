@@ -26,7 +26,7 @@ public sealed class Cat
     public CatState State { get; internal set; } = CatState.Idle;
 
     /// <summary>Thai label for the current activity, as in the prototype's status line.</summary>
-    public string StateLabel => IsAirborne && State != CatState.Fall ? "กระโดด" : Labels[(int)State];
+    public string StateLabel => IsAirborne && State != CatState.Fall ? Lang.T("Jumping", "กระโดด") : Labels[(int)State];
 
     public CatNeeds Needs { get; } = new();
     public double X { get; internal set; }
@@ -45,7 +45,18 @@ public sealed class Cat
     /// <summary>Seconds left to show the name tag; set it to show the tag, e.g. when the user selects this cat.</summary>
     public double TagTime { get; set; }
 
-    internal static readonly string[] Labels =
+    /// <summary>What each <see cref="CatState"/> looks like, in the current <see cref="Lang"/>.</summary>
+    internal static string[] Labels => Lang.IsThai ? LabelsTh : LabelsEn;
+
+    static readonly string[] LabelsEn =
+    [
+        "Looking around", "Wandering", "Zooming around", "Sitting", "Loafing", "Sleeping", "Grooming", "Stretching", "Yawning",
+        "Meowing", "Kneading", "Stalking", "Jumping up", "Jumping down", "Eating", "Playing with a toy",
+        "Chasing the laser", "Following the mouse", "Coming over", "Purring", "Being held", "Falling",
+        "Playing with the wand", "Off to a favourite spot", "Scratching", "Nibbling cat grass",
+    ];
+
+    static readonly string[] LabelsTh =
     [
         "ยืนมองรอบ ๆ", "เดินเล่น", "วิ่งพล่าน", "นั่งพัก", "หมอบเป็นก้อนขนมปัง", "นอนหลับ", "เลียขน", "บิดขี้เกียจ", "หาว",
         "ร้องเหมียว", "นวดแป้ง ย่ำเท้าไปมา", "ซุ่มตะครุบ", "กระโดดขึ้น", "กระโดดลง", "กินข้าว", "เล่นของเล่น",

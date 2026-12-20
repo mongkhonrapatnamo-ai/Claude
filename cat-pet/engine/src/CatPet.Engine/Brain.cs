@@ -148,7 +148,7 @@ public sealed partial class CatWorld
                 c.After = Rng.NextDouble() < .7 ? Pick(CatState.Stretch, CatState.Yawn) : null;
                 break;
             case CatState.Meow:
-                Say(c, Pick("เมี้ยว~", "เหมียว!", "แง้ว", "เมี้ยวว"));
+                Say(c, Lang.IsThai ? Pick("เมี้ยว~", "เหมียว!", "แง้ว", "เมี้ยวว") : Pick("Mew~", "Meow!", "Mrrow", "Meoww"));
                 Meow(c);
                 break;
             case CatState.Knead:
@@ -411,7 +411,7 @@ public sealed partial class CatWorld
                     }
                     Go(c, Laser.X, c.K * 30, dt);
                     d.LookUp = true;
-                    if (Rng.NextDouble() < dt * .4) Say(c, "แง้ก ๆ");
+                    if (Rng.NextDouble() < dt * .4) Say(c, Lang.T("Ek ek", "แง้ก ๆ"));
                     return false;
                 }
                 d.LookUp = false;
@@ -439,7 +439,7 @@ public sealed partial class CatWorld
                     if (Go(c, d.Tx, c.K * (Math.Abs(d.Tx - c.X) > 120 ? 44 : 14), dt))
                     {
                         d.At = true; c.T = 0;
-                        Say(c, "เมี้ยว?");
+                        Say(c, Lang.T("Mew?", "เมี้ยว?"));
                         Meow(c);
                     }
                     return false;

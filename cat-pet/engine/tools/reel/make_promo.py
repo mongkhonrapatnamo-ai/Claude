@@ -5,7 +5,9 @@ From cat-pet/engine, after the --colors ... all, --reel and --eat steps listed i
   python3 -I tools/reel/make_promo.py <colors-dir> <reel-dir> <brand-dir> <fonts-dir> <out.mp4> <cover.jpg>
 The words are English; set CATPET_LANG=th for the Thai clip. Set HANDLE=@name to show an account name at the end. Make <colors-dir> with the same CATPET_LANG, because the
 coat names on screen come from it.
-Set STILLS=<file.png> to save one still per part instead of the clip (to check the layout)."""
+Set STILLS=<file.png> to save one still per part instead of the clip (to check the layout).
+Set POSTER=<dir> to save the last scene as still pictures instead: poster.png (1080x1920, for a story or reel cover)
+and poster-4x5.png (1080x1350, for a feed post)."""
 import json, math, os, subprocess, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -414,7 +416,7 @@ def seg_names(t):
     return img
 
 OUTRO_LEN = 4.4
-def seg_outro(t):
+def seg_outro(t, still=False):
     img = BG.copy()
     s = ease_back(t / .5)
     if s > .1: place(img, icon(max(32, int(288 * s) // 32 * 32)), W / 2, 640)
@@ -427,7 +429,7 @@ def seg_outro(t):
         u = ease_back((t - .7 - n * .12) / .35)
         if u > 0:
             x = W / 2 + (n - 1.5) * 190
-            put_cat(img, v, 'sit', frame_of('sit', t + n * .5), 3, x, 1290 - 40 * (1 - u), SIT_CX[v], a=min(1, u))
+            put_cat(img, v, 'sit', frame_of('sit', t if still else t + n * .5), 3, x, 1290 - 40 * (1 - u), SIT_CX[v], a=min(1, u))
     pill(img, WORDS['soon'], W / 2, 1420, 44, fill=TEAL_D, col=(255, 255, 255),
          a=min(1, max(0, (t - 1.4) / .3)), scale=.9 + .1 * ease_back((t - 1.4) / .35))
     if HANDLE:
@@ -435,12 +437,20 @@ def seg_outro(t):
     place(img, txt(WORDS['ai'], 36, 'medium', SOFT), W / 2, 1566 if HANDLE else 1530, min(1, max(0, (t - 1.7) / .3)))
     for i, (dx, dy, sz, col, ph) in enumerate(((-200, -110, 8, ORANGE, .4), (200, -90, 7, TEAL, .6), (220, 120, 8, ORANGE, .8), (-210, 130, 6, TEAL, 1.0))):
         u = t - ph
-        if u > 0: sparkle(img, W / 2 + dx, 640 + dy, sz, col, max(0, math.sin(min(math.pi, u * 3))))
+        if u > 0: sparkle(img, W / 2 + dx, 640 + dy, sz, col, 1 if still else max(0, math.sin(min(math.pi, u * 3))))
     return img
 
 SEGS = [('hook', seg_hook, HOOK_LEN), ('logo', seg_logo, LOGO_LEN), ('poses', seg_poses, PART_LEN), ('wand', seg_wand, PART_LEN),
         ('toys', seg_toys, PART_LEN), ('eat', seg_eat, PART_LEN), ('colors', seg_colors, PART_LEN), ('names', seg_names, PART_LEN),
         ('outro', seg_outro, OUTRO_LEN)]
+
+if os.environ.get('POSTER'):
+    # the end scene with everything in place, as pictures
+    os.makedirs(os.environ['POSTER'], exist_ok=True)
+    poster = seg_outro(OUTRO_LEN, still=True).convert('RGB')
+    poster.save(os.path.join(os.environ['POSTER'], 'poster.png'))
+    poster.crop((0, 368, W, 368 + 1350)).save(os.path.join(os.environ['POSTER'], 'poster-4x5.png'))
+    sys.exit()
 
 if os.environ.get('STILLS'):
     shots = [seg_hook(3.2), seg_logo(2.0), seg_poses(2.0), seg_wand(3.0), seg_toys(2.0), seg_eat(2.0), seg_colors(2.0), seg_names(3.0), seg_outro(3.0)]

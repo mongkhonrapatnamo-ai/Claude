@@ -73,6 +73,9 @@ CATPET_LANG=en dotnet run --project tools/CatPet.Snapshots -- --colors colors-en
 CATPET_LANG=th dotnet run --project tools/CatPet.Snapshots -- --colors colors-th ../../design/cat/packs/moji-ai.auracat all
 python3 -I tools/reel/make_promo.py colors-en reel ../../design/brand fonts promo.mp4 promo-cover.jpg
 CATPET_LANG=th python3 -I tools/reel/make_promo.py colors-th reel ../../design/brand fonts promo-th.mp4 promo-cover-th.jpg
+# รูปโปรโมทจากฉากจบ (ไม่ทำคลิป): poster.png 1080x1920 สำหรับ Story/ปก Reel และ poster-4x5.png 1080x1350 สำหรับโพสต์ฟีด
+# ใส่ HANDLE=@ชื่อบัญชี ถ้าอยากให้มีชื่อบัญชีในรูป
+POSTER=poster python3 -I tools/reel/make_promo.py colors-en reel ../../design/brand fonts x.mp4 x.jpg
 ```
 
 ## ชื่อแมว

@@ -50,7 +50,7 @@ static class ColorSheet
                 variants.Select(v => new { name = v.Name, @base = v.P.Base, second = v.P.Second, white = v.P.White, eye = v.P.Eye, pattern = v.P.Pattern })));
         if (all)
             File.WriteAllText(Path.Combine(dir, "anims.json"), System.Text.Json.JsonSerializer.Serialize(
-                pack.Animations.ToDictionary(kv => kv.Key, kv => new { frames = kv.Value.Frames.Count, fps = kv.Value.Fps, loop = kv.Value.Loop })));
+                pack.Animations.ToDictionary(kv => kv.Key, kv => new { frames = kv.Value.Frames.Count, fps = kv.Value.Fps, loop = kv.Value.Loop, durations = kv.Value.Durations })));
         Console.WriteLine($"{variants.Count} colours, walk {pack.Animations["walk"].Frames.Count} frames, cell {pack.CellW}x{pack.CellH}, in {Path.GetFullPath(dir)}");
     }
 }

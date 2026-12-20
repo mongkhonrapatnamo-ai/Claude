@@ -3,6 +3,7 @@ Needs Pillow (with raqm for Thai text), ffmpeg on PATH and the Loma font (fonts-
 From cat-pet/engine:
   dotnet run --project tools/CatPet.Snapshots -- --colors <colors-dir> ../../design/cat/packs/moji-ai.auracat all
   dotnet run --project tools/CatPet.Snapshots -- --reel <reel-dir> ../../design/cat/packs/moji-ai.auracat
+  dotnet run --project tools/CatPet.Snapshots -- --eat <reel-dir> ../../design/cat/packs/moji-ai.auracat
   python3 -I tools/reel/make_reel.py <colors-dir> <reel-dir> <out.mp4> <cover.png>
 Set STILLS=<file.png> to save six still frames instead of the clip (to check the layout)."""
 import json, math, os, subprocess, sys
@@ -36,6 +37,13 @@ def scaled(v, anim, k, s):
 
 def frame_of(anim, t, hold=.6):
     a = anims[anim]; n, fps = a['frames'], a['fps']
+    if a.get('durations'):
+        ms, total = a['durations'], sum(a['durations'])
+        r = (t * 1000) % total if a['loop'] else min(t * 1000, total - 1)
+        for i, d in enumerate(ms):
+            if r < d: return i
+            r -= d
+        return n - 1
     if a['loop']: return int(t * fps) % n
     cyc = n / fps + hold
     return min(n - 1, int((t % cyc) * fps))
@@ -149,8 +157,32 @@ def seg_poses(t):
         bx, by = x0 + c * (cw + gap), top + r * (ch + gap)
         card(img, (bx, by, bx + cw, by + ch), 30)
         tt = max(0, t - n * .08)
-        put_cat(img, v, anim, frame_of(anim, tt), 4, bx + cw / 2, by + 232, POSE_CX[anim])
+        if anim == 'eat':
+            # The program draws the bowl: in front of the cat, its mouth just inside the near rim.
+            cx = bx + cw / 2 - 40
+            put_cat(img, v, anim, frame_of(anim, tt), 4, cx, by + 232, POSE_CX[anim])
+            ax = cx - (POSE_CX[anim] - AX) * 4
+            img.alpha_composite(BOWL, (int(ax + (EAT_REACH + 3) * 4 - BOWL_O[0]), int(by + 232 - BOWL_O[1])))
+        else:
+            put_cat(img, v, anim, frame_of(anim, tt), 4, bx + cw / 2, by + 232, POSE_CX[anim])
         ImageDraw.Draw(img).text((bx + cw / 2, by + 280), THAI[anim], font=font(38, True), fill=INK, anchor='mm')
+    return img
+
+BOWL = Image.open(os.path.join(RD, 'bowl.png')).convert('RGBA')
+_b = open(os.path.join(RD, 'bowl.txt')).read().split()
+BOWL_O, EAT_REACH = (int(_b[0]), int(_b[1])), int(_b[2])
+
+EAT_CROP, EAT_Y = 250, 700
+def seg_eat(t):
+    img = BG.copy()
+    f = min(299, int(t * FPS))
+    sc = Image.open(os.path.join(RD, f'e{f:03d}.png')).convert('RGBA').crop((0, EAT_CROP, W, 600))
+    img.alpha_composite(sc, (0, EAT_Y))
+    d = ImageDraw.Draw(img)
+    fy = EAT_Y + 600 - EAT_CROP
+    d.rectangle((0, fy, W, H), fill=(201, 162, 126))
+    img.alpha_composite(EDGE, (0, EAT_Y))
+    img.alpha_composite(TXT_EAT)
     return img
 
 CROP = 250
@@ -210,6 +242,7 @@ TXT_POSES = text_layer([('ทำท่าได้ 18 ท่า', 84, True, INK,
 TXT_ROOM = [text_layer([('มีของตกแต่งให้แมว', 78, True, INK, 300), ('คอนโด เบาะ กล่อง ที่ลับเล็บ หญ้าแมว', 44, False, SOFT, 400)]),
             text_layer([('เล่นของเล่นได้', 78, True, INK, 300), ('เตะบอล ไล่จับหนูของเล่น', 44, False, SOFT, 400)]),
             text_layer([('ไม้ตกแมวตามเมาส์', 78, True, INK, 300), ('ขยับเมาส์ แมวกระโดดตะปบขนนก', 44, False, SOFT, 400)])]
+TXT_EAT = text_layer([('กินข้าวจากชาม', 84, True, INK, 290), ('ก้มกิน เงยเคี้ยว ค่อย ๆ กินจนอิ่ม', 46, False, SOFT, 395)])
 TXT_OUTRO = text_layer([('เลือกสีแมวเองได้', 84, True, INK, 270), ('17 แบบสำเร็จรูป หรือผสมสีเอง', 46, False, SOFT, 370),
                         ('Aura Desk', 58, True, ACC, 1330), ('แมวเดินเล่นบนเดสก์ท็อป', 40, False, SOFT, 1400)])
 EDGE = Image.new('RGBA', (W, 90))
@@ -219,13 +252,13 @@ for y in range(90):
     EDGE.paste(c[:3] + (a,), (0, y, W, y + 1))
 
 if os.environ.get('STILLS'):
-    shots = [seg_intro(1.2), seg_colors(2.0), seg_poses(2.0), seg_room(6.0), seg_room(9.5), seg_outro(3.0)]
+    shots = [seg_eat(1.0), seg_eat(4.0), seg_poses(2.0), seg_room(6.0), seg_eat(6.5), seg_outro(3.0)]
     sheet = Image.new('RGB', (W * 3 // 3, H * 2 // 3))
     for n, im in enumerate(shots):
         sheet.paste(im.convert('RGB').resize((W // 3, H // 3)), ((n % 3) * W // 3, (n // 3) * H // 3))
     sheet.save(os.environ['STILLS']); sys.exit()
 
-SEGS = [(seg_intro, 2.5), (seg_colors, COLOR_LEN), (seg_poses, 4.5), (seg_room, nscene / FPS), (seg_outro, 3.5)]
+SEGS = [(seg_intro, 2.5), (seg_colors, COLOR_LEN), (seg_poses, 4.5), (seg_eat, 7.5), (seg_room, nscene / FPS), (seg_outro, 3.5)]
 total = sum(int(round(d * FPS)) for _, d in SEGS)
 ff = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
                        '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', OUT],

@@ -10,7 +10,7 @@
 engine/
 ├─ CatPet.Engine.slnx
 ├─ src/CatPet.Engine/        ← ไลบรารี (ให้ Aura Desk อ้างถึงโปรเจกต์นี้)
-├─ tests/CatPet.Engine.Tests ← xUnit 125 ข้อ
+├─ tests/CatPet.Engine.Tests ← xUnit 128 ข้อ
 ├─ tools/CatPet.Snapshots    ← วาดภาพรวมทุกท่าออกมาเป็น PNG และสร้างไฟล์เสียง WAV
 └─ docs/                     ← ภาพรวมที่วาดไว้แล้ว: poses, breeds, hats-patterns, world
 ```
@@ -22,6 +22,7 @@ dotnet run --project tools/CatPet.Snapshots -- --play play  # เฟรมภา
 dotnet run --project tools/CatPet.Snapshots -- --recolor <pack.auracat> <map.json>   # ใส่ตารางเปลี่ยนสีให้แพ็ก
 dotnet run --project tools/CatPet.Snapshots -- --colors colors <pack.auracat>        # เฟรมแมวจากแพ็กในสีขน 8 สีและพันธุ์ไทย 8 แบบ
 dotnet run --project tools/CatPet.Snapshots -- --reel reel <pack.auracat>            # ฉากห้องแมวสำหรับคลิปแนวตั้ง (ต่อด้วย tools/reel/make_reel.py)
+dotnet run --project tools/CatPet.Snapshots -- --eat reel <pack.auracat>             # ฉากแมวสองตัวกินข้าวจากชาม สำหรับคลิปเดียวกัน
 dotnet run -c Release --project tools/CatPet.Snapshots -- --bench
 ```
 
@@ -103,7 +104,7 @@ foreach (var e in world.DrainEvents()) HandleSound(e);
 | เรียกแมว | `world.Call()` |
 | ซ่อนแมว | โฮสต์ซ่อนหน้าต่างและหยุดเรียก `Step` เอง |
 
-ชาม (`Sprites.Bowl(world.Bowl.Food)`) และของเล่น (`Sprites.Toy(toy)`) เป็นภาพเล็ก ให้แสดงในหน้าต่าง layered เล็ก ๆ ของมันเอง
+ชาม (`Sprites.Bowl(world.Bowl.Food)`) และของเล่น (`Sprites.Toy(toy)`) เป็นภาพเล็ก ให้แสดงในหน้าต่าง layered เล็ก ๆ ของมันเอง (ชามอยู่หน้าแมว หน้าแมวที่ก้มกินจะจุ่มลงในชาม)
 
 ## ของเล่นและของตกแต่ง
 

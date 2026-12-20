@@ -164,6 +164,22 @@ public sealed partial class ModelPack
         return best.ToDictionary(kv => kv.Key, kv => kv.Value.Rgb);
     }
 
+    /// <summary>
+    /// How far the cat's mouth is in front of the anchor while eating, in cell pixels: the front-most pixel of the low part
+    /// (head down) of the first eating frame. Null when the pack has no eating frames. The cat stands this far from its bowl.
+    /// </summary>
+    public int? EatReach()
+    {
+        var a = Resolve("eat");
+        if (a is null || a.Frames.Count == 0) return null;
+        var f = a.Frames[0];
+        int dx = a.Offsets is { Length: > 0 } off ? off[0].Dx : 0, best = int.MinValue;
+        for (int y = Math.Max(0, AnchorY - 16 * Scale); y <= Math.Min(CellH - 1, AnchorY); y++)
+            for (int x = 0; x < CellW; x++)
+                if (f[y * CellW + x] >> 24 != 0) best = Math.Max(best, Faces > 0 ? x + dx - AnchorX : AnchorX - x - dx);
+        return best == int.MinValue ? null : best;
+    }
+
     /// <summary>Sets the profile's colours to <see cref="OwnColors"/> (coat, stripes, white, eyes, nose, collar), e.g. for "original colours".</summary>
     public void ApplyOwnColors(CatProfile p)
     {

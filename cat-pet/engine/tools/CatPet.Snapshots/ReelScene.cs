@@ -1,5 +1,5 @@
 // A room scene for a vertical preview clip: four AI cats in different colours with furniture, toys and the feather wand.
-// Usage: dotnet run --project tools/CatPet.Snapshots -- --reel <outDir> <pack.auracat>
+// Usage: dotnet run --project tools/CatPet.Snapshots -- --reel <outDir> <pack.auracat>   (--eat <outDir> <pack> for the eating close-up)
 // Writes w<nnn>.png (1080 × 1040 px, 30 fps) and cursor.txt (frame, x, y of the mouse in pixels; -1 when hidden).
 using CatPet.Engine;
 
@@ -96,5 +96,57 @@ static class ReelScene
         }
         File.WriteAllLines(Path.Combine(dir, "cursor.txt"), cursor);
         Console.WriteLine($"{saved} frames {pw}x{ph} in {Path.GetFullPath(dir)}");
+    }
+
+    /// <summary>
+    /// Two AI cats walk to the bowl and eat from both sides, drawn 3× (1080 × 600 px, 30 fps) as e<nnn>.png.
+    /// Also writes bowl.png (the bowl at device scale 2) and bowl.txt (where its centre and floor are in that image).
+    /// </summary>
+    public static void WriteEat(string dir, string packFile)
+    {
+        const double s = 3;
+        const int w = 360, h = 200, floor = 180;
+        Directory.CreateDirectory(dir);
+        foreach (var f in Directory.GetFiles(dir, "e*.png")) File.Delete(f);
+        var pack = ModelPack.LoadZip(packFile);
+        var world = new CatWorld(seed: 5, clock: () => new DateTime(2026, 12, 20, 12, 0, 0));
+        world.Models.Add(pack);
+        world.SetScreens([new ScreenArea(0, new RectD(0, 0, w, h), new RectD(0, 0, w, floor))]);
+        var orange = new CatProfile { Name = "โมจิ", Model = pack.Id };
+        pack.ApplyOwnColors(orange);
+        var white = orange.Clone();
+        CatProfile.Presets[2].Apply(white);
+        white.CollarOn = false;
+        var a = world.AddCat(orange, x: 30);
+        var b = world.AddCat(white.Sanitized(), x: 330);
+        foreach (var c in world.Cats) { c.Needs.Food = 0; c.Needs.Energy = 90; }
+        world.Feed(180);
+
+        int pw = (int)(w * s), ph = (int)(h * s), floorPx = (int)(floor * s);
+        var full = new Sheet(pw, ph);
+        int saved = 0;
+        for (int i = 0; i < 10 * 60; i++)
+        {
+            world.Step(1 / 60.0);
+            if (i % 2 != 0) continue;
+            for (int y = 0; y < floorPx; y++)
+            {
+                double k = (double)y / floorPx;
+                full.Fill(0, y, pw, y + 1, 0xFF000000 | (uint)(250 - 10 * k) << 16 | (uint)(244 - 12 * k) << 8 | (uint)(236 - 16 * k));
+            }
+            full.Fill(0, floorPx, pw, ph, 0xFFC9A27Eu);
+            full.Fill(0, floorPx, pw, floorPx + 4, 0xFFA97F5Bu);
+            foreach (var c in world.Cats) { var f = c.Render(s); full.Blit(f.Pixels, f.Width, f.Height, f.DeviceLeft, f.DeviceTop); }
+            // The bowl goes in front of the cats, so a lowered head dips into it.
+            if (world.Bowl is { } bowl) { var sp = Sprites.Bowl(bowl.Food, s); var (x, y) = sp.DevicePosition(bowl.X, bowl.Y, s); full.Blit(sp.Pixels, sp.Width, sp.Height, x, y); }
+            foreach (var p in world.Particles) { var sp = Sprites.Particle(p, s); var (x, y) = sp.DevicePosition(p.X, p.Y, s); full.Blit(sp.Pixels, sp.Width, sp.Height, x, y); }
+            File.WriteAllBytes(Path.Combine(dir, $"e{saved++:000}.png"), Png.Encode(full.Px, pw, ph));
+            if (saved % 30 == 0) Console.WriteLine($"t={i / 60.0:0.0}s " + string.Join("  ", world.Cats.Select(c => $"{c.Profile.Name}:{c.State}({c.X:0}) food={c.Needs.Food:0}")) + $" bowl={world.Bowl?.Food:0.00}");
+        }
+        var one = Sprites.Bowl(1, 2);
+        File.WriteAllBytes(Path.Combine(dir, "bowl.png"), Png.Encode(one.Pixels, one.Width, one.Height));
+        var (ox, oy) = one.DevicePosition(0, 0, 2);
+        File.WriteAllText(Path.Combine(dir, "bowl.txt"), $"{-ox} {-oy} {pack.EatReach()}");
+        Console.WriteLine($"{saved} frames {pw}x{ph}, eat reach {pack.EatReach()} cell px, in {Path.GetFullPath(dir)}");
     }
 }

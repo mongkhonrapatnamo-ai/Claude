@@ -4,11 +4,14 @@ namespace CatPet.Engine;
 internal sealed class SpriteSkin
 {
     public readonly ModelPack Pack;
+    /// <summary><see cref="ModelPack.EatReach"/>, worked out once per skin.</summary>
+    public readonly int? EatReach;
     readonly Dictionary<string, List<uint[]>> _frames = [];
 
     public SpriteSkin(ModelPack pack, Palette pal, CatProfile profile)
     {
         Pack = pack;
+        EatReach = pack.EatReach();
         var map = pack.RecolorMode == "shade" ? BuildShadeMap(pack, pal, profile) : BuildMap(pack, pal);
         foreach (var (name, a) in pack.Animations)
             _frames[name] = map.Count == 0 ? a.Frames : a.Frames.Select(f => Apply(f, map)).ToList();

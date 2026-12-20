@@ -310,7 +310,9 @@ public sealed partial class CatWorld
                     if (Taken(d.Side) && !Taken(-d.Side)) d.Side = -d.Side;
                 }
                 int side = d.Side;
-                double tx = bowl.X + side * (c.D.Bl + c.D.Rh * .9) * c.K;
+                // A model pack cat stands so its mouth is just inside the near rim of the bowl (the bowl's top is ±22 wide).
+                double reach = c.Skin is { EatReach: { } r } sk ? r * c.RenderK / sk.Pack.Scale + 6 : (c.D.Bl + c.D.Rh * .9) * c.K;
+                double tx = bowl.X + side * reach;
                 if (!d.At)
                 {
                     if (Go(c, tx, c.K * (Math.Abs(tx - c.X) > 150 ? 40 : 14), dt)) { d.At = true; c.T = 0; c.Facing = -side; }
@@ -535,7 +537,7 @@ public sealed partial class CatWorld
             CatState.Hunt => ("crouch", now, null),
             CatState.JumpUp when d.At && !d.Jumped => ("jump", 0, 0),
             CatState.JumpDown when d.At => ("crouch", now, null),
-            CatState.Eat when d.At => ("eat", now, null),
+            CatState.Eat when d.At => ("eat", t + c.Id % 3 * 1.5, null),   // from the first bite; cats side by side keep their own rhythm
             CatState.Play when d.Bat > 0 => ("bat", 0, Math.Clamp(1 - d.Bat / .3, 0, .99)),
             CatState.Play when c.Moving <= 0 => (d.LookUp ? "lookup" : "crouch", now, null),
             CatState.Wand when d.Bat > 0 => ("bat", 0, Math.Clamp(1 - d.Bat / .3, 0, .99)),

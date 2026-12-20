@@ -34,6 +34,7 @@
 | [G4-10](gemini/G4-10-theme-switch.jpg) | ชุดธีมและภาพเปลี่ยนฉาก 4 แบบ (Gemini) | ชุดธีม (PROMPT-SEASON-THEME) |
 | [G4-11](gemini/G4-11-control-center-app-grid.jpg) | ศูนย์ควบคุมและหน้ารวมแอป (Gemini) | ศูนย์ควบคุม หน้ารวมแอป (ดูข้อ 24) |
 | [G5 ฉบับแก้](G5-reference.html) | ต้นแบบการเคลื่อนไหวที่กดเล่นได้ (หน้าเว็บ) รวมของ Gemini กับ GPT แล้วแก้บั๊ก | **Dock แจ้งเตือน สวิตช์: ยึดตัวนี้** (ดูข้อ 27) ต้นฉบับอยู่ที่ [gemini/G5-prototype.html](gemini/G5-prototype.html) และ [gpt/G5-prototype.html](gpt/G5-prototype.html) ไม่ต้องใช้ |
+| [G5-2](G5-2-snow-theme.html) | ต้นแบบหิมะ ตุ๊กตาหิมะ และภาพเปลี่ยนฉาก 4 แบบที่กดเล่นได้ (หน้าเว็บ ทำแทน G5-2 ของ Gemini) | หิมะ ชุดธีม (PROMPT-SEASON-THEME ขั้น 2–3) ใช้เทียบความรู้สึก ไม่ใช่โค้ดที่เอาไปใช้ |
 | [10](gpt/10-cat-sheet.png) | แผ่นตัวละครแมว | แมว |
 | [11](gpt/11-cat-storyboard.png) | แมวใช้ชีวิตบนเดสก์ท็อป | แมว |
 | [12](gpt/12-saved-desktops.png) | เดสก์ท็อปที่บันทึก (carousel) | เดสก์ท็อปที่บันทึก |

@@ -1,0 +1,1002 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Aura Desk — ต้นแบบหิมะและชุดธีม</title>
+<meta name="claude:search" content="ต้นแบบเดสก์ท็อปที่กดเล่นได้ ใช้ลองหิมะตกก่อนสร้างโปรแกรมจริง หิมะกองบนหน้าต่าง วิดเจ็ต Dock และพื้น ปั้นก้อนหิมะซ้อนเป็นตุ๊กตาหิมะได้ แมวพิกเซลสีส้มเดินทิ้งรอยเท้าและกระโดดตะปบเกล็ดหิมะ สลับชุดธีมฤดูหนาวอบอุ่นกับกลางคืนพร้อมภาพเปลี่ยนฉาก 4 แบบ คล้ายแอปหิมะบนเดสก์ท็อปและธีมแต่งหน้าจอ">
+<!--
+  ต้นแบบ G5-2 ของ Aura Desk (ทำแทน Canvas ของ Gemini) ใช้ลองความรู้สึกก่อนสร้างใน WPF ตาม PROMPT-SEASON-THEME.md ขั้น 2–3
+  หิมะวาดบน canvas ชั้นเดียวที่ทับทุกอย่างและคลิกทะลุ แบบเดียวกับหน้าต่างโปร่งใสของแมว
+  ภาพเปลี่ยนฉากใช้วิธีเดียวกับของจริง: ถ่ายภาพหน้าจอเดิมวางทับ เปลี่ยนธีมข้างใต้ แล้วค่อย ๆ เปิดภาพเดิมออก
+-->
+<style>
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#0B1020;font-family:"Noto Sans Thai","Leelawadee UI",Tahoma,sans-serif;color-scheme:dark}
+.app{position:fixed;inset:0;z-index:0;overflow:hidden;color:var(--text);
+  --text:#F5F7FF;--muted:#AAB4D0;--glass:rgba(255,255,255,.12);--glass2:rgba(255,255,255,.18);--line:rgba(255,255,255,.2);
+  --glow:rgba(138,107,255,.25);--blue:#3370FF;--blue2:#2B5FDE}
+.app[data-season=winter]{--text:#FFF6EE;--muted:#E8CFC0;--glass:rgba(46,26,40,.55);--glass2:rgba(66,38,56,.72);--line:rgba(255,214,186,.28);--glow:rgba(255,170,100,.28)}
+.app.snapshot{z-index:100;pointer-events:none}
+
+.wall{position:absolute;inset:0;touch-action:none}
+.app[data-season=night] .wall{background:
+  radial-gradient(ellipse 75% 55% at 18% 12%,rgba(138,107,255,.26),transparent 62%),
+  radial-gradient(ellipse 65% 50% at 82% 20%,rgba(51,112,255,.22),transparent 60%),
+  linear-gradient(180deg,#060914 0%,#0B1020 45%,#121B36 82%,#1A2447 100%)}
+.app[data-season=winter] .wall{background:
+  radial-gradient(ellipse 60% 40% at 72% 80%,rgba(255,196,128,.45),transparent 70%),
+  radial-gradient(ellipse 120% 45% at 18% 108%,#3A2843 58%,transparent 59%),
+  radial-gradient(ellipse 110% 40% at 85% 110%,#4A3150 58%,transparent 59%),
+  linear-gradient(180deg,#221A33 0%,#43294A 34%,#86474F 66%,#D08458 100%)}
+.stars{position:absolute;inset:0;opacity:0;transition:opacity .3s;background-image:
+  radial-gradient(1.5px 1.5px at 8% 14%,#fff,transparent),radial-gradient(1px 1px at 16% 32%,#fff,transparent),
+  radial-gradient(2px 2px at 24% 11%,#d6dcff,transparent),radial-gradient(1px 1px at 31% 45%,#fff,transparent),
+  radial-gradient(1.5px 1.5px at 42% 18%,#fff,transparent),radial-gradient(1px 1px at 53% 27%,#fff,transparent),
+  radial-gradient(2px 2px at 66% 14%,#e3d9ff,transparent),radial-gradient(1.5px 1.5px at 74% 36%,#fff,transparent),
+  radial-gradient(1px 1px at 83% 19%,#fff,transparent),radial-gradient(1.5px 1.5px at 91% 28%,#fff,transparent),
+  radial-gradient(1px 1px at 12% 62%,#fff,transparent),radial-gradient(1px 1px at 60% 52%,#fff,transparent)}
+.app[data-season=night] .stars{opacity:.8}
+
+.glass{background:var(--glass);border:1px solid var(--line);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);
+  box-shadow:0 18px 42px rgba(4,7,18,.42),0 0 26px var(--glow)}
+
+.widget{position:absolute;left:40px;top:40px;z-index:10;width:230px;padding:14px 18px;border-radius:16px}
+.clock-time{font-size:40px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.clock-date{font-size:13px;color:var(--muted);margin-top:4px}
+
+.win{position:absolute;z-index:11;width:320px;border-radius:16px}
+.win.active{z-index:12}
+.win-bar{height:40px;display:flex;align-items:center;justify-content:space-between;padding:0 4px 0 14px;
+  border-bottom:1px solid var(--line);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.win-bar.grabbing{cursor:grabbing}
+.win-title{font-size:13px;font-weight:600}
+.win-ctl{display:flex;color:var(--muted)}
+.win-ctl span{width:34px;height:28px;display:grid;place-items:center}
+.win-body{padding:12px 16px 16px;font-size:13px;line-height:1.7}
+.win-body ul{margin:0;padding-left:18px}
+.muted{color:var(--muted)}
+.track{height:6px;border-radius:99px;background:rgba(255,255,255,.18);margin:10px 0 6px;overflow:hidden}
+.track i{display:block;height:100%;width:38%;background:var(--blue);border-radius:99px}
+.row-between{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+
+.dock{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);z-index:15;display:flex;gap:10px;touch-action:none;
+  padding:10px 14px;border-radius:24px}
+.dock span{width:48px;height:48px;border-radius:13px;display:grid;place-items:center;color:#fff;
+  box-shadow:0 8px 18px rgba(0,0,0,.25),inset 0 1px 1px rgba(255,255,255,.35)}
+.dock svg{width:26px;height:26px}
+.i1{background:linear-gradient(145deg,#4B8BFF,#245CE0)}.i2{background:linear-gradient(145deg,#2DD4BF,#0D9488)}
+.i3{background:linear-gradient(145deg,#A78BFA,#7C3AED)}.i4{background:linear-gradient(145deg,#FB923C,#EA580C)}
+.i5{background:linear-gradient(145deg,#F87171,#DC2626)}.i6{background:linear-gradient(145deg,#94A3B8,#475569)}
+
+.hint{position:absolute;left:20px;bottom:30px;z-index:16;max-width:300px;padding:8px 12px;border-radius:12px;
+  font-size:12px;line-height:1.45;pointer-events:none;transition:opacity .3s}
+.hint.gone{opacity:0}
+
+.snow{position:absolute;left:0;top:0;z-index:30;pointer-events:none}
+
+.fps{position:absolute;left:50%;top:16px;transform:translateX(-50%);z-index:35;padding:5px 12px;border-radius:999px;
+  font-size:12px;font-variant-numeric:tabular-nums;pointer-events:none}
+.fps.off{display:none}
+.toast{position:absolute;left:50%;top:56px;transform:translate(-50%,-8px);z-index:50;padding:9px 16px;border-radius:12px;
+  font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s ease-out,transform .2s ease-out;max-width:calc(100% - 32px);text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+.panel{position:absolute;right:20px;top:20px;z-index:40;width:330px;max-height:calc(100% - 140px);overflow-y:auto;
+  padding:18px;border-radius:16px;display:flex;flex-direction:column;gap:14px;overscroll-behavior:contain}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.panel h1{margin:0;font-size:17px;font-weight:700}
+.label{font-size:13px;font-weight:600;margin-bottom:8px}
+.note{font-size:12px;color:var(--muted);margin:6px 0 0;line-height:1.5}
+.themes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.theme-card{font:inherit;color:var(--text);text-align:left;cursor:pointer;padding:8px;border-radius:14px;
+  border:1px solid var(--line);background:rgba(255,255,255,.06);display:flex;flex-direction:column;gap:4px;
+  transition:transform 120ms ease-out,border-color 120ms ease-out}
+.theme-card:hover{transform:translateY(-2px)}
+.theme-card[aria-pressed=true]{border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}
+.thumb{height:64px;border-radius:10px;position:relative;overflow:hidden}
+.thumb.winter{background:
+  radial-gradient(2px 2px at 20% 30%,#fff,transparent),radial-gradient(2px 2px at 60% 20%,#fff,transparent),
+  radial-gradient(2px 2px at 80% 55%,#fff,transparent),radial-gradient(2px 2px at 35% 60%,#fff,transparent),
+  radial-gradient(ellipse 130% 45% at 30% 112%,#F3F7FF 58%,transparent 59%),
+  linear-gradient(180deg,#43294A,#86474F 60%,#D08458)}
+.thumb.night{background:
+  radial-gradient(1.5px 1.5px at 18% 25%,#fff,transparent),radial-gradient(1px 1px at 48% 18%,#fff,transparent),
+  radial-gradient(1.5px 1.5px at 76% 34%,#fff,transparent),radial-gradient(circle at 78% 30%,#E6E9F7 9px,transparent 10px),
+  linear-gradient(180deg,#060914,#121B36)}
+.t-name{font-size:13px;font-weight:700}
+.t-tags{font-size:12px;color:var(--muted);line-height:1.4}
+.badge{align-self:flex-start;font-size:12px;color:#fff;background:var(--blue2);border-radius:999px;padding:1px 8px;visibility:hidden}
+.theme-card[aria-pressed=true] .badge{visibility:visible}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:4px;border-radius:12px;background:rgba(255,255,255,.06);border:1px solid var(--line)}
+.seg button{min-height:36px;border:0;border-radius:9px;background:transparent;color:var(--muted);font:600 12px/1.2 "Noto Sans Thai","Leelawadee UI",Tahoma,sans-serif;cursor:pointer;transition:background 120ms ease-out,color 120ms ease-out}
+.seg button:hover{color:var(--text)}
+.seg button[aria-checked=true]{background:var(--blue2);color:#fff}
+.set-row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;min-height:36px}
+.sw{position:relative;flex:none;width:46px;height:26px;padding:0;border-radius:999px;border:1px solid var(--line);
+  background:rgba(255,255,255,.18);cursor:pointer;transition:background 180ms ease-out}
+.sw::before{content:"";position:absolute;inset:-6px -4px}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;
+  box-shadow:0 2px 6px rgba(0,0,0,.28);transition:transform 180ms cubic-bezier(.34,1.56,.64,1),width 80ms ease-out}
+.sw[aria-checked=true]{background:var(--blue)}
+.sw[aria-checked=true]::after{transform:translateX(20px)}
+.sw:active::after{width:23px}
+.sw[aria-checked=true]:active::after{transform:translateX(17px)}
+.sw:disabled{opacity:.35;cursor:not-allowed}
+.slider-head{display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px}
+.slider-head output{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:99px;background:rgba(255,255,255,.18);margin:8px 0}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:var(--blue);border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.3);cursor:pointer}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--blue);border:2px solid #fff;cursor:pointer}
+.how{margin:0;padding-left:18px;font-size:12px;line-height:1.6;color:var(--muted)}
+.btn{font:600 13px/1.2 "Noto Sans Thai","Leelawadee UI",Tahoma,sans-serif;color:var(--text);min-height:40px;padding:0 14px;border-radius:12px;
+  border:1px solid var(--line);background:rgba(255,255,255,.1);cursor:pointer;transition:background 120ms ease-out,transform 80ms ease-out}
+.btn:hover{background:rgba(255,255,255,.18)}
+.btn:active{transform:scale(.97)}
+.icon-btn{width:40px;height:40px;padding:0;display:grid;place-items:center}
+.sheet-btn,.panel-close{display:none}
+
+button:focus-visible,input:focus-visible{outline:2px solid #F5F7FF;outline-offset:2px}
+
+.orb{position:fixed;left:0;top:0;width:72px;height:72px;border-radius:50%;z-index:110;pointer-events:none}
+.orb.moon{background:radial-gradient(circle at 38% 35%,#fff,#DDE2F5 55%,#B9C1DE);box-shadow:0 0 50px 14px rgba(205,215,255,.45)}
+.orb.sun{background:radial-gradient(circle at 40% 38%,#FFF3C4,#FFC56B 60%,#F59A42);box-shadow:0 0 60px 18px rgba(255,180,90,.5)}
+
+@media (max-width:760px){
+  .widget{left:12px;top:14px;width:156px;padding:10px 12px}
+  .clock-time{font-size:28px}
+  .win{width:214px}
+  .win-body{padding:10px 12px 12px;font-size:12px}
+  .dock{gap:6px;padding:8px 10px;border-radius:20px;bottom:14px}
+  .dock span{width:36px;height:36px;border-radius:10px}
+  .dock svg{width:20px;height:20px}
+  .hint{left:12px;right:12px;bottom:76px;max-width:none}
+  .fps{left:auto;right:12px;top:64px;transform:none}
+  .toast{top:112px}
+  .sheet-btn{display:inline-flex;align-items:center;gap:6px;position:absolute;right:12px;top:14px;z-index:36}
+  .panel-close{display:grid}
+  .panel{left:0;right:0;top:auto;bottom:0;width:auto;max-height:74%;border-radius:18px 18px 0 0;
+    transform:translateY(105%);transition:transform 250ms ease-out}
+  .panel.open{transform:none}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="app" id="app" data-season="winter">
+  <div class="wall" aria-hidden="true"><div class="stars"></div></div>
+
+  <section class="widget glass" id="clock" aria-label="นาฬิกา">
+    <div class="clock-time" id="clockTime">--:--</div>
+    <div class="clock-date" id="clockDate"></div>
+  </section>
+
+  <section class="win glass" id="win1" aria-label="หน้าต่างโน้ต">
+    <div class="win-bar"><span class="win-title">โน้ต</span><span class="win-ctl" aria-hidden="true">
+      <span><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 6h10" stroke="currentColor" stroke-width="1.3"/></svg></span>
+      <span><svg width="12" height="12" viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></span>
+      <span><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.3"/></svg></span>
+    </span></div>
+    <div class="win-body">
+      <div style="font-weight:600">วันหยุดปลายปี</div>
+      <ul><li>ซื้อของขวัญปีใหม่</li><li>จัดโต๊ะทำงานใหม่</li><li>ไปเที่ยวดอยกับครอบครัว</li></ul>
+      <div class="muted" style="font-size:12px;margin-top:6px">ลากแถบชื่อหน้าต่างเพื่อย้าย หิมะบนหน้าต่างจะร่วงลงมา</div>
+    </div>
+  </section>
+
+  <section class="win glass" id="win2" aria-label="หน้าต่างเพลง">
+    <div class="win-bar"><span class="win-title">เพลง</span><span class="win-ctl" aria-hidden="true">
+      <span><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 6h10" stroke="currentColor" stroke-width="1.3"/></svg></span>
+      <span><svg width="12" height="12" viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></span>
+      <span><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.3"/></svg></span>
+    </span></div>
+    <div class="win-body">
+      <div style="font-weight:600">เพลงหน้าหนาว</div>
+      <div class="muted" style="font-size:12px">เพลงบรรเลงเปียโน</div>
+      <div class="track"><i></i></div>
+      <div class="row-between"><span>1:24</span><span>3:40</span></div>
+    </div>
+  </section>
+
+  <nav class="dock glass" id="dock" aria-hidden="true">
+    <span class="i1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M16 8l-2 6-6 2 2-6z" fill="currentColor"/></svg></span>
+    <span class="i2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+    <span class="i3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg></span>
+    <span class="i4"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/></svg></span>
+    <span class="i5"><svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg></span>
+    <span class="i6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h6"/></svg></span>
+  </nav>
+
+  <div class="hint glass" id="hint">กดค้างที่หิมะบนพื้นแล้วลากซ้ายขวา เพื่อปั้นก้อนหิมะ</div>
+
+  <canvas class="snow" id="snow" aria-hidden="true"></canvas>
+
+  <div class="fps glass" id="fps" aria-hidden="true">-- FPS</div>
+  <button class="btn glass sheet-btn" id="sheetBtn" type="button" aria-controls="panel" aria-expanded="false">ตั้งค่า</button>
+
+  <aside class="panel glass" id="panel" aria-label="ฤดูกาลและธีม">
+    <div class="panel-head">
+      <h1>ฤดูกาลและธีม</h1>
+      <button class="btn icon-btn panel-close" id="panelClose" type="button" aria-label="ปิดแผงตั้งค่า">
+        <svg width="14" height="14" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.5"/></svg>
+      </button>
+    </div>
+
+    <div>
+      <div class="label">ชุดธีม</div>
+      <div class="themes">
+        <button class="theme-card" type="button" data-theme="winter" aria-pressed="true">
+          <span class="thumb winter" aria-hidden="true"></span>
+          <span class="t-name">ฤดูหนาวอบอุ่น</span>
+          <span class="t-tags">หิมะ · ผ้าพันคอแมว · วอลเปเปอร์โทนอุ่น</span>
+          <span class="badge">กำลังใช้งานอยู่</span>
+        </button>
+        <button class="theme-card" type="button" data-theme="night" aria-pressed="false">
+          <span class="thumb night" aria-hidden="true"></span>
+          <span class="t-name">กลางคืน</span>
+          <span class="t-tags">โหมดมืด · ไม่มีเอฟเฟกต์</span>
+          <span class="badge">กำลังใช้งานอยู่</span>
+        </button>
+      </div>
+    </div>
+
+    <div>
+      <div class="label" id="transLabel">ภาพเปลี่ยนฉาก</div>
+      <div class="seg" role="radiogroup" aria-labelledby="transLabel" id="transSeg">
+        <button type="button" role="radio" data-t="fade" aria-checked="true">จางข้าม</button>
+        <button type="button" role="radio" data-t="circle" aria-checked="false">วงกลม</button>
+        <button type="button" role="radio" data-t="wipe" aria-checked="false">กวาด</button>
+        <button type="button" role="radio" data-t="moon" aria-checked="false">ดวงจันทร์</button>
+      </div>
+      <p class="note" id="transNote">กดการ์ดชุดธีมเพื่อลอง</p>
+    </div>
+
+    <div>
+      <div class="set-row"><span>หิมะ</span><button class="sw" id="swSnow" type="button" role="switch" aria-checked="true" aria-label="หิมะ"></button></div>
+      <p class="note" id="reduceNote" hidden>เครื่องนี้ตั้งให้ลดการเคลื่อนไหว จึงปิดหิมะ และเปลี่ยนธีมทันที</p>
+    </div>
+
+    <div>
+      <div class="slider-head"><label for="amount">ปริมาณหิมะ</label><output id="amountOut" for="amount">120 เกล็ด</output></div>
+      <input id="amount" type="range" min="50" max="400" step="10" value="120">
+      <div class="slider-head"><label for="wind">ลม</label><output id="windOut" for="wind">อ่อน</output></div>
+      <input id="wind" type="range" min="0" max="100" step="1" value="30">
+    </div>
+
+    <div>
+      <div class="set-row"><span>สะสมบนหน้าต่าง วิดเจ็ต และ Dock</span><button class="sw" id="swStick" type="button" role="switch" aria-checked="true" aria-label="สะสมบนหน้าต่าง วิดเจ็ต และ Dock"></button></div>
+      <div class="set-row"><span>แต่งตัวแมวตามธีม</span><button class="sw" id="swDress" type="button" role="switch" aria-checked="true" aria-label="แต่งตัวแมวตามธีม"></button></div>
+      <div class="set-row"><span>อัปเดต 30 ครั้ง/วินาที (เท่าของจริง)</span><button class="sw" id="swCap" type="button" role="switch" aria-checked="true" aria-label="อัปเดต 30 ครั้งต่อวินาที"></button></div>
+      <div class="set-row"><span>แสดงตัวนับ FPS</span><button class="sw" id="swFps" type="button" role="switch" aria-checked="true" aria-label="แสดงตัวนับ FPS"></button></div>
+    </div>
+
+    <div>
+      <div class="label">วิธีเล่น</div>
+      <ul class="how">
+        <li>กดค้างที่หิมะบนพื้นแล้วลากซ้ายขวา ก้อนหิมะจะกลิ้งโตขึ้น</li>
+        <li>ลากก้อนเล็กไปวางบนก้อนใหญ่ ครบ 3 ก้อนเป็นตุ๊กตาหิมะ (ได้สูงสุด 3 ตัว)</li>
+        <li>คลิกขวาที่ตุ๊กตาหิมะเพื่อเอาออก (มือถือ: กดค้างนิ่ง ๆ)</li>
+        <li>ปิดหิมะแล้ว หิมะที่กองไว้และตุ๊กตาจะค่อย ๆ ละลาย</li>
+      </ul>
+    </div>
+
+    <button class="btn" id="clearBtn" type="button">ล้างหิมะที่กองไว้และตุ๊กตาหิมะ</button>
+    <p class="note" style="margin:0">ต้นแบบนี้ใช้ลองความรู้สึก ของจริงทำใน Aura Desk ตาม PROMPT-SEASON-THEME.md</p>
+  </aside>
+
+  <div class="toast glass" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const app = $('app'), cv = $('snow'), ctx = cv.getContext('2d'), panel = $('panel');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const rnd = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// ค่าตั้งของต้นแบบ
+const S = { season: 'winter', snow: true, amount: 120, wind: 30, stick: true, dress: true, cap30: true, fps: true, trans: 'fade' };
+const THEMES = { winter: { snow: true, scarf: true }, night: { snow: false, scarf: false } };
+
+let W = 0, H = 0, DPR = 1;
+
+// ---------- พื้นผิวที่หิมะกองได้ (ช่องละ 4 px สูงสุด 12 px) ----------
+const CELL = 4, MAXH = 12;
+const mkS = () => ({ x0: 0, x1: 0, y: 0, h: new Float32Array(0) });
+const surf = { floor: mkS(), dock: mkS(), clock: mkS(), win1: mkS(), win2: mkS() };
+const surfEls = { dock: $('dock'), clock: $('clock'), win1: $('win1'), win2: $('win2') };
+const UPPER = ['win1', 'win2', 'clock', 'dock'];
+
+function setS(s, x0, x1, y) {
+  const n = Math.max(1, Math.floor((x1 - x0) / CELL));
+  if (s.h.length !== n) {
+    const o = s.h, a = new Float32Array(n);
+    if (o.length) for (let i = 0; i < n; i++) a[i] = o[Math.min(o.length - 1, Math.floor(i * o.length / n))];
+    s.h = a;
+  }
+  s.x0 = x0; s.x1 = x0 + n * CELL; s.y = y;
+}
+function layoutSurf() {
+  setS(surf.floor, 0, W, H);
+  for (const k of UPPER) {
+    const r = surfEls[k].getBoundingClientRect();
+    const pad = k === 'dock' ? 18 : 12;
+    setS(surf[k], r.left + pad, r.right - pad, r.top);
+  }
+}
+const hAt = (s, x) => (x < s.x0 || x >= s.x1) ? 0 : s.h[Math.floor((x - s.x0) / CELL)];
+const floorH = x => hAt(surf.floor, clamp(x, 0, W - 1));
+
+const KER = [0.3, 0.65, 1, 0.65, 0.3];
+function deposit(s, x, amt) {
+  const c = Math.floor((x - s.x0) / CELL);
+  for (let k = -2; k <= 2; k++) {
+    const i = c + k;
+    if (i >= 0 && i < s.h.length) s.h[i] = Math.min(MAXH, s.h[i] + KER[k + 2] * amt);
+  }
+}
+function smooth(s) {
+  const h = s.h;
+  for (let i = 0; i < h.length - 1; i++) {
+    const d = h[i] - h[i + 1];
+    if (d > 1.6) { const t = (d - 1.6) * 0.25; h[i] -= t; h[i + 1] += t; }
+    else if (d < -1.6) { const t = (-d - 1.6) * 0.25; h[i] += t; h[i + 1] -= t; }
+  }
+}
+
+// ---------- ผงหิมะ (ตอนย้ายหน้าต่าง ตอนเอาตุ๊กตาออก) ----------
+const dust = [];
+function powder(s) {
+  for (let i = 0; i < s.h.length; i++) {
+    const h = s.h[i];
+    if (h < 0.4) continue;
+    const n = Math.ceil(h / 2.5);
+    for (let k = 0; k < n; k++) dust.push({ x: s.x0 + i * CELL + Math.random() * CELL, y: s.y - Math.random() * h, vx: rnd(-25, 25), vy: rnd(-40, 5), t: 0, life: rnd(0.8, 1.4), r: rnd(1, 2.3) });
+    s.h[i] = 0;
+  }
+  if (dust.length > 2500) dust.splice(0, dust.length - 2500);
+}
+function crumble(x, y, r) {
+  const n = Math.round(r * 2.5);
+  for (let k = 0; k < n; k++) dust.push({ x: x + rnd(-r, r), y: y + rnd(-r, r), vx: rnd(-60, 60), vy: rnd(-120, 0), t: 0, life: rnd(0.7, 1.3), r: rnd(1.2, 2.8) });
+}
+
+// ---------- ภาพเกล็ดหิมะที่วาดเตรียมไว้ ----------
+function sprite(draw) { const c = document.createElement('canvas'); c.width = c.height = 32; draw(c.getContext('2d')); return c; }
+const DOT = sprite(g => {
+  const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
+});
+const CRY = sprite(g => {
+  g.translate(16, 16); g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 2; g.lineCap = 'round';
+  for (let i = 0; i < 6; i++) {
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -13); g.moveTo(0, -8); g.lineTo(-4, -12); g.moveTo(0, -8); g.lineTo(4, -12); g.stroke();
+    g.rotate(Math.PI / 3);
+  }
+});
+
+// ---------- เกล็ดหิมะ 3 ชั้น (ไกลช้าเล็ก ใกล้เร็วใหญ่) ----------
+const LAY = [
+  { s: [1.2, 2.2], v: [16, 26], a: 0.45, sw: 6, f: 0.5 },
+  { s: [2, 3.6], v: [34, 52], a: 0.75, sw: 10, f: 0.8 },
+  { s: [3.6, 6], v: [58, 86], a: 0.95, sw: 14, f: 1 }
+];
+const flakes = [];
+function mkFlake(top) {
+  const q = Math.random(), L = q < 0.4 ? 0 : q < 0.76 ? 1 : 2, l = LAY[L];
+  return { x: Math.random() * W, y: top ? rnd(-40, -6) : Math.random() * H, L, r: rnd(l.s[0], l.s[1]), v: rnd(l.v[0], l.v[1]),
+    ph: Math.random() * 6.283, fq: rnd(0.5, 1.3), cr: L > 0 && Math.random() < 0.08, rot: Math.random() * 6.283, vr: rnd(-1, 1), fo: 1 };
+}
+
+const mouse = { x: -999, y: -999, on: false };
+addEventListener('pointermove', e => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.on = true; }, { passive: true });
+addEventListener('pointerout', e => { if (!e.relatedTarget) mouse.on = false; });
+addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') mouse.on = false; });
+
+let dragWin = null;
+function tryLand(f, py) {
+  const amt = f.r * 0.28;
+  if (S.stick) {
+    for (const k of UPPER) {
+      const s = surf[k];
+      if (f.x < s.x0 || f.x >= s.x1 || surfEls[k] === dragWin) continue;
+      const top = s.y - hAt(s, f.x);
+      if (py < top && f.y >= top) { deposit(s, f.x, amt); return true; }
+    }
+  }
+  const top = H - floorH(f.x);
+  if (f.y >= top) { deposit(surf.floor, f.x, amt); return true; }
+  return false;
+}
+
+// ---------- แมว (โมจิ: พิกเซล ส้มลายสลิด ตาเขียว ปลอกคอแดงมีกระดิ่ง) ----------
+const PAL = { o: '#E8892F', d: '#B35A1A', c: '#F7D9AE', k: '#4A2412', g: '#3FB85A', p: '#F08FA0', r: '#D93636', y: '#F5C542' };
+const BODY = [
+  '.............k....k.',
+  '..k.........kpk..kpk',
+  '.kok........kooooook',
+  '.kok........kodoodok',
+  '.kok........kogoogok',
+  '..kokkkkkkkkkoocpcok',
+  '...kodoodoooooccccok',
+  '...koodoodoorrryrrrk',
+  '...kodoodooodook....',
+  '...kooooooocccck....',
+  '...kkccccccccckk....'
+];
+const FRAMES = {
+  a: BODY.concat(['....ko.ko..ko.ko....', '...ko...ko..ko...ko.', '...kk...kk..kk...kk.']),
+  b: BODY.concat(['....ko.ko..ko.ko....', '.....koko....koko...', '.....kkkk....kkkk...']),
+  sit: ['....................', '....................'].concat(BODY, ['....kkkk....kkkk....'])
+};
+const cat = { x: 160, dir: 1, state: 'walk', prev: 'walk', tx: 500, timer: 0, jy: 0, vy: 0, ft: 0, frame: 0, dist: 0, cd: 4, near: null };
+const prints = [];
+const catScale = () => (W <= 760 ? 2 : 3);
+const catScarf = () => S.dress && THEMES[S.season].scarf;
+
+function catTarget() {
+  const done = stacks.filter(s => s.done);
+  if (done.length && Math.random() < 0.4) {
+    const sm = done[Math.floor(Math.random() * done.length)];
+    const side = cat.x < sm.x ? -1 : 1;
+    cat.tx = clamp(sm.x + side * (sm.balls[0].r + 34), 30, W - 30);
+    cat.near = sm;
+  } else {
+    cat.tx = rnd(40, W - 40);
+    cat.near = null;
+  }
+  cat.state = 'walk';
+}
+function catUpdate(dt) {
+  if (reduce.matches) { cat.state = 'sit'; cat.jy = 0; return; }
+  cat.cd -= dt;
+  const sc = catScale(), w = 20 * sc;
+  if (cat.state === 'jump') {
+    cat.jy += cat.vy * dt; cat.vy -= 1100 * dt;
+    if (cat.jy <= 0) { cat.jy = 0; cat.state = cat.prev; }
+    return;
+  }
+  if (cat.state === 'walk') {
+    const dx = cat.tx - cat.x;
+    if (Math.abs(dx) < 2) {
+      cat.state = 'sit';
+      cat.timer = cat.near ? rnd(5, 8) : rnd(2, 5);
+      if (cat.near) cat.dir = cat.near.x > cat.x ? 1 : -1;
+    } else {
+      cat.dir = Math.sign(dx);
+      const sp = (W <= 760 ? 34 : 44) * dt;
+      cat.x += cat.dir * Math.min(sp, Math.abs(dx));
+      cat.ft += dt;
+      if (cat.ft > 0.16) { cat.ft = 0; cat.frame ^= 1; }
+      cat.dist += sp;
+      if (cat.dist > 5 * sc) {
+        cat.dist = 0;
+        const px = cat.x + cat.dir * w * (cat.frame ? 0.25 : -0.2);
+        if (floorH(px) > 2.5) prints.push({ x: px, t: 0 });
+        if (prints.length > 80) prints.shift();
+      }
+    }
+  } else if (cat.state === 'sit') {
+    cat.timer -= dt;
+    if (cat.timer <= 0) catTarget();
+  }
+  // ตะปบเกล็ดหิมะเป็นครั้งคราว
+  if (S.snow && cat.cd <= 0) {
+    const headX = cat.x + cat.dir * w * 0.35, top = H - floorH(cat.x) * 0.7 - 14 * sc;
+    for (const f of flakes) {
+      if (f.L > 0 && Math.abs(f.x - headX) < 26 && f.y > top - 80 && f.y < top - 6) {
+        cat.prev = cat.state; cat.state = 'jump'; cat.vy = 330; cat.cd = rnd(5, 10);
+        break;
+      }
+    }
+  }
+}
+function drawCat() {
+  const sc = catScale();
+  const key = cat.state === 'sit' ? 'sit' : (cat.state === 'jump' ? 'a' : (cat.frame ? 'b' : 'a'));
+  const rows = FRAMES[key], scarfRow = key === 'sit' ? 9 : 7;
+  const left = Math.round(cat.x - 10 * sc), top = Math.round(H - floorH(cat.x) * 0.7 - cat.jy - 14 * sc);
+  const scarf = catScarf();
+  const px = (c, r, col) => { const cc = cat.dir > 0 ? c : 19 - c; ctx.fillStyle = col; ctx.fillRect(left + cc * sc, top + r * sc, sc, sc); };
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r];
+    for (let c = 0; c < 20; c++) {
+      const ch = row[c];
+      if (ch === '.') continue;
+      let col = PAL[ch];
+      if (scarf && r === scarfRow && c >= 12 && c <= 18) col = (c - 12) % 3 === 2 ? '#F4EDE4' : '#C2334D';
+      px(c, r, col);
+    }
+  }
+  if (scarf) { px(13, scarfRow + 1, '#C2334D'); px(14, scarfRow + 1, '#F4EDE4'); px(13, scarfRow + 2, '#C2334D'); }
+  if (cat.state === 'jump') { px(20, 3, PAL.k); px(21, 3, PAL.k); px(20, 4, PAL.o); px(21, 4, PAL.o); px(20, 5, PAL.k); px(21, 5, PAL.k); }
+}
+
+// ---------- ก้อนหิมะและตุ๊กตาหิมะ ----------
+const stacks = []; // { x, balls: [{ r, rot }], done }
+let pend = null, roll = null, carry = null, busy = false;
+const doneCount = () => stacks.filter(s => s.done).length;
+function centers(s) {
+  const out = [];
+  let cy = H - floorH(s.x) * 0.6;
+  s.balls.forEach((b, i) => {
+    cy = i === 0 ? cy - b.r : cy - (s.balls[i - 1].r + b.r) * 0.8;
+    out.push({ x: s.x, y: cy, r: b.r });
+  });
+  return out;
+}
+function hitStack(x, y) {
+  for (let i = stacks.length - 1; i >= 0; i--) {
+    for (const c of centers(stacks[i])) if (Math.hypot(x - c.x, y - c.y) <= c.r + 6) return stacks[i];
+  }
+  return null;
+}
+function eat(x, r, amt) {
+  const s = surf.floor;
+  for (let xx = x - r * 0.8; xx <= x + r * 0.8; xx += CELL) {
+    const i = Math.floor((xx - s.x0) / CELL);
+    if (i >= 0 && i < s.h.length) s.h[i] = Math.max(0, s.h[i] - amt);
+  }
+}
+function place(b, x, from) {
+  x = clamp(x, b.r, W - b.r);
+  if (b.r < 8) { crumble(x, H - floorH(x) - b.r, b.r); return; }
+  const tgt = stacks.find(s => {
+    const top = s.balls[s.balls.length - 1];
+    return s.balls.length < 3 && Math.abs(s.x - x) < top.r * 0.9 + 8 && top.r > b.r * 1.04;
+  });
+  if (tgt) {
+    if (tgt.balls.length === 2 && doneCount() >= 3) {
+      toast('มีตุ๊กตาหิมะครบ 3 ตัวแล้ว คลิกขวาที่ตัวไหนก็ได้เพื่อเอาออก');
+    } else {
+      tgt.balls.push(b);
+      if (tgt.balls.length === 3) { tgt.done = true; toast('ได้ตุ๊กตาหิมะแล้ว'); }
+      return;
+    }
+  }
+  if (stacks.length >= 6) { crumble(x, H - floorH(x) - b.r, b.r); toast('วางก้อนหิมะได้ไม่เกิน 6 กอง ลองซ้อนเป็นตุ๊กตาหิมะ'); return; }
+  stacks.push({ x, balls: [b], done: false });
+}
+function removeStack(s) {
+  const i = stacks.indexOf(s);
+  if (i < 0) return;
+  for (const c of centers(s)) crumble(c.x, c.y, c.r);
+  stacks.splice(i, 1);
+  if (cat.near === s) cat.near = null;
+  toast(s.done ? 'เอาตุ๊กตาหิมะออกแล้ว' : 'เอาก้อนหิมะออกแล้ว');
+}
+
+function hideHint() { $('hint').classList.add('gone'); }
+app.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || busy) return;
+  if (e.target.closest('.win, .panel, .widget, .sheet-btn, button, input')) return;
+  const x = e.clientX, y = e.clientY;
+  const hit = hitStack(x, y);
+  if (hit) {
+    pend = { st: hit, x, y, lp: e.pointerType !== 'mouse' ? setTimeout(() => { removeStack(hit); pend = null; }, 550) : 0 };
+    app.setPointerCapture(e.pointerId); e.preventDefault();
+    return;
+  }
+  const fh = floorH(x);
+  if (y > H - fh - 26 && fh >= 2.5) {
+    if (stacks.length >= 6) { toast('วางก้อนหิมะได้ไม่เกิน 6 กอง ลองซ้อนเป็นตุ๊กตาหิมะ หรือคลิกขวาเอาออก'); return; }
+    roll = { b: { r: 7, rot: 0 }, x, lx: x };
+    hideHint();
+    app.setPointerCapture(e.pointerId); e.preventDefault();
+  }
+});
+app.addEventListener('pointermove', e => {
+  const x = e.clientX, y = e.clientY;
+  if (pend && Math.hypot(x - pend.x, y - pend.y) > 8) {
+    clearTimeout(pend.lp);
+    const st = pend.st, b = st.balls.pop();
+    st.done = false;
+    if (!st.balls.length) stacks.splice(stacks.indexOf(st), 1);
+    carry = { b, x, y, from: st };
+    pend = null;
+  }
+  if (roll) {
+    const dx = Math.abs(x - roll.lx), av = floorH(x);
+    if (av > 0.8 && roll.b.r < 34) {
+      roll.b.r = Math.min(34, roll.b.r + dx * 0.06 * Math.min(1, av / 6));
+      eat(x, roll.b.r, dx * 0.035);
+    }
+    roll.b.rot += (x - roll.lx) / Math.max(6, roll.b.r);
+    roll.x = clamp(x, roll.b.r, W - roll.b.r);
+    roll.lx = x;
+  }
+  if (carry) { carry.x = x; carry.y = y; }
+});
+function endPtr() {
+  if (pend) { clearTimeout(pend.lp); pend = null; }
+  if (roll) { place(roll.b, roll.x, null); roll = null; }
+  if (carry) { place(carry.b, carry.x, carry.from); carry = null; }
+}
+app.addEventListener('pointerup', endPtr);
+app.addEventListener('pointercancel', endPtr);
+app.addEventListener('contextmenu', e => {
+  const hit = hitStack(e.clientX, e.clientY);
+  if (hit) { e.preventDefault(); if (pend) { clearTimeout(pend.lp); pend = null; } removeStack(hit); }
+});
+
+function drawBall(cx, cy, r, rot) {
+  const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
+  g.addColorStop(0, '#FFFFFF'); g.addColorStop(0.7, '#EEF3FB'); g.addColorStop(1, '#C9D5E8');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.283); ctx.fill();
+  ctx.fillStyle = 'rgba(150,170,200,.45)';
+  for (let k = 0; k < 3; k++) {
+    const a = rot + k * 2.1;
+    ctx.beginPath(); ctx.arc(cx + Math.cos(a) * r * 0.55, cy + Math.sin(a) * r * 0.55, Math.max(1, r * 0.07), 0, 6.283); ctx.fill();
+  }
+}
+function drawStacks() {
+  const scarfCol = S.season === 'winter' ? '#D64545' : '#5B7CFA';
+  for (const s of stacks) {
+    const cs = centers(s);
+    if (s.done) {
+      const m = cs[1];
+      ctx.strokeStyle = '#6B4A2F'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+      for (const side of [-1, 1]) {
+        const sx = m.x + side * m.r * 0.8, sy = m.y - m.r * 0.1, ex = m.x + side * m.r * 1.7, ey = m.y - m.r * 0.75;
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey);
+        ctx.moveTo(sx + (ex - sx) * 0.6, sy + (ey - sy) * 0.6); ctx.lineTo(sx + (ex - sx) * 0.6 + side * 6, sy + (ey - sy) * 0.6 - 8);
+        ctx.stroke();
+      }
+    }
+    cs.forEach((c, i) => drawBall(c.x, c.y, c.r, s.balls[i].rot));
+    if (s.done) {
+      const m = cs[1], t = cs[2];
+      ctx.fillStyle = '#232833';
+      for (const dy of [-0.3, 0.05]) { ctx.beginPath(); ctx.arc(m.x, m.y + m.r * dy, Math.max(1.5, m.r * 0.08), 0, 6.283); ctx.fill(); }
+      const y = t.y + t.r * 0.85;
+      ctx.fillStyle = scarfCol;
+      ctx.beginPath(); ctx.roundRect(t.x - t.r * 1.05, y - t.r * 0.18, t.r * 2.1, t.r * 0.36, 4); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(t.x + t.r * 0.35, y, t.r * 0.34, t.r * 0.95, 3); ctx.fill();
+      ctx.fillStyle = '#232833';
+      for (const ex of [-0.32, 0.22]) { ctx.beginPath(); ctx.arc(t.x + t.r * ex, t.y - t.r * 0.18, Math.max(1.5, t.r * 0.09), 0, 6.283); ctx.fill(); }
+      ctx.fillStyle = '#F08A24';
+      ctx.beginPath(); ctx.moveTo(t.x + t.r * 0.02, t.y + t.r * 0.02); ctx.lineTo(t.x + t.r * 0.85, t.y + t.r * 0.12); ctx.lineTo(t.x + t.r * 0.02, t.y + t.r * 0.24); ctx.fill();
+    }
+  }
+  if (roll) drawBall(roll.x, H - floorH(roll.x) * 0.6 - roll.b.r, roll.b.r, roll.b.rot);
+  if (carry) drawBall(carry.x, carry.y, carry.b.r, carry.b.rot);
+}
+
+// ---------- วาดกองหิมะ รอยเท้า เกล็ด ผง ----------
+function drawPile(s) {
+  const h = s.h;
+  let any = false;
+  for (let i = 0; i < h.length; i++) if (h[i] > 0.3) { any = true; break; }
+  if (!any) return;
+  ctx.beginPath(); ctx.moveTo(s.x0, s.y);
+  for (let i = 0; i < h.length; i++) ctx.lineTo(s.x0 + i * CELL + CELL / 2, s.y - h[i]);
+  ctx.lineTo(s.x1, s.y); ctx.closePath();
+  const g = ctx.createLinearGradient(0, s.y - MAXH, 0, s.y);
+  g.addColorStop(0, '#FFFFFF'); g.addColorStop(1, '#D9E3F2');
+  ctx.fillStyle = g; ctx.fill();
+}
+function drawPrints() {
+  for (const p of prints) {
+    const fh = floorH(p.x);
+    if (fh < 1) continue;
+    ctx.fillStyle = `rgba(95,115,155,${(0.45 * (1 - p.t / 25) * Math.min(1, fh / 4)).toFixed(3)})`;
+    ctx.beginPath(); ctx.ellipse(p.x, H - fh + 2, 2.6, 1.3, 0, 0, 6.283); ctx.fill();
+  }
+}
+function drawFlakes(far) {
+  for (const f of flakes) {
+    if ((f.L === 0) !== far) continue;
+    ctx.globalAlpha = LAY[f.L].a * f.fo;
+    if (f.cr) {
+      const s = f.r * 2.4;
+      ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.rot); ctx.drawImage(CRY, -s / 2, -s / 2, s, s); ctx.restore();
+    } else {
+      const s = f.r * 2.6;
+      ctx.drawImage(DOT, f.x - s / 2, f.y - s / 2, s, s);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+function drawDust() {
+  ctx.fillStyle = '#FFFFFF';
+  for (const d of dust) {
+    ctx.globalAlpha = Math.max(0, 1 - d.t / d.life);
+    ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, 6.283); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------- อัปเดตทุกเฟรม ----------
+let spawnAcc = 0;
+function update(dt, t) {
+  layoutSurf();
+  const target = S.snow ? S.amount : 0;
+  if (flakes.length < target) {
+    spawnAcc += dt * Math.max(20, target / 4);
+    while (spawnAcc >= 1 && flakes.length < target) { flakes.push(mkFlake(true)); spawnAcc--; }
+  }
+  const ws = S.wind / 100;
+  const wind = ws * 46 * (0.65 + 0.35 * Math.sin(t * 0.13)) + Math.sin(t * 0.41) * 8 * ws;
+  for (let i = flakes.length - 1; i >= 0; i--) {
+    const f = flakes[i], l = LAY[f.L], py = f.y;
+    // ปิดหิมะ: เกล็ดที่ยังลอยอยู่ค่อย ๆ จางหายใน 1.2 วินาที ไม่ต้องรอตกถึงพื้น
+    f.fo = S.snow ? Math.min(1, f.fo + dt / 1.2) : f.fo - dt / 1.2;
+    if (f.fo <= 0) { flakes.splice(i, 1); continue; }
+    f.y += f.v * dt;
+    f.x += (wind * l.f + Math.sin(t * f.fq + f.ph) * l.sw) * dt;
+    f.rot += f.vr * dt;
+    if (mouse.on) {
+      const dx = f.x - mouse.x, dy = f.y - mouse.y, d2 = dx * dx + dy * dy;
+      if (d2 < 4900 && d2 > 1) { const d = Math.sqrt(d2), k = (1 - d / 70) * 90 * dt; f.x += dx / d * k; f.y += dy / d * k * 0.4; }
+    }
+    if (f.x < -12) f.x += W + 24; else if (f.x > W + 12) f.x -= W + 24;
+    const landed = f.L > 0 && tryLand(f, py);
+    if (landed || f.y > H + 12) {
+      if (flakes.length > target) flakes.splice(i, 1); else flakes[i] = mkFlake(true);
+    }
+  }
+  for (const k in surf) smooth(surf[k]);
+  if (!S.snow) {
+    const m = 0.55 * dt;
+    for (const k in surf) { const h = surf[k].h; for (let i = 0; i < h.length; i++) if (h[i] > 0) h[i] = Math.max(0, h[i] - m); }
+    for (let i = stacks.length - 1; i >= 0; i--) {
+      const s = stacks[i];
+      s.balls.forEach(b => { b.r -= 1.4 * dt; });
+      s.balls = s.balls.filter(b => b.r >= 4);
+      s.done = s.balls.length === 3;
+      if (!s.balls.length) { stacks.splice(i, 1); if (cat.near === s) cat.near = null; }
+    }
+  }
+  for (let i = dust.length - 1; i >= 0; i--) {
+    const d = dust[i];
+    d.t += dt; d.vy += 500 * dt; d.x += d.vx * dt; d.y += d.vy * dt;
+    if (d.t > d.life || d.y > H + 10) dust.splice(i, 1);
+  }
+  for (let i = prints.length - 1; i >= 0; i--) { prints[i].t += dt; if (prints[i].t > 25) prints.splice(i, 1); }
+  catUpdate(dt);
+  if (!S.snow || floorH(W * 0.2) < 1) hideHint();
+}
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  drawFlakes(true);
+  for (const k in surf) drawPile(surf[k]);
+  drawPrints();
+  drawStacks();
+  drawCat();
+  drawFlakes(false);
+  drawDust();
+}
+
+const fpsEl = $('fps');
+let last = performance.now(), frames = 0, fpsT = 0;
+function loop(now) {
+  requestAnimationFrame(loop);
+  if (S.cap30 && now - last < 1000 / 30 - 2) return;
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt, now / 1000);
+  draw();
+  frames++; fpsT += dt;
+  if (fpsT >= 0.5) { fpsEl.textContent = `${Math.round(frames / fpsT)} FPS · ${flakes.length} เกล็ด`; frames = 0; fpsT = 0; }
+}
+
+// ---------- หน้าต่างลากได้ ----------
+document.querySelectorAll('.win-bar').forEach(bar => {
+  const w = bar.parentElement;
+  let ox = 0, oy = 0;
+  bar.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || busy) return;
+    dragWin = w;
+    document.querySelectorAll('.win').forEach(x => x.classList.toggle('active', x === w));
+    const r = w.getBoundingClientRect();
+    ox = e.clientX - r.left; oy = e.clientY - r.top;
+    for (const k of UPPER) if (surfEls[k] === w) powder(surf[k]);
+    bar.setPointerCapture(e.pointerId); bar.classList.add('grabbing');
+  });
+  bar.addEventListener('pointermove', e => {
+    if (dragWin !== w) return;
+    w.style.left = clamp(e.clientX - ox, 60 - w.offsetWidth, W - 60) + 'px';
+    w.style.top = clamp(e.clientY - oy, 0, H - 60) + 'px';
+  });
+  const end = () => { if (dragWin === w) { dragWin = null; bar.classList.remove('grabbing'); } };
+  bar.addEventListener('pointerup', end);
+  bar.addEventListener('pointercancel', end);
+});
+function placeWindows() {
+  const w1 = $('win1'), w2 = $('win2');
+  if (W <= 760) {
+    w1.style.left = '12px'; w1.style.top = '130px';
+    w2.style.left = Math.max(12, W - 226) + 'px'; w2.style.top = Math.round(H * 0.45) + 'px';
+  } else {
+    w1.style.left = '90px'; w1.style.top = '190px';
+    w2.style.left = Math.max(40, Math.min(470, W - 350 - 340)) + 'px'; w2.style.top = '340px';
+  }
+}
+function clampWindows() {
+  document.querySelectorAll('.win').forEach(w => {
+    w.style.left = clamp(parseFloat(w.style.left) || 0, 60 - w.offsetWidth, W - 60) + 'px';
+    w.style.top = clamp(parseFloat(w.style.top) || 0, 0, H - 60) + 'px';
+  });
+}
+
+function resize() {
+  DPR = Math.min(2, devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  clampWindows();
+  layoutSurf();
+  cat.x = clamp(cat.x, 30, W - 30); cat.tx = clamp(cat.tx, 30, W - 30);
+}
+addEventListener('resize', resize);
+
+// ---------- นาฬิกา ----------
+function tick() {
+  const d = new Date();
+  $('clockTime').textContent = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  $('clockDate').textContent = d.toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+// ---------- ข้อความแจ้ง ----------
+let toastTimer = 0;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+// ---------- ตัวควบคุม ----------
+function setSw(id, on) { $(id).setAttribute('aria-checked', String(on)); }
+function setSnow(on) {
+  S.snow = on && !reduce.matches;
+  setSw('swSnow', S.snow);
+  $('swSnow').disabled = reduce.matches;
+  $('reduceNote').hidden = !reduce.matches;
+}
+function bindSw(id, fn) { $(id).addEventListener('click', () => { const on = $(id).getAttribute('aria-checked') !== 'true'; setSw(id, on); fn(on); }); }
+bindSw('swSnow', on => setSnow(on));
+bindSw('swStick', on => { S.stick = on; if (!on) for (const k of UPPER) powder(surf[k]); });
+bindSw('swDress', on => { S.dress = on; });
+bindSw('swCap', on => { S.cap30 = on; });
+bindSw('swFps', on => { S.fps = on; fpsEl.classList.toggle('off', !on); });
+
+const windWord = v => (v <= 15 ? 'นิ่ง' : v <= 45 ? 'อ่อน' : v <= 75 ? 'ปานกลาง' : 'แรง');
+$('amount').addEventListener('input', e => { S.amount = +e.target.value; $('amountOut').textContent = `${S.amount} เกล็ด`; });
+$('wind').addEventListener('input', e => { S.wind = +e.target.value; $('windOut').textContent = windWord(S.wind); });
+
+const segBtns = [...$('transSeg').querySelectorAll('button')];
+const TRANS_NOTE = {
+  fade: 'จางข้าม 400 ms · กดการ์ดชุดธีมเพื่อลอง',
+  circle: 'วงกลมขยายออกจากจุดที่กด 600 ms · กดการ์ดชุดธีมเพื่อลอง',
+  wipe: 'กวาดจากซ้ายไปขวา 500 ms · กดการ์ดชุดธีมเพื่อลอง',
+  moon: 'ดวงจันทร์หรือดวงอาทิตย์เลื่อนข้ามจอ 700 ms · กดการ์ดชุดธีมเพื่อลอง'
+};
+function setTrans(t) {
+  S.trans = t;
+  segBtns.forEach(b => { const on = b.dataset.t === t; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
+  $('transNote').textContent = TRANS_NOTE[t];
+}
+segBtns.forEach((b, i) => {
+  b.addEventListener('click', () => setTrans(b.dataset.t));
+  b.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const n = segBtns[(i + (e.key === 'ArrowRight' ? 1 : 3)) % 4];
+    setTrans(n.dataset.t); n.focus(); e.preventDefault();
+  });
+});
+
+$('clearBtn').addEventListener('click', () => {
+  for (const k in surf) powder(surf[k]);
+  while (stacks.length) { const s = stacks[0]; for (const c of centers(s)) crumble(c.x, c.y, c.r); stacks.shift(); }
+  cat.near = null; prints.length = 0;
+});
+
+const sheetBtn = $('sheetBtn');
+function setSheet(open) { panel.classList.toggle('open', open); sheetBtn.setAttribute('aria-expanded', String(open)); }
+sheetBtn.addEventListener('click', () => setSheet(!panel.classList.contains('open')));
+$('panelClose').addEventListener('click', () => { setSheet(false); sheetBtn.focus(); });
+addEventListener('keydown', e => { if (e.key === 'Escape') setSheet(false); });
+
+// ---------- ชุดธีมและภาพเปลี่ยนฉาก ----------
+const cards = [...document.querySelectorAll('.theme-card')];
+function applySeason(name) {
+  S.season = name;
+  app.dataset.season = name;
+  setSnow(THEMES[name].snow);
+  cards.forEach(c => c.setAttribute('aria-pressed', String(c.dataset.theme === name)));
+}
+function bez(x1, y1, x2, y2) {
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx, cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  const sx = t => ((ax * t + bx) * t + cx) * t, sy = t => ((ay * t + by) * t + cy) * t, dx = t => (3 * ax * t + 2 * bx) * t + cx;
+  return p => { let t = p; for (let i = 0; i < 6; i++) { const d = dx(t); if (Math.abs(d) < 1e-6) break; t -= (sx(t) - p) / d; } return sy(clamp(t, 0, 1)); };
+}
+const EASE = { fade: bez(0.42, 0, 0.58, 1), circle: bez(0.22, 1, 0.36, 1), wipe: bez(0.65, 0, 0.35, 1), moon: bez(0.45, 0, 0.55, 1) };
+const DUR = { fade: 400, circle: 600, wipe: 500, moon: 700 };
+function setMask(el, m) { el.style.webkitMaskImage = m; el.style.maskImage = m; }
+
+// ถ่าย "ภาพหน้าจอ" ของฉากเดิม: คัดลอกหน้าทั้งหน้า (รวมภาพหิมะใน canvas) วางทับไว้บนสุด
+function snapshot() {
+  const c = app.cloneNode(true);
+  c.removeAttribute('id');
+  c.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+  c.classList.add('snapshot');
+  c.setAttribute('aria-hidden', 'true');
+  c.inert = true;
+  const srcIn = app.querySelectorAll('input'), dstIn = c.querySelectorAll('input');
+  dstIn.forEach((n, i) => { n.value = srcIn[i].value; });
+  const dc = c.querySelector('canvas');
+  dc.width = cv.width; dc.height = cv.height;
+  dc.getContext('2d').drawImage(cv, 0, 0);
+  document.body.appendChild(c);
+  const sp = c.querySelector('.panel');
+  if (sp) sp.scrollTop = panel.scrollTop;
+  return c;
+}
+function switchSeason(name, px, py) {
+  if (busy || name === S.season) return;
+  if (reduce.matches) { applySeason(name); return; }
+  busy = true;
+  const snap = snapshot();
+  applySeason(name);
+  const type = S.trans, dur = DUR[type], ease = EASE[type];
+  let orb = null;
+  if (type === 'moon') { orb = document.createElement('div'); orb.className = 'orb ' + (name === 'night' ? 'moon' : 'sun'); document.body.appendChild(orb); }
+  const maxR = Math.hypot(Math.max(px, W - px), Math.max(py, H - py)) + 60;
+  const t0 = performance.now();
+  const step = now => {
+    const p = Math.min(1, (now - t0) / dur), e = ease(p);
+    if (type === 'fade') snap.style.opacity = String(1 - e);
+    else if (type === 'circle') { const r = e * maxR; setMask(snap, `radial-gradient(circle at ${px}px ${py}px, transparent ${Math.max(0, r - 50)}px, #000 ${r}px)`); }
+    else if (type === 'wipe') { const x = e * (W + 120) - 60; setMask(snap, `linear-gradient(90deg, transparent ${x - 60}px, #000 ${x + 60}px)`); }
+    else {
+      const x = e * (W + 160) - 80, y = H * 0.22 - Math.sin(Math.PI * e) * H * 0.1;
+      orb.style.transform = `translate(${x - 36}px, ${y - 36}px)`;
+      setMask(snap, `linear-gradient(90deg, transparent ${x - 50}px, #000 ${x + 30}px)`);
+    }
+    if (p < 1) requestAnimationFrame(step);
+    else { snap.remove(); if (orb) orb.remove(); busy = false; }
+  };
+  requestAnimationFrame(step);
+}
+cards.forEach(c => c.addEventListener('click', e => {
+  const r = c.getBoundingClientRect();
+  const px = e.clientX || r.left + r.width / 2, py = e.clientY || r.top + r.height / 2;
+  switchSeason(c.dataset.theme, px, py);
+}));
+
+reduce.addEventListener('change', () => setSnow(reduce.matches ? false : THEMES[S.season].snow));
+
+// ---------- เริ่ม (เก็บค่าตั้งไว้เมื่อหน้าโหลดใหม่) ----------
+function start(d) {
+  for (const k of Object.keys(S)) if (d && k in d && typeof d[k] === typeof S[k]) S[k] = d[k];
+  W = innerWidth; H = innerHeight;
+  placeWindows();
+  resize();
+  app.dataset.season = S.season;
+  cards.forEach(c => c.setAttribute('aria-pressed', String(c.dataset.theme === S.season)));
+  setSnow(S.snow);
+  setSw('swStick', S.stick); setSw('swDress', S.dress); setSw('swCap', S.cap30); setSw('swFps', S.fps);
+  fpsEl.classList.toggle('off', !S.fps);
+  $('amount').value = S.amount; $('amountOut').textContent = `${S.amount} เกล็ด`;
+  $('wind').value = S.wind; $('windOut').textContent = windWord(S.wind);
+  setTrans(S.trans);
+  if (S.snow) {
+    for (let i = 0; i < S.amount; i++) flakes.push(mkFlake(false));
+    // ให้เห็นหิมะกองตั้งแต่เปิดหน้า
+    const f = surf.floor.h;
+    for (let i = 0; i < f.length; i++) f[i] = 6 + Math.sin(i * 0.21) * 1.5 + Math.random();
+    if (S.stick) for (const k of UPPER) { const h = surf[k].h; for (let i = 0; i < h.length; i++) h[i] = 3 + Math.random() * 1.5; }
+  } else hideHint();
+  cat.tx = rnd(W * 0.3, W * 0.7);
+  tick(); setInterval(tick, 10000);
+  window.claude?.hot?.snapshot?.(() => ({ ...S }));
+  requestAnimationFrame(t => { last = t; requestAnimationFrame(loop); });
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>

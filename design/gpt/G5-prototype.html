@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="th" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0B1020" />
+  <title>ออร่า เดสก์ — ต้นแบบ G5</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --page: #0B1020;
+      --glass: rgba(255,255,255,.12);
+      --glass-strong: rgba(255,255,255,.17);
+      --glass-border: rgba(255,255,255,.20);
+      --text: #F5F7FF;
+      --muted: #AAB4D0;
+      --blue: #3370FF;
+      --blue-solid: #2B5FDE;
+      --violet: #8A6BFF;
+      --shadow: 0 18px 50px rgba(0,0,0,.24);
+      --dock-icon-size: 52px;
+      --dock-max-scale: 1.6;
+      --spring: cubic-bezier(.22,1,.36,1);
+      --switch-spring: cubic-bezier(.34,1.56,.64,1);
+      --font: "Noto Sans Thai", "Leelawadee UI", Tahoma, sans-serif;
+    }
+    html[data-theme="light"] {
+      color-scheme: light;
+      --page: #EDF1FA;
+      --glass: rgba(255,255,255,.60);
+      --glass-strong: rgba(255,255,255,.78);
+      --glass-border: rgba(37,47,73,.25);
+      --text: #182038;
+      --muted: #68738D;
+      --shadow: 0 18px 46px rgba(39,54,92,.13);
+    }
+    * { box-sizing: border-box; }
+    html, body { width:100%; min-height:100%; margin:0; }
+    body {
+      min-height:100vh;
+      overflow:hidden;
+      color:var(--text);
+      font-family:var(--font);
+      background:var(--page);
+      transition: background 240ms ease, color 240ms ease;
+      isolation:isolate;
+    }
+    button, input { font:inherit; }
+    button { color:inherit; }
+    .sky {
+      position:fixed; inset:0; z-index:-2; overflow:hidden;
+      background:
+        radial-gradient(ellipse at 75% 13%, rgba(138,107,255,.25), transparent 33%),
+        radial-gradient(ellipse at 12% 74%, rgba(51,112,255,.15), transparent 32%),
+        linear-gradient(155deg, #101a35 0%, #0B1020 48%, #14132e 100%);
+      transition:background 300ms ease;
+    }
+    html[data-theme="light"] .sky {
+      background:
+        radial-gradient(ellipse at 75% 13%, rgba(138,107,255,.17), transparent 35%),
+        radial-gradient(ellipse at 12% 74%, rgba(51,112,255,.12), transparent 32%),
+        linear-gradient(155deg, #E7ECFA 0%, #EDF1FA 52%, #E9E8F8 100%);
+    }
+    .sky::before, .sky::after {
+      content:""; position:absolute; inset:-10%; pointer-events:none;
+      background-image:
+        radial-gradient(1.5px 1.5px at 8% 17%, rgba(255,255,255,.8) 50%, transparent 60%),
+        radial-gradient(1px 1px at 21% 39%, rgba(255,255,255,.6) 50%, transparent 60%),
+        radial-gradient(1.5px 1.5px at 36% 12%, rgba(255,255,255,.72) 50%, transparent 60%),
+        radial-gradient(1px 1px at 49% 32%, rgba(255,255,255,.65) 50%, transparent 60%),
+        radial-gradient(1.5px 1.5px at 65% 19%, rgba(255,255,255,.7) 50%, transparent 60%),
+        radial-gradient(1px 1px at 81% 42%, rgba(255,255,255,.65) 50%, transparent 60%),
+        radial-gradient(1px 1px at 93% 13%, rgba(255,255,255,.75) 50%, transparent 60%),
+        radial-gradient(1px 1px at 15% 84%, rgba(255,255,255,.5) 50%, transparent 60%),
+        radial-gradient(1px 1px at 74% 82%, rgba(255,255,255,.55) 50%, transparent 60%);
+      opacity:.55;
+    }
+    .sky::after { transform:translate(6%,8%) scale(1.1); opacity:.25; filter:blur(1px); }
+    html[data-theme="light"] .sky::before, html[data-theme="light"] .sky::after { opacity:.22; }
+    .orb {
+      position:absolute; width:370px; height:370px; border-radius:50%;
+      background:rgba(138,107,255,.12); filter:blur(70px); pointer-events:none;
+    }
+    .orb.one { top:20%; right:-160px; }
+    .orb.two { bottom:-230px; left:16%; width:480px; height:480px; background:rgba(51,112,255,.12); }
+
+    .topbar {
+      position:fixed; z-index:5; top:20px; left:24px; right:24px;
+      display:flex; align-items:center; justify-content:space-between; gap:16px;
+      pointer-events:none;
+    }
+    .brand, .top-actions { pointer-events:auto; }
+    .brand { display:flex; align-items:center; gap:11px; }
+    .brand-mark {
+      width:36px; height:36px; border-radius:13px; display:grid; place-items:center;
+      background:linear-gradient(145deg, rgba(105,146,255,.95), rgba(138,107,255,.9));
+      box-shadow:0 7px 22px rgba(94,104,255,.28), inset 0 1px 0 rgba(255,255,255,.45);
+    }
+    .brand-mark svg { width:20px; height:20px; }
+    .brand-name { font-size:14px; font-weight:750; letter-spacing:.02em; }
+    .brand-sub { font-size:11px; color:var(--muted); margin-top:1px; }
+    .top-actions { display:flex; align-items:center; gap:10px; }
+    .primary-btn, .ghost-btn {
+      border:1px solid transparent; border-radius:12px; cursor:pointer;
+      min-height:42px; padding:0 15px; display:inline-flex; align-items:center; justify-content:center; gap:9px;
+      transition:transform 80ms ease, background 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+    }
+    .primary-btn { color:#fff; background:var(--blue-solid); box-shadow:0 8px 22px rgba(43,95,222,.24); }
+    .primary-btn:hover { background:#356eea; box-shadow:0 10px 26px rgba(43,95,222,.34); }
+    .primary-btn:active, .ghost-btn:active { transform:scale(.97); }
+    .primary-btn svg, .ghost-btn svg { width:17px; height:17px; }
+    .ghost-btn { color:var(--text); background:var(--glass); border-color:var(--glass-border); backdrop-filter:blur(16px); }
+    .ghost-btn:hover { background:var(--glass-strong); }
+
+    .workspace { position:relative; width:100%; height:100vh; padding:88px 28px 150px; }
+    .settings-card {
+      position:absolute; top:105px; left:28px; width:304px; padding:19px 18px 17px;
+      border-radius:20px; background:var(--glass); border:1px solid var(--glass-border);
+      backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); box-shadow:var(--shadow);
+    }
+    .panel-heading { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; }
+    .panel-title { font-size:14px; font-weight:750; }
+    .panel-caption { font-size:10px; color:var(--muted); }
+    .mini-orb { width:8px; height:8px; border-radius:99px; background:#6b91ff; box-shadow:0 0 13px rgba(107,145,255,.8); }
+    .setting-row { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:37px; }
+    .setting-label { font-size:12px; color:var(--text); }
+    .setting-note { font-size:10px; color:var(--muted); margin-top:1px; }
+    .switch {
+      position:relative; flex:0 0 auto; width:39px; height:23px; padding:3px;
+      border:1px solid var(--glass-border); border-radius:30px; background:rgba(120,132,160,.26); cursor:pointer;
+      transition:background 180ms var(--switch-spring), border-color 180ms ease;
+    }
+    .switch::after {
+      content:""; position:absolute; top:3px; left:3px; width:15px; height:15px; border-radius:50%;
+      background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.22);
+      transition:transform 180ms var(--switch-spring);
+    }
+    .switch[aria-checked="true"] { background:var(--blue); border-color:rgba(51,112,255,.7); }
+    .switch[aria-checked="true"]::after { transform:translateX(16px); }
+    .setting-divider { height:1px; background:var(--glass-border); margin:10px 0; }
+    .range-head { display:flex; justify-content:space-between; align-items:center; font-size:12px; margin-bottom:7px; }
+    .range-value { color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; }
+    input[type="range"] { appearance:none; width:100%; height:4px; border-radius:99px; background:rgba(130,145,180,.35); outline:none; accent-color:var(--blue); }
+    input[type="range"]::-webkit-slider-thumb { appearance:none; width:14px; height:14px; border-radius:50%; background:#fff; border:3px solid var(--blue); box-shadow:0 1px 5px rgba(0,0,0,.2); cursor:ew-resize; }
+    input[type="range"]::-moz-range-thumb { width:10px; height:10px; border-radius:50%; background:#fff; border:3px solid var(--blue); box-shadow:0 1px 5px rgba(0,0,0,.2); cursor:ew-resize; }
+    .theme-toggle { display:flex; justify-content:space-between; align-items:center; margin-top:13px; }
+    .theme-toggle .setting-label { font-weight:650; }
+    .theme-btn { border:1px solid var(--glass-border); background:var(--glass-strong); border-radius:10px; padding:7px 10px; font-size:11px; cursor:pointer; }
+
+    .desktop-file-area { position:absolute; left:380px; top:178px; width:280px; }
+    .desktop-note-title { font-size:12px; font-weight:700; margin:0 0 6px 2px; }
+    .desktop-note-copy { font-size:11px; line-height:1.55; color:var(--muted); margin:0 0 14px 2px; max-width:250px; }
+    .file-card {
+      display:flex; align-items:center; gap:12px; width:222px; padding:12px 14px; border-radius:16px;
+      background:var(--glass); border:1px solid var(--glass-border); backdrop-filter:blur(16px);
+      box-shadow:var(--shadow); cursor:grab; user-select:none; touch-action:none;
+      transition:transform 180ms var(--spring), opacity 180ms ease, box-shadow 180ms ease;
+    }
+    .file-card:active { cursor:grabbing; }
+    .file-card:hover { transform:translateY(-3px); box-shadow:0 20px 45px rgba(0,0,0,.22); }
+    .file-icon { width:40px; height:44px; flex:0 0 auto; display:grid; place-items:center; border-radius:11px; color:#6d95ff; background:rgba(88,132,255,.17); }
+    .file-icon svg { width:23px; height:23px; }
+    .file-name { font-size:12px; font-weight:700; }
+    .file-meta { font-size:10px; color:var(--muted); margin-top:3px; }
+    .file-card.absorbing { animation:file-absorb 480ms cubic-bezier(.5,0,.8,.2) forwards; pointer-events:none; }
+    @keyframes file-absorb { 0%{transform:scale(1) translate(0,0);opacity:1} 55%{transform:scale(.58) translate(24px,48px) rotate(8deg);opacity:.8} 100%{transform:scale(.04) translate(55px,110px) rotate(22deg);opacity:0} }
+    .restore-btn { display:none; margin-top:12px; border:0; padding:7px 0; background:none; color:var(--muted); font-size:11px; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
+    .restore-btn.visible { display:inline-block; }
+    .drop-hint { display:flex; align-items:center; gap:7px; margin-top:15px; color:var(--muted); font-size:10px; }
+    .drop-hint svg { width:14px; height:14px; color:#8ea9ff; }
+
+    .island-wrap { position:fixed; top:17px; left:50%; z-index:10; transform:translateX(-50%); }
+    .island {
+      width:314px; min-height:48px; border-radius:999px; padding:6px 8px;
+      display:flex; align-items:center; justify-content:space-between; gap:8px;
+      background:rgba(8,12,25,.76); color:#F5F7FF; border:1px solid rgba(255,255,255,.16);
+      box-shadow:0 10px 35px rgba(0,0,0,.26), 0 0 26px rgba(138,107,255,.13);
+      backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px);
+      transition:width 250ms var(--spring), min-height 250ms var(--spring), border-radius 250ms var(--spring), padding 250ms var(--spring);
+    }
+    html[data-theme="light"] .island { background:rgba(29,38,64,.88); border-color:rgba(255,255,255,.22); }
+    .island[data-state="music"] { width:355px; }
+    .island[data-state="timer"] { width:342px; }
+    .island[data-state="notice"] { width:368px; }
+    .island-leading { width:28px; height:28px; display:grid; place-items:center; flex:0 0 auto; border-radius:50%; background:rgba(255,255,255,.1); }
+    .island-leading svg { width:15px; height:15px; }
+    .island-modes { display:flex; align-items:center; justify-content:center; gap:3px; flex:1; }
+    .island-mode { border:0; background:transparent; color:rgba(245,247,255,.66); font-size:10px; padding:7px 9px; border-radius:99px; cursor:pointer; white-space:nowrap; transition:background 180ms ease,color 180ms ease,transform 180ms var(--spring); }
+    .island-mode:hover { color:#fff; }
+    .island-mode[aria-pressed="true"] { color:#fff; background:rgba(255,255,255,.16); box-shadow:inset 0 1px 0 rgba(255,255,255,.1); }
+    .island-extra { display:none; max-width:0; overflow:hidden; white-space:nowrap; font-size:10px; color:#D8DFFF; opacity:0; transition:max-width 250ms var(--spring), opacity 180ms ease; }
+    .island[data-state="music"] .island-extra,
+    .island[data-state="timer"] .island-extra,
+    .island[data-state="notice"] .island-extra { display:block; max-width:80px; opacity:1; }
+
+    .notification-stack {
+      position:fixed; z-index:20; right:24px; bottom:125px; width:min(340px, calc(100vw - 32px));
+      display:flex; flex-direction:column; gap:9px; pointer-events:none;
+    }
+    .toast {
+      pointer-events:auto; display:flex; align-items:flex-start; gap:11px; padding:13px 13px 12px;
+      border-radius:16px; background:var(--glass-strong); border:1px solid var(--glass-border);
+      color:var(--text); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); box-shadow:var(--shadow);
+      animation:toast-in 250ms ease-out both; touch-action:pan-y; cursor:grab; user-select:none;
+      transition:transform 180ms ease, opacity 180ms ease;
+    }
+    @keyframes toast-in { from{opacity:0;transform:translate(24px,14px) scale(.97)} to{opacity:1;transform:translate(0,0) scale(1)} }
+    .toast.leaving { opacity:0; transform:translateX(60px) scale(.94); }
+    .toast.dragging { transition:none; }
+    .toast-symbol { flex:0 0 auto; display:grid; place-items:center; width:32px; height:32px; border-radius:11px; background:rgba(51,112,255,.16); color:#7fa2ff; }
+    .toast-symbol svg { width:17px; height:17px; }
+    .toast-main { min-width:0; flex:1; }
+    .toast-title { font-size:12px; font-weight:750; margin:0 0 3px; }
+    .toast-copy { font-size:10px; color:var(--muted); line-height:1.5; margin:0; }
+    .toast-time { font-size:9px; color:var(--muted); white-space:nowrap; margin-top:2px; }
+    .toast-close { border:0; background:transparent; color:var(--muted); padding:1px; cursor:pointer; font-size:18px; line-height:1; }
+    .toast-overflow { align-self:flex-end; font-size:10px; color:var(--muted); background:var(--glass); border:1px solid var(--glass-border); padding:5px 10px; border-radius:99px; }
+
+    .dock-position { position:fixed; z-index:15; left:50%; bottom:17px; transform:translateX(-50%); width:max-content; max-width:calc(100vw - 24px); }
+    .dock {
+      min-height:84px; max-width:calc(100vw - 24px); display:flex; align-items:flex-end; gap:7px;
+      padding:11px 13px 10px; border-radius:24px; overflow:visible;
+      background:var(--glass); border:1px solid var(--glass-border);
+      backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+      box-shadow:0 16px 48px rgba(0,0,0,.24), 0 0 38px rgba(138,107,255,.10);
+    }
+    .dock-group { display:flex; align-items:flex-end; gap:7px; height:100%; }
+    .dock-separator { align-self:center; width:1px; height:37px; margin:0 3px 0 2px; background:var(--glass-border); flex:0 0 auto; }
+    .dock-cell { position:relative; display:flex; align-items:flex-end; justify-content:center; height:61px; width:var(--slot-width, var(--dock-icon-size)); flex:0 0 auto; }
+    .dock-magnetic { position:relative; width:var(--dock-icon-size); height:var(--dock-icon-size); display:grid; place-items:center; transform-origin:center bottom; transform:translateY(calc((1 - var(--scale, 1)) * var(--dock-icon-size) * .48)) scale(var(--scale,1)); transition:transform 180ms var(--spring); will-change:transform; }
+    .dock-icon {
+      width:var(--dock-icon-size); height:var(--dock-icon-size); border:1px solid rgba(255,255,255,.22); border-radius:16px;
+      display:grid; place-items:center; color:white; box-shadow:0 8px 19px rgba(0,0,0,.2), inset 0 1px 0 rgba(255,255,255,.25);
+      cursor:pointer; position:relative; padding:0; transition:filter 160ms ease, border-radius 180ms ease;
+    }
+    .dock-icon svg { width:52%; height:52%; stroke:currentColor; }
+    .dock-icon:hover { filter:brightness(1.09); }
+    .dock-icon:focus-visible, .widget:focus-visible, .primary-btn:focus-visible, .ghost-btn:focus-visible { outline:2px solid #9cb5ff; outline-offset:3px; }
+    .app-blue { background:linear-gradient(145deg,#5B91FF,#2862E8); }
+    .app-teal { background:linear-gradient(145deg,#35D0C2,#168B9E); }
+    .app-purple { background:linear-gradient(145deg,#AB82FF,#7450D9); }
+    .app-orange { background:linear-gradient(145deg,#FFB45F,#E67A36); }
+    .app-red { background:linear-gradient(145deg,#FF7F88,#D94E68); }
+    .app-gray { background:linear-gradient(145deg,#9BA9C0,#69778D); }
+    .util-icon { background:linear-gradient(145deg,rgba(255,255,255,.24),rgba(125,142,178,.22)); color:var(--text); border-color:var(--glass-border); box-shadow:inset 0 1px 0 rgba(255,255,255,.18); }
+    .dock-dot { position:absolute; bottom:-7px; left:50%; width:4px; height:4px; border-radius:50%; background:#8DAAFF; transform:translateX(-50%) scale(0); transition:transform 140ms ease; box-shadow:0 0 8px rgba(141,170,255,.9); }
+    .dock-cell.selected .dock-dot { transform:translateX(-50%) scale(1); }
+    .dock-bounce { animation:double-bounce 520ms cubic-bezier(.3,.7,.35,1) both; }
+    @keyframes double-bounce { 0%{transform:translateY(0) scale(1)} 18%{transform:translateY(-15px) scale(1.04)} 36%{transform:translateY(0) scale(.98)} 54%{transform:translateY(-7px) scale(1.02)} 72%{transform:translateY(0) scale(1)} 100%{transform:translateY(0) scale(1)} }
+    .dock-tooltip {
+      position:absolute; bottom:calc(100% + 11px); left:50%; transform:translate(-50%,5px); opacity:0; pointer-events:none;
+      white-space:nowrap; border-radius:8px; background:rgba(12,18,35,.88); color:#fff; font-size:10px; padding:5px 8px;
+      border:1px solid rgba(255,255,255,.15); backdrop-filter:blur(12px); transition:opacity 120ms ease-out, transform 120ms ease-out;
+    }
+    .dock-cell:hover .dock-tooltip { opacity:1; transform:translate(-50%,0); }
+    .widget {
+      height:54px; border:1px solid var(--glass-border); background:rgba(255,255,255,.08); color:var(--text);
+      border-radius:15px; display:flex; align-items:center; gap:8px; padding:0 10px; cursor:pointer; text-align:left;
+      transition:background 160ms ease, transform 80ms ease; white-space:nowrap;
+    }
+    html[data-theme="light"] .widget { background:rgba(255,255,255,.37); }
+    .widget:hover { background:var(--glass-strong); }
+    .widget:active { transform:scale(.97); }
+    .widget-symbol { width:27px; height:27px; border-radius:9px; background:rgba(51,112,255,.16); color:#8ba8ff; display:grid; place-items:center; flex:0 0 auto; }
+    .widget-symbol svg { width:15px; height:15px; }
+    .widget-label { font-size:9px; color:var(--muted); line-height:1.2; }
+    .widget-value { font-size:12px; font-weight:750; font-variant-numeric:tabular-nums; line-height:1.35; }
+    .clock-widget { width:93px; }
+    .music-widget { width:100px; }
+    .focus-widget { width:88px; }
+    .utility-cell { width:45px; }
+    .utility-cell .dock-icon { width:44px; height:44px; border-radius:14px; }
+    .utility-cell .dock-magnetic { width:44px; height:44px; }
+    .utility-cell .dock-cell { width:44px; }
+    .trash-wrap { position:relative; }
+    .trash-lid { position:absolute; z-index:2; top:6px; left:9px; width:26px; height:5px; border-radius:4px; background:#c2cad9; transform-origin:5px 4px; transform:rotate(0); transition:transform 180ms var(--spring); }
+    .trash-body { position:relative; margin-top:3px; }
+    .trash-target .dock-icon { background:linear-gradient(145deg,#6c7891,#4e5b73); }
+    .trash-target.trash-open .trash-lid { transform:rotate(-34deg) translate(-2px,-2px); }
+    .trash-target.trash-hover { filter:brightness(1.25); box-shadow:0 0 0 3px rgba(114,148,255,.3),0 10px 24px rgba(0,0,0,.22); }
+    .trash-shake { animation:trash-shake 420ms ease-in-out; }
+    @keyframes trash-shake { 0%,100%{transform:rotate(0)} 20%{transform:rotate(-8deg)} 40%{transform:rotate(7deg)} 60%{transform:rotate(-5deg)} 80%{transform:rotate(3deg)} }
+    .plus-icon { background:linear-gradient(145deg,#8FAAFF,#557CE8); }
+    .plus-panel {
+      display:none; position:absolute; bottom:calc(100% + 15px); right:0; width:190px; padding:12px;
+      border-radius:15px; background:var(--glass-strong); border:1px solid var(--glass-border); backdrop-filter:blur(18px); box-shadow:var(--shadow);
+    }
+    .plus-panel.open { display:block; animation:toast-in 180ms ease-out both; }
+    .plus-panel strong { display:block; font-size:11px; margin:1px 3px 8px; }
+    .plus-action { display:block; width:100%; text-align:left; padding:8px 9px; border:0; border-radius:9px; background:transparent; color:var(--text); font-size:11px; cursor:pointer; }
+    .plus-action:hover { background:rgba(125,145,190,.16); }
+    .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+
+    @media (max-width: 980px) {
+      .dock-position { width:calc(100vw - 20px); }
+      .dock { width:100%; overflow-x:auto; overflow-y:visible; scrollbar-width:none; }
+      .dock::-webkit-scrollbar { display:none; }
+      .desktop-file-area { left:350px; }
+    }
+    @media (max-width: 700px) {
+      body { overflow:auto; }
+      .topbar { top:12px; left:14px; right:14px; }
+      .brand-sub { display:none; }
+      .brand-name { font-size:12px; }
+      .brand-mark { width:32px; height:32px; border-radius:11px; }
+      .top-actions .primary-btn { min-height:38px; padding:0 10px; font-size:10px; }
+      .top-actions .primary-btn svg { width:15px; }
+      .island-wrap { top:59px; }
+      .island { width:min(314px, calc(100vw - 28px)); min-height:44px; }
+      .island[data-state="music"], .island[data-state="timer"], .island[data-state="notice"] { width:min(368px, calc(100vw - 20px)); }
+      .island-mode { font-size:9px; padding:6px 7px; }
+      .island-leading { width:25px; height:25px; }
+      .workspace { min-height:100vh; height:auto; padding:120px 16px 170px; }
+      .settings-card { position:relative; left:auto; top:auto; width:min(100%, 390px); margin:0 auto; }
+      .desktop-file-area { position:relative; left:auto; top:auto; width:min(100%, 390px); margin:22px auto 0; }
+      .notification-stack { right:12px; bottom:118px; }
+      .dock-position { bottom:10px; max-width:calc(100vw - 12px); width:calc(100vw - 12px); }
+      .dock { min-height:78px; padding:8px 10px 8px; gap:6px; border-radius:21px; }
+      :root { --dock-icon-size:47px; }
+      .dock-cell { height:56px; }
+      .dock-separator { height:30px; margin:0 1px; }
+      .widget { height:48px; padding:0 7px; gap:5px; }
+      .clock-widget { width:80px; }
+      .music-widget { width:86px; }
+      .focus-widget { width:78px; }
+      .widget-symbol { width:23px; height:23px; }
+      .widget-value { font-size:10px; }
+      .widget-label { font-size:8px; }
+      .utility-cell { width:40px; }
+      .utility-cell .dock-icon, .utility-cell .dock-magnetic, .utility-cell .dock-cell { width:39px; height:39px; }
+      .trash-lid { left:7px; width:24px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation:none !important;
+        transition:none !important;
+        scroll-behavior:auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="sky" aria-hidden="true"><div class="orb one"></div><div class="orb two"></div></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2 14.2 9.8 21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3.2Z"/><path d="m18.5 3 .7 2.1 2.1.7-2.1.7-.7 2.1-.7-2.1-2.1-.7 2.1-.7.7-2.1Z" opacity=".75"/></svg>
+      </div>
+      <div><div class="brand-name">ออร่า เดสก์</div><div class="brand-sub">พื้นที่ทดลองเดสก์ท็อป</div></div>
+    </div>
+    <div class="top-actions">
+      <button class="primary-btn" id="sendNotification" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z"/><path d="M10 21h4"/></svg>
+        ส่งแจ้งเตือนทดสอบ
+      </button>
+    </div>
+  </header>
+
+  <div class="island-wrap">
+    <section class="island" id="dynamicIsland" data-state="normal" aria-label="แถบสถานะ">
+      <div class="island-leading" id="islandSymbol" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z"/></svg>
+      </div>
+      <nav class="island-modes" aria-label="เลือกสถานะแถบด้านบน">
+        <button class="island-mode" data-island="normal" aria-pressed="true">ปกติ</button>
+        <button class="island-mode" data-island="music" aria-pressed="false">เพลง</button>
+        <button class="island-mode" data-island="timer" aria-pressed="false">จับเวลา</button>
+        <button class="island-mode" data-island="notice" aria-pressed="false">แจ้งเตือน</button>
+      </nav>
+      <div class="island-extra" id="islandExtra">พร้อมใช้งาน</div>
+    </section>
+  </div>
+
+  <main class="workspace">
+    <section class="settings-card" aria-label="แผงตั้งค่า">
+      <div class="panel-heading">
+        <div><div class="panel-title">แผงตั้งค่า</div><div class="panel-caption">ปรับการตอบสนองของเดสก์ท็อป</div></div>
+        <span class="mini-orb" aria-hidden="true"></span>
+      </div>
+
+      <div class="setting-row">
+        <div><div class="setting-label">ขยายตามเมาส์</div><div class="setting-note">ไอคอนขยับตามระยะตัวชี้</div></div>
+        <button class="switch" type="button" role="switch" aria-checked="true" data-setting="magnify" aria-label="ขยายตามเมาส์"></button>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-label">เด้งเมื่อคลิก</div><div class="setting-note">ไอคอนเด้งสองจังหวะ</div></div>
+        <button class="switch" type="button" role="switch" aria-checked="true" data-setting="bounce" aria-label="เด้งเมื่อคลิก"></button>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-label">แจ้งเตือนอัตโนมัติ</div><div class="setting-note">หายเองหลังครบห้าวินาที</div></div>
+        <button class="switch" type="button" role="switch" aria-checked="true" data-setting="autoDismiss" aria-label="แจ้งเตือนอัตโนมัติ"></button>
+      </div>
+
+      <div class="setting-divider"></div>
+      <div class="range-block">
+        <div class="range-head"><label for="iconSize">ขนาดไอคอน</label><span class="range-value" id="iconSizeValue">52 พิกเซล</span></div>
+        <input id="iconSize" type="range" min="40" max="72" value="52" step="1" />
+      </div>
+      <div class="range-block" style="margin-top:14px">
+        <div class="range-head"><label for="magnification">ระดับการขยาย</label><span class="range-value" id="magnificationValue">1.6 เท่า</span></div>
+        <input id="magnification" type="range" min="1" max="2" value="1.6" step="0.1" />
+      </div>
+      <div class="setting-divider"></div>
+      <div class="theme-toggle">
+        <div><div class="setting-label">รูปลักษณ์</div><div class="setting-note" id="themeCaption">โหมดมืด</div></div>
+        <button class="theme-btn" id="themeToggle" type="button">เปลี่ยนเป็นโหมดสว่าง</button>
+      </div>
+    </section>
+
+    <section class="desktop-file-area" aria-label="พื้นที่ทดสอบไฟล์">
+      <h2 class="desktop-note-title">พื้นที่ทำงาน</h2>
+      <p class="desktop-note-copy">ลองลากการ์ดไฟล์ทดสอบไปวางบนไอคอนถังขยะที่ Dock ด้านล่าง</p>
+      <div class="file-card" id="sampleFile" draggable="true" role="button" tabindex="0" aria-label="ลากไฟล์ทดสอบไปยังถังขยะ">
+        <div class="file-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h8l4 4V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M14 3.5v4h4M8 13h8M8 16.5h6"/></svg>
+        </div>
+        <div><div class="file-name">ไฟล์ทดสอบ</div><div class="file-meta">เอกสาร · ๒๔๐ กิโลไบต์</div></div>
+      </div>
+      <button class="restore-btn" id="restoreFile" type="button">เรียกไฟล์ทดสอบกลับมา</button>
+      <div class="drop-hint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M5 14v5h14v-5"/></svg> ลากไฟล์ไปยังถังขยะเพื่อทดลองเอฟเฟกต์</div>
+    </section>
+  </main>
+
+  <div class="notification-stack" id="notificationStack" aria-live="polite" aria-relevant="additions removals"></div>
+
+  <div class="dock-position">
+    <nav class="dock" id="dock" aria-label="ด็อกแอปพลิเคชัน">
+      <div class="dock-group" id="appGroup">
+        <div class="dock-cell app-cell" data-app="บ้าน">
+          <div class="dock-magnetic"><button class="dock-icon app-blue" type="button" aria-label="บ้าน"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10.5 9-7 9 7"/><path d="M5.5 9.5V21h13V9.5M9 21v-7h6v7"/></svg></button></div><span class="dock-dot"></span><span class="dock-tooltip">บ้าน</span>
+        </div>
+        <div class="dock-cell app-cell" data-app="ไฟล์">
+          <div class="dock-magnetic"><button class="dock-icon app-teal" type="button" aria-label="ไฟล์"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M3.5 10h17"/></svg></button></div><span class="dock-dot"></span><span class="dock-tooltip">ไฟล์</span>
+        </div>
+        <div class="dock-cell app-cell" data-app="ภาพ">
+          <div class="dock-magnetic"><button class="dock-icon app-purple" type="button" aria-label="ภาพ"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m4 18 5.5-5 3.5 3 2.5-2 4.5 4"/></svg></button></div><span class="dock-dot"></span><span class="dock-tooltip">ภาพ</span>
+        </div>
+        <div class="dock-cell app-cell" data-app="เครื่องมือ">
+          <div class="dock-magnetic"><button class="dock-icon app-orange" type="button" aria-label="เครื่องมือ"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6.5a5 5 0 0 0-6.7 6.7L4 16.5 7.5 20l3.3-3.3a5 5 0 0 0 6.7-6.7L14 13.5 10.5 10 14 6.5Z"/><path d="m15.5 4.5 4 4"/></svg></button></div><span class="dock-dot"></span><span class="dock-tooltip">เครื่องมือ</span>
+        </div>
+        <div class="dock-cell app-cell" data-app="บันทึก">
+          <div class="dock-magnetic"><button class="dock-icon app-red" type="button" aria-label="บันทึก"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h10l3 3V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M9 3.5v6h6v-6M8 21v-7h8v7"/></svg></button></div><span class="dock-dot"></span><span class="dock-tooltip">บันทึก</span>
+        </div>
+        <div class="dock-cell app-cell" data-app="ตั้งค่า">
+          <div class="dock-magnetic"><button class="dock-icon app-gray" type="button" aria-label="ตั้งค่า"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a8 8 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a8 8 0 0 1 0 2Z"/></svg></button></div><span class="dock-dot"></span><span class="dock-tooltip">ตั้งค่า</span>
+        </div>
+      </div>
+
+      <div class="dock-separator" aria-hidden="true"></div>
+      <div class="dock-group">
+        <div class="dock-cell" style="--slot-width:93px">
+          <div class="dock-magnetic" style="width:93px;height:54px;transform-origin:center bottom;">
+            <div class="widget clock-widget" aria-label="เวลาจริง">
+              <div class="widget-symbol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></div>
+              <div><div class="widget-label">เวลาจริง</div><div class="widget-value" id="liveClock">00:00:00</div></div>
+            </div>
+          </div><span class="dock-tooltip">นาฬิกา</span>
+        </div>
+        <div class="dock-cell" style="--slot-width:100px">
+          <div class="dock-magnetic" style="width:100px;height:54px;transform-origin:center bottom;">
+            <button class="widget music-widget" id="musicToggle" type="button" aria-pressed="false">
+              <span class="widget-symbol"><svg id="musicIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>
+              <span><span class="widget-label">เพลง</span><span class="widget-value" id="musicStatus" style="display:block">หยุดเล่น</span></span>
+            </button>
+          </div><span class="dock-tooltip">เพลง</span>
+        </div>
+        <div class="dock-cell" style="--slot-width:88px">
+          <div class="dock-magnetic" style="width:88px;height:54px;transform-origin:center bottom;">
+            <button class="widget focus-widget" id="focusToggle" type="button" aria-pressed="false">
+              <span class="widget-symbol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+              <span><span class="widget-label">โฟกัส</span><span class="widget-value" id="focusTime" style="display:block">25:00</span></span>
+            </button>
+          </div><span class="dock-tooltip">โฟกัส</span>
+        </div>
+      </div>
+
+      <div class="dock-separator" aria-hidden="true"></div>
+      <div class="dock-group">
+        <div class="dock-cell utility-cell" data-magnetic>
+          <div class="dock-magnetic"><button class="dock-icon util-icon" id="downloadsButton" type="button" aria-label="ดาวน์โหลด"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5"/><path d="M4 17v3h16v-3"/></svg></button></div><span class="dock-tooltip">ดาวน์โหลด</span>
+        </div>
+        <div class="dock-cell utility-cell trash-wrap" id="trashCell" data-magnetic>
+          <div class="dock-magnetic"><button class="dock-icon trash-target" id="trashButton" type="button" aria-label="ถังขยะ">
+            <span class="trash-lid"></span><svg class="trash-body" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg>
+          </button></div><span class="dock-tooltip">ถังขยะ</span>
+        </div>
+        <div class="dock-cell utility-cell" data-magnetic>
+          <div class="dock-magnetic"><button class="dock-icon plus-icon" id="plusButton" type="button" aria-label="เพิ่มแอป"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div><span class="dock-tooltip">เพิ่ม</span>
+          <div class="plus-panel" id="plusPanel"><strong>เพิ่มทางลัด</strong><button class="plus-action" type="button" data-add="ปฏิทิน">เพิ่มปฏิทิน</button><button class="plus-action" type="button" data-add="เครื่องคิดเลข">เพิ่มเครื่องคิดเลข</button><button class="plus-action" type="button" data-add="ตัวจัดการงาน">เพิ่มตัวจัดการงาน</button></div>
+        </div>
+      </div>
+    </nav>
+  </div>
+
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const settings = { magnify: true, bounce: true, autoDismiss: true };
+      const dock = document.getElementById('dock');
+      const magneticItems = [...document.querySelectorAll('.app-cell, .utility-cell')];
+      const appCells = [...document.querySelectorAll('.app-cell')];
+      const trashCell = document.getElementById('trashCell');
+      const trashButton = document.getElementById('trashButton');
+      const sampleFile = document.getElementById('sampleFile');
+      const restoreFile = document.getElementById('restoreFile');
+      const notificationStack = document.getElementById('notificationStack');
+      const notifications = new Map();
+      let notificationId = 0;
+      let focusSeconds = 25 * 60;
+      let focusRunning = false;
+      let focusInterval = null;
+      let musicPlaying = false;
+      let overTrash = false;
+
+      const svgBell = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z"/><path d="M10 21h4"/></svg>';
+
+      function updateClock() {
+        const now = new Date();
+        document.getElementById('liveClock').textContent = now.toLocaleTimeString('th-TH', { hour12:false, hour:'2-digit', minute:'2-digit', second:'2-digit' });
+      }
+      updateClock();
+      setInterval(updateClock, 1000);
+
+      function formatFocus() {
+        const m = Math.floor(focusSeconds / 60).toString().padStart(2, '0');
+        const s = (focusSeconds % 60).toString().padStart(2, '0');
+        document.getElementById('focusTime').textContent = `${m}:${s}`;
+      }
+      formatFocus();
+      function toggleFocus() {
+        focusRunning = !focusRunning;
+        document.getElementById('focusToggle').setAttribute('aria-pressed', String(focusRunning));
+        if (focusRunning) {
+          if (focusInterval) clearInterval(focusInterval);
+          focusInterval = setInterval(() => {
+            if (focusSeconds > 0) focusSeconds--;
+            formatFocus();
+            if (focusSeconds <= 0) {
+              clearInterval(focusInterval); focusRunning = false;
+              document.getElementById('focusToggle').setAttribute('aria-pressed', 'false');
+              notify('ครบเวลาโฟกัสแล้ว', 'พักสายตาสักครู่ก่อนเริ่มรอบใหม่');
+              setIslandState('notice');
+            }
+          }, 1000);
+        } else if (focusInterval) clearInterval(focusInterval);
+      }
+      document.getElementById('focusToggle').addEventListener('click', toggleFocus);
+
+      document.getElementById('musicToggle').addEventListener('click', () => {
+        musicPlaying = !musicPlaying;
+        document.getElementById('musicStatus').textContent = musicPlaying ? 'กำลังเล่น' : 'หยุดเล่น';
+        document.getElementById('musicToggle').setAttribute('aria-pressed', String(musicPlaying));
+        setIslandState('music');
+        document.getElementById('islandExtra').textContent = musicPlaying ? 'เพลงสงบ · กำลังเล่น' : 'เพลงสงบ · หยุดเล่น';
+      });
+
+      // การขยาย Dock คำนวณจากระยะจริงของตัวชี้ โดยอิงช่วง ๒.๕ ช่อง
+      function resetMagnification() {
+        magneticItems.forEach(item => item.style.setProperty('--scale', '1'));
+      }
+      dock.addEventListener('pointermove', (event) => {
+        if (!settings.magnify || reducedMotion) return resetMagnification();
+        const slot = parseFloat(getComputedStyle(root).getPropertyValue('--dock-icon-size')) || 52;
+        const radius = slot * 2.5;
+        magneticItems.forEach(item => {
+          const rect = item.getBoundingClientRect();
+          const center = rect.left + rect.width / 2;
+          const distance = Math.abs(event.clientX - center);
+          const influence = Math.max(0, 1 - distance / radius);
+          const max = parseFloat(getComputedStyle(root).getPropertyValue('--dock-max-scale')) || 1.6;
+          const scale = 1 + (max - 1) * influence * influence;
+          item.style.setProperty('--scale', scale.toFixed(3));
+        });
+      });
+      dock.addEventListener('pointerleave', resetMagnification);
+
+      appCells.forEach(cell => {
+        const button = cell.querySelector('.dock-icon');
+        button.addEventListener('click', () => {
+          appCells.forEach(other => other.classList.toggle('selected', other === cell));
+          if (settings.bounce && !reducedMotion) {
+            const icon = cell.querySelector('.dock-magnetic');
+            icon.classList.remove('dock-bounce');
+            void icon.offsetWidth;
+            icon.classList.add('dock-bounce');
+            icon.addEventListener('animationend', () => icon.classList.remove('dock-bounce'), { once:true });
+          }
+          notify(`เปิด${cell.dataset.app}`, `กำลังทดลองเปิด${cell.dataset.app}ในต้นแบบ`);
+        });
+      });
+
+      document.querySelectorAll('[data-setting]').forEach(toggle => {
+        toggle.addEventListener('click', () => {
+          const key = toggle.dataset.setting;
+          settings[key] = !settings[key];
+          toggle.setAttribute('aria-checked', String(settings[key]));
+          if (key === 'magnify' && !settings.magnify) resetMagnification();
+        });
+      });
+      const iconSize = document.getElementById('iconSize');
+      const magnification = document.getElementById('magnification');
+      iconSize.addEventListener('input', () => {
+        root.style.setProperty('--dock-icon-size', `${iconSize.value}px`);
+        document.getElementById('iconSizeValue').textContent = `${iconSize.value} พิกเซล`;
+      });
+      magnification.addEventListener('input', () => {
+        root.style.setProperty('--dock-max-scale', magnification.value);
+        document.getElementById('magnificationValue').textContent = `${Number(magnification.value).toFixed(1)} เท่า`;
+      });
+      document.getElementById('themeToggle').addEventListener('click', () => {
+        const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+        root.dataset.theme = next;
+        const isLight = next === 'light';
+        document.getElementById('themeToggle').textContent = isLight ? 'เปลี่ยนเป็นโหมดมืด' : 'เปลี่ยนเป็นโหมดสว่าง';
+        document.getElementById('themeCaption').textContent = isLight ? 'โหมดสว่าง' : 'โหมดมืด';
+        document.querySelector('meta[name="theme-color"]').content = isLight ? '#EDF1FA' : '#0B1020';
+      });
+
+      const island = document.getElementById('dynamicIsland');
+      const islandExtra = document.getElementById('islandExtra');
+      const islandText = { normal:'พร้อมใช้งาน', music:musicPlaying ? 'เพลงสงบ · กำลังเล่น' : 'เพลงสงบ · หยุดเล่น', timer:'โฟกัส · 25 นาที', notice:'ไม่มีการแจ้งเตือนใหม่' };
+      function setIslandState(state) {
+        island.dataset.state = state;
+        document.querySelectorAll('.island-mode').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.island === state)));
+        const labels = { normal:'พร้อมใช้งาน', music:musicPlaying ? 'เพลงสงบ · กำลังเล่น' : 'เพลงสงบ · หยุดเล่น', timer:`โฟกัส · ${document.getElementById('focusTime').textContent}`, notice:'มีการแจ้งเตือน' };
+        islandExtra.textContent = labels[state] || islandText.normal;
+      }
+      document.querySelectorAll('.island-mode').forEach(button => button.addEventListener('click', () => setIslandState(button.dataset.island)));
+      document.getElementById('focusToggle').addEventListener('click', () => setIslandState('timer'));
+
+      function renderNotifications() {
+        const items = [...notifications.values()].sort((a,b) => b.id - a.id);
+        items.forEach((item, index) => {
+          item.node.style.display = index < 3 ? 'flex' : 'none';
+          item.node.style.order = String(index);
+        });
+        let overflow = notificationStack.querySelector('.toast-overflow');
+        const extraCount = Math.max(0, items.length - 3);
+        if (extraCount > 0) {
+          if (!overflow) {
+            overflow = document.createElement('div');
+            overflow.className = 'toast-overflow';
+            notificationStack.appendChild(overflow);
+          }
+          overflow.textContent = `+${extraCount} รายการอื่น`;
+          overflow.style.order = '3';
+          overflow.style.display = 'block';
+        } else if (overflow) overflow.remove();
+      }
+      function removeNotification(id, animate = true) {
+        const item = notifications.get(id);
+        if (!item) return;
+        if (item.timeout) clearTimeout(item.timeout);
+        if (animate && !reducedMotion) {
+          item.node.classList.add('leaving');
+          setTimeout(() => { item.node.remove(); notifications.delete(id); renderNotifications(); }, 190);
+        } else {
+          item.node.remove(); notifications.delete(id); renderNotifications();
+        }
+      }
+      function resumeTimer(item) {
+        if (!settings.autoDismiss || item.paused) return;
+        item.started = Date.now();
+        item.timeout = setTimeout(() => removeNotification(item.id), item.remaining);
+      }
+      function pauseTimer(item) {
+        if (!item.timeout) return;
+        clearTimeout(item.timeout); item.timeout = null;
+        item.remaining = Math.max(0, item.remaining - (Date.now() - item.started));
+      }
+      function notify(title, message) {
+        const id = ++notificationId;
+        const node = document.createElement('article');
+        node.className = 'toast';
+        node.innerHTML = `<div class="toast-symbol">${svgBell}</div><div class="toast-main"><h3 class="toast-title"></h3><p class="toast-copy"></p></div><span class="toast-time">ตอนนี้</span><button class="toast-close" type="button" aria-label="ปิดการแจ้งเตือน">×</button>`;
+        node.querySelector('.toast-title').textContent = title;
+        node.querySelector('.toast-copy').textContent = message;
+        const item = { id, node, remaining:5000, started:Date.now(), timeout:null, paused:false, pointerX:null };
+        node.querySelector('.toast-close').addEventListener('click', () => removeNotification(id));
+        node.addEventListener('pointerenter', () => { item.paused = true; pauseTimer(item); });
+        node.addEventListener('pointerleave', () => { item.paused = false; resumeTimer(item); });
+        node.addEventListener('pointerdown', event => { item.pointerX = event.clientX; node.classList.add('dragging'); });
+        node.addEventListener('pointerup', event => {
+          node.classList.remove('dragging');
+          if (item.pointerX !== null && Math.abs(event.clientX - item.pointerX) > 55) removeNotification(id);
+          item.pointerX = null;
+        });
+        node.addEventListener('pointercancel', () => { node.classList.remove('dragging'); item.pointerX = null; });
+        notificationStack.appendChild(node);
+        notifications.set(id, item);
+        renderNotifications();
+        resumeTimer(item);
+        setIslandState('notice');
+      }
+      document.getElementById('sendNotification').addEventListener('click', () => notify('แจ้งเตือนทดสอบ', 'นี่คือตัวอย่างการแจ้งเตือนของออร่า เดสก์ ปัดการ์ดเพื่อปิดได้'));
+
+      // ลากไฟล์เข้าสู่ถังขยะ: เปิดฝาระหว่างลาก แล้วดูดไฟล์ลงไปเมื่อปล่อย
+      sampleFile.addEventListener('dragstart', event => {
+        event.dataTransfer.setData('text/plain', 'aura-test-file');
+        event.dataTransfer.effectAllowed = 'move';
+        overTrash = false;
+      });
+      function setTrashHover(active) {
+        overTrash = active;
+        trashButton.classList.toggle('trash-open', active);
+        trashButton.classList.toggle('trash-hover', active);
+      }
+      trashCell.addEventListener('dragenter', event => {
+        event.preventDefault();
+        setTrashHover(true);
+      });
+      dock.addEventListener('dragover', event => {
+        const rect = trashCell.getBoundingClientRect();
+        const nearX = Math.abs(event.clientX - (rect.left + rect.width / 2)) < rect.width / 2 + 34;
+        const nearY = Math.abs(event.clientY - (rect.top + rect.height / 2)) < rect.height / 2 + 34;
+        if (nearX && nearY) setTrashHover(true);
+        else if (overTrash) setTrashHover(false);
+      });
+      trashCell.addEventListener('dragover', event => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; });
+      trashCell.addEventListener('dragleave', event => {
+        if (!trashCell.contains(event.relatedTarget)) {
+          setTrashHover(false);
+        }
+      });
+      trashCell.addEventListener('drop', event => {
+        event.preventDefault();
+        const droppedOnTrash = overTrash;
+        setTrashHover(false);
+        if (!droppedOnTrash || !sampleFile || sampleFile.hidden) return;
+        sampleFile.classList.add('absorbing');
+        if (!reducedMotion) trashButton.classList.add('trash-shake');
+        setTimeout(() => {
+          sampleFile.hidden = true;
+          sampleFile.classList.remove('absorbing');
+          restoreFile.classList.add('visible');
+          trashButton.classList.remove('trash-shake');
+        }, reducedMotion ? 0 : 490);
+        notify('ย้ายไฟล์ไปถังขยะแล้ว', 'ไฟล์ทดสอบถูกนำออกจากพื้นที่ทำงาน');
+      });
+      restoreFile.addEventListener('click', () => {
+        sampleFile.hidden = false;
+        restoreFile.classList.remove('visible');
+        notify('เรียกไฟล์กลับมาแล้ว', 'ไฟล์ทดสอบกลับมาอยู่บนพื้นที่ทำงาน');
+      });
+      sampleFile.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          notify('ไฟล์ทดสอบ', 'ใช้เมาส์ลากการ์ดนี้ไปยังถังขยะเพื่อทดลอง');
+        }
+      });
+      document.getElementById('downloadsButton').addEventListener('click', () => notify('ดาวน์โหลด', 'ไม่มีรายการดาวน์โหลดใหม่'));
+      trashButton.addEventListener('click', () => notify('ถังขยะ', sampleFile.hidden ? 'มีไฟล์ทดสอบอยู่ในถังขยะ' : 'ถังขยะยังว่างอยู่'));
+
+      const plusButton = document.getElementById('plusButton');
+      const plusPanel = document.getElementById('plusPanel');
+      plusButton.addEventListener('click', event => { event.stopPropagation(); plusPanel.classList.toggle('open'); });
+      document.addEventListener('click', event => { if (!plusPanel.contains(event.target) && event.target !== plusButton) plusPanel.classList.remove('open'); });
+      plusPanel.querySelectorAll('[data-add]').forEach(button => button.addEventListener('click', () => {
+        notify('เลือกทางลัดแล้ว', `เลือก${button.dataset.add}สำหรับรายการทดลองแล้ว`);
+        plusPanel.classList.remove('open');
+      }));
+
+      // ปิดการเคลื่อนไหวเมื่อระบบปฏิบัติการร้องขอ
+      if (reducedMotion) {
+        dock.style.setProperty('--dock-max-scale', '1');
+        resetMagnification();
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -200,7 +200,9 @@
 | 39 | [@med.4s](https://www.instagram.com/med.4s/reel/DhIqP2gxunI/) | แอปแต่งเดสก์ท็อป (ของขาย): หิมะโต้ตอบได้ ปั้นตุ๊กตาหิมะบน taskbar, จัดกลุ่มแอปด้วยการลากวาง, Dock กระจกฝ้า, island, ศูนย์ควบคุม, หน้ารวมแอปแบบกระจก, สลับธีมฤดูหนาวกับธีมมืดในคลิกเดียว | ต้นแบบหิมะ ชุดธีม ศูนย์ควบคุม หน้ารวมแอปใน Aura Desk |
 | 40 | [@uirazzak](https://www.instagram.com/uirazzak/reel/DhHrawUz_J0/) | ตัวควบคุมแบบกระจกใส "4 วิธีเปลี่ยนฉาก" (สลับกลางวัน/กลางคืน) | แนวภาพเปลี่ยนฉากตอนสลับชุดธีม |
 | 41 | [@archieauburn](https://www.instagram.com/archieauburn/reel/DhJsBjPI8Dj/) | แอปเล็ก ๆ โอเพนซอร์สที่ทำให้หิมะตกบนเดสก์ท็อป เบาเครื่อง มีทั้ง Mac และ Windows | ต้นแบบหิมะใน Aura Desk |
+| 42 | [@catnologix](https://www.instagram.com/catnologix/reel/DhJRwFGse3a/) | ธีม Linux (Hyprland) กระจกที่ขยับเหมือนน้ำ 5 แบบ: นิ่ง ฝน น้ำตก น้ำวน ทะเลสาบ (โค้ดเปิดบน GitHub แต่ใช้ได้แค่ Linux) | ไอเดียกระจกน้ำของ Aura Desk (ทำเมื่อสั่ง) |
 
 ไม่ลงแอปทั้งสองตัว ทำความสามารถแบบเดียวกันใน Aura Desk แทน ดู [PROMPT-DOCK-MAC.md](PROMPT-DOCK-MAC.md)
 ส่วน #38 ใช้เป็นแนวการเคลื่อนไหว (ใส่ไว้ใน PROMPT-DOCK-MAC.md และ PROMPT-DESIGN-GPT.md) ไม่ได้ขอโค้ดจากโพสต์
 #39–41 ไม่ลงแอป ทำใน Aura Desk เอง ดู [PROMPT-SEASON-THEME.md](PROMPT-SEASON-THEME.md)
+#42 เป็นธีมของ Linux ลงใน Windows ไม่ได้ ใส่ไอเดียไว้ใน PROMPT-SEASON-THEME.md ขั้น 8 (ทำเมื่อผมสั่งเท่านั้น) ไม่ใช้โค้ดของเขา

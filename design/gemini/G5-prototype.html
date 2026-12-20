@@ -1,0 +1,2064 @@
+<!DOCTYPE html>
+<html lang="th" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aura Desk — ต้นแบบการเคลื่อนไหว</title>
+  <style>
+    /* ==========================================================================
+       1. ตัวแปรระบบสี มุมโค้ง และจังหวะการเคลื่อนไหว (Design Tokens)
+       ========================================================================== */
+    :root {
+      /* ฟอนต์ภาษาไทยตามที่กำหนด */
+      --font-main: "Noto Sans Thai", "Leelawadee UI", sans-serif;
+
+      /* มุมโค้ง */
+      --radius-dock: 24px;
+      --radius-card: 16px;
+      --radius-btn: 12px;
+      --radius-island: 999px;
+
+      /* จังหวะเวลาและเส้นโค้งการเคลื่อนไหว */
+      --dur-hover: 120ms;
+      --ease-hover: ease-out;
+      --dur-press: 80ms;
+      --dur-switch: 180ms;
+      --ease-switch: cubic-bezier(0.34, 1.56, 0.64, 1);
+      --dur-dock: 180ms;
+      --ease-dock: cubic-bezier(0.22, 1, 0.36, 1);
+      --dur-toast: 250ms;
+      --ease-toast: ease-out;
+
+      /* ค่าปรับแต่ง Dock จากสไลเดอร์ */
+      --icon-size: 52px;
+      --dock-gap: 10px;
+      --dock-pad-y: 12px;
+
+      /* สีโหมดมืด (ค่าเริ่มต้น) */
+      --bg-base: #0B1020;
+      --glass-bg: rgba(255, 255, 255, 0.12);
+      --glass-bg-strong: rgba(255, 255, 255, 0.16);
+      --glass-border: rgba(255, 255, 255, 0.20);
+      --text-primary: #F5F7FF;
+      --text-secondary: #AAB4D0;
+      --control-accent: #3370FF;
+      --btn-primary-bg: #2B5FDE;
+      --btn-primary-hover: #356CF0;
+      --glow-color: rgba(138, 107, 255, 0.25);
+      --shadow-glass: 0 18px 42px rgba(4, 7, 18, 0.55), 0 0 28px var(--glow-color);
+      --shadow-card: 0 12px 32px rgba(4, 7, 18, 0.42), 0 0 22px var(--glow-color);
+      --divider-color: rgba(255, 255, 255, 0.20);
+      --track-bg: rgba(255, 255, 255, 0.18);
+      --star-opacity: 0.85;
+    }
+
+    /* สีโหมดสว่าง */
+    [data-theme="light"] {
+      --bg-base: #EDF1FA;
+      --glass-bg: rgba(255, 255, 255, 0.60);
+      --glass-bg-strong: rgba(255, 255, 255, 0.78);
+      --glass-border: rgba(37, 47, 73, 0.25);
+      --text-primary: #182038;
+      --text-secondary: #68738D;
+      --control-accent: #3370FF;
+      --btn-primary-bg: #2B5FDE;
+      --btn-primary-hover: #2453C7;
+      --glow-color: rgba(138, 107, 255, 0.18);
+      --shadow-glass: 0 16px 36px rgba(24, 32, 56, 0.14), 0 0 22px var(--glow-color);
+      --shadow-card: 0 10px 26px rgba(24, 32, 56, 0.12), 0 0 18px var(--glow-color);
+      --divider-color: rgba(37, 47, 73, 0.20);
+      --track-bg: rgba(37, 47, 73, 0.16);
+      --star-opacity: 0;
+    }
+
+    /* ปิดแสงเรืองเมื่อผู้ใช้ปิดสวิตช์ */
+    body.no-glow {
+      --glow-color: rgba(138, 107, 255, 0);
+    }
+
+    /* ==========================================================================
+       2. พื้นฐานหน้าจอและฉากท้องฟ้ากลางคืนไล่สี (Pure CSS)
+       ========================================================================== */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: var(--font-main);
+      color: var(--text-primary);
+      background-color: var(--bg-base);
+      user-select: none;
+      -webkit-user-select: none;
+      transition: background-color 280ms ease-out, color 220ms ease-out;
+    }
+
+    /* ฉากหลังท้องฟ้ากลางคืน (โหมดมืด) และท้องฟ้าสว่างนุ่ม (โหมดสว่าง) */
+    .sky-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      background:
+        radial-gradient(ellipse 75% 55% at 18% 12%, rgba(138, 107, 255, 0.26) 0%, transparent 62%),
+        radial-gradient(ellipse 65% 50% at 82% 20%, rgba(51, 112, 255, 0.24) 0%, transparent 60%),
+        radial-gradient(ellipse 80% 50% at 50% 95%, rgba(65, 45, 130, 0.34) 0%, transparent 65%),
+        linear-gradient(180deg, #060914 0%, #0B1020 45%, #121B36 82%, #1A2447 100%);
+      transition: opacity 320ms ease-out;
+    }
+
+    [data-theme="light"] .sky-backdrop {
+      background:
+        radial-gradient(ellipse 70% 55% at 20% 15%, rgba(138, 107, 255, 0.16) 0%, transparent 60%),
+        radial-gradient(ellipse 65% 50% at 85% 22%, rgba(51, 112, 255, 0.18) 0%, transparent 60%),
+        linear-gradient(180deg, #DDE6FA 0%, #EDF1FA 52%, #E3E9F8 100%);
+    }
+
+    /* ดวงดาวบนท้องฟ้ากลางคืนด้วย CSS ล้วน */
+    .stars-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      opacity: var(--star-opacity);
+      transition: opacity 320ms ease-out;
+      background-image:
+        radial-gradient(1.5px 1.5px at 8% 14%, rgba(245, 247, 255, 0.9), transparent),
+        radial-gradient(1px 1px at 16% 32%, rgba(245, 247, 255, 0.7), transparent),
+        radial-gradient(2px 2px at 24% 11%, rgba(200, 214, 255, 0.85), transparent),
+        radial-gradient(1px 1px at 31% 45%, rgba(245, 247, 255, 0.65), transparent),
+        radial-gradient(1.5px 1.5px at 42% 18%, rgba(245, 247, 255, 0.8), transparent),
+        radial-gradient(1px 1px at 53% 27%, rgba(245, 247, 255, 0.6), transparent),
+        radial-gradient(2px 2px at 66% 14%, rgba(215, 200, 255, 0.9), transparent),
+        radial-gradient(1.5px 1.5px at 74% 36%, rgba(245, 247, 255, 0.75), transparent),
+        radial-gradient(1px 1px at 83% 19%, rgba(245, 247, 255, 0.8), transparent),
+        radial-gradient(1.5px 1.5px at 91% 28%, rgba(245, 247, 255, 0.7), transparent),
+        radial-gradient(1px 1px at 12% 62%, rgba(245, 247, 255, 0.5), transparent),
+        radial-gradient(1.5px 1.5px at 88% 58%, rgba(245, 247, 255, 0.55), transparent),
+        radial-gradient(1px 1px at 60% 52%, rgba(245, 247, 255, 0.45), transparent),
+        radial-gradient(1.5px 1.5px at 36% 68%, rgba(245, 247, 255, 0.5), transparent);
+      animation: twinkle 6s ease-in-out infinite alternate;
+    }
+
+    @keyframes twinkle {
+      0% { opacity: calc(var(--star-opacity) * 0.75); }
+      100% { opacity: var(--star-opacity); }
+    }
+
+    /* พื้นผิวกระจกฝ้า (Glassmorphism) */
+    .glass {
+      background: var(--glass-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--shadow-card);
+    }
+
+    /* ==========================================================================
+       3. แถบ Island ด้านบน และปุ่มสลับ 4 สถานะ
+       ========================================================================== */
+    .top-island-zone {
+      position: fixed;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      width: min(94vw, 480px);
+      pointer-events: none;
+    }
+
+    .island-capsule {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--radius-island);
+      background: var(--glass-bg-strong);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--shadow-glass);
+      overflow: hidden;
+      /* ยืดหดนุ่ม ๆ ตามสถานะ */
+      width: 224px;
+      height: 44px;
+      padding: 0 16px;
+      transition:
+        width 320ms cubic-bezier(0.22, 1, 0.36, 1),
+        height 320ms cubic-bezier(0.22, 1, 0.36, 1),
+        padding 320ms cubic-bezier(0.22, 1, 0.36, 1),
+        border-radius 320ms cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 220ms ease-out;
+    }
+
+    .island-capsule[data-state="normal"] {
+      width: 236px;
+      height: 44px;
+      padding: 0 18px;
+    }
+
+    .island-capsule[data-state="music"] {
+      width: min(92vw, 376px);
+      height: 62px;
+      padding: 0 18px;
+    }
+
+    .island-capsule[data-state="timer"] {
+      width: min(92vw, 332px);
+      height: 58px;
+      padding: 0 18px;
+    }
+
+    .island-capsule[data-state="alert"] {
+      width: min(92vw, 410px);
+      height: 68px;
+      padding: 0 20px;
+    }
+
+    .island-view {
+      display: none;
+      width: 100%;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      animation: islandFade 220ms ease-out;
+    }
+
+    .island-capsule[data-state="normal"] .island-view[data-view="normal"],
+    .island-capsule[data-state="music"] .island-view[data-view="music"],
+    .island-capsule[data-state="timer"] .island-view[data-view="timer"],
+    .island-capsule[data-state="alert"] .island-view[data-view="alert"] {
+      display: flex;
+    }
+
+    @keyframes islandFade {
+      from { opacity: 0; transform: scale(0.96); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    .aura-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #67E8F9;
+      box-shadow: 0 0 10px #67E8F9;
+      flex-shrink: 0;
+    }
+
+    .island-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .island-sub {
+      font-size: 11px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .island-text-group {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      flex: 1;
+    }
+
+    /* คลื่นเสียงเพลงใน Island */
+    .eq-bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 3px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+
+    .eq-bars span {
+      width: 3px;
+      border-radius: 99px;
+      background: var(--control-accent);
+      height: 6px;
+      transition: height 120ms ease-out;
+    }
+
+    .eq-bars.playing span:nth-child(1) { animation: eqBounce 620ms ease-in-out infinite alternate; }
+    .eq-bars.playing span:nth-child(2) { animation: eqBounce 480ms 120ms ease-in-out infinite alternate; }
+    .eq-bars.playing span:nth-child(3) { animation: eqBounce 540ms 240ms ease-in-out infinite alternate; }
+    .eq-bars.playing span:nth-child(4) { animation: eqBounce 440ms 80ms ease-in-out infinite alternate; }
+
+    @keyframes eqBounce {
+      0% { height: 4px; }
+      100% { height: 18px; }
+    }
+
+    .island-mini-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: 1px solid var(--glass-border);
+      background: rgba(255, 255, 255, 0.14);
+      color: var(--text-primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: transform var(--dur-hover) var(--ease-hover), background var(--dur-hover) var(--ease-hover);
+    }
+
+    .island-mini-btn:hover {
+      background: rgba(255, 255, 255, 0.24);
+      transform: scale(1.06);
+    }
+
+    .island-mini-btn:active {
+      transform: scale(0.94);
+      transition-duration: var(--dur-press);
+    }
+
+    /* แถบปุ่มสลับ 4 สถานะของ Island */
+    .island-switcher {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border-radius: var(--radius-island);
+      background: var(--glass-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--glass-border);
+    }
+
+    .island-tab {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--font-main);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: var(--radius-island);
+      cursor: pointer;
+      transition:
+        background var(--dur-hover) var(--ease-hover),
+        color var(--dur-hover) var(--ease-hover),
+        transform var(--dur-press) ease-out;
+    }
+
+    .island-tab:hover {
+      color: var(--text-primary);
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .island-tab:active {
+      transform: scale(0.96);
+    }
+
+    .island-tab.active {
+      background: var(--btn-primary-bg);
+      color: #FFFFFF;
+      box-shadow: 0 4px 12px rgba(43, 95, 222, 0.35);
+    }
+
+    /* ==========================================================================
+       4. พื้นที่ทำงานหลัก (แผงตั้งค่าเล็ก + ปุ่มทดสอบ + การ์ดไฟล์ทดสอบ)
+       ========================================================================== */
+    .workspace {
+      position: relative;
+      z-index: 10;
+      width: 100%;
+      height: 100%;
+      padding: 118px 24px 128px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 20px;
+      pointer-events: none;
+    }
+
+    /* แผงตั้งค่าเล็ก */
+    .settings-panel {
+      pointer-events: auto;
+      width: min(320px, 100%);
+      border-radius: var(--radius-card);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .panel-title {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+
+    .panel-badge {
+      font-size: 11px;
+      color: var(--text-secondary);
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--glass-border);
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+    }
+
+    .setting-label {
+      color: var(--text-primary);
+      font-weight: 500;
+    }
+
+    .setting-value {
+      font-size: 12px;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* สวิตช์แบบดีดเกินนิดแล้วเข้าที่ (180ms cubic-bezier(0.34,1.56,0.64,1)) */
+    .aura-switch {
+      position: relative;
+      width: 46px;
+      height: 26px;
+      border-radius: 999px;
+      border: 1px solid var(--glass-border);
+      background: var(--track-bg);
+      cursor: pointer;
+      padding: 0;
+      flex-shrink: 0;
+      transition: background var(--dur-switch) ease-out, border-color var(--dur-switch) ease-out;
+    }
+
+    .aura-switch[aria-checked="true"] {
+      background: var(--control-accent);
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+
+    .aura-switch-thumb {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+      transform: translateX(0);
+      transition: transform var(--dur-switch) var(--ease-switch);
+    }
+
+    .aura-switch[aria-checked="true"] .aura-switch-thumb {
+      transform: translateX(20px);
+    }
+
+    .aura-switch:active .aura-switch-thumb {
+      width: 23px;
+      transition-duration: var(--dur-press);
+    }
+
+    .aura-switch[aria-checked="true"]:active .aura-switch-thumb {
+      transform: translateX(17px);
+    }
+
+    /* สไลเดอร์ปรับขนาดไอคอนและอัตราขยาย */
+    .slider-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .slider-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+    }
+
+    input[type="range"].aura-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--track-bg);
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"].aura-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--control-accent);
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+      cursor: pointer;
+      transition: transform var(--dur-hover) var(--ease-hover);
+    }
+
+    input[type="range"].aura-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.14);
+    }
+
+    input[type="range"].aura-slider::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--control-accent);
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+      cursor: pointer;
+    }
+
+    .panel-divider {
+      height: 1px;
+      background: var(--divider-color);
+      margin: 2px 0;
+    }
+
+    /* ปุ่มต่าง ๆ (มุมโค้ง 12px, ปุ่มตัวหนังสือขาวบนพื้นฟ้าใช้ #2B5FDE) */
+    .btn-row {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .aura-btn {
+      width: 100%;
+      border: 1px solid transparent;
+      border-radius: var(--radius-btn);
+      padding: 10px 14px;
+      font-family: var(--font-main);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition:
+        background var(--dur-hover) var(--ease-hover),
+        transform var(--dur-hover) var(--ease-hover),
+        border-color var(--dur-hover) var(--ease-hover);
+    }
+
+    .aura-btn:hover {
+      transform: translateY(-1px);
+    }
+
+    .aura-btn:active {
+      transform: scale(0.97);
+      transition-duration: var(--dur-press);
+    }
+
+    .aura-btn-primary {
+      background: var(--btn-primary-bg);
+      color: #FFFFFF;
+      box-shadow: 0 6px 16px rgba(43, 95, 222, 0.32);
+    }
+
+    .aura-btn-primary:hover {
+      background: var(--btn-primary-hover);
+    }
+
+    .aura-btn-secondary {
+      background: rgba(255, 255, 255, 0.10);
+      border-color: var(--glass-border);
+      color: var(--text-primary);
+    }
+
+    .aura-btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.18);
+    }
+
+    /* ==========================================================================
+       5. การ์ด "ไฟล์ทดสอบ" สำหรับลากไปปล่อยที่ถังขยะ
+       ========================================================================== */
+    .test-file-card {
+      position: fixed;
+      top: 165px;
+      right: max(48px, 12vw);
+      z-index: 35;
+      width: 164px;
+      border-radius: var(--radius-card);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      cursor: grab;
+      touch-action: none;
+      transition:
+        transform var(--dur-hover) var(--ease-hover),
+        box-shadow var(--dur-hover) var(--ease-hover),
+        opacity 220ms ease-out;
+    }
+
+    .test-file-card:hover {
+      transform: translateY(-3px);
+      box-shadow: var(--shadow-glass);
+    }
+
+    .test-file-card.dragging {
+      cursor: grabbing;
+      z-index: 80;
+      transform: scale(1.05) rotate(-2deg);
+      box-shadow: 0 22px 48px rgba(0, 0, 0, 0.45), 0 0 24px var(--glow-color);
+      transition: box-shadow 120ms ease-out;
+    }
+
+    .test-file-card.sucking {
+      pointer-events: none;
+      transition:
+        left 260ms cubic-bezier(0.4, 0, 0.2, 1),
+        top 260ms cubic-bezier(0.4, 0, 0.2, 1),
+        transform 260ms cubic-bezier(0.4, 0, 0.2, 1),
+        opacity 240ms ease-in;
+      transform: scale(0.08) rotate(22deg) !important;
+      opacity: 0;
+    }
+
+    .test-file-card.hidden-trashed {
+      display: none;
+    }
+
+    .file-icon-box {
+      width: 52px;
+      height: 52px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #4F8CFF, #8A6BFF);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #FFFFFF;
+      box-shadow: 0 8px 18px rgba(79, 140, 255, 0.35);
+    }
+
+    .file-card-name {
+      font-size: 13px;
+      font-weight: 600;
+      text-align: center;
+    }
+
+    .file-card-hint {
+      font-size: 11px;
+      color: var(--text-secondary);
+      text-align: center;
+      line-height: 1.35;
+    }
+
+    /* ==========================================================================
+       6. ระบบแจ้งเตือนมุมขวาล่าง (ซ้อน 3 ใบ, เกิน +N, ปัดทิ้ง, 5 วิ, ชี้หยุดนับ)
+       ========================================================================== */
+    .toast-stack {
+      position: fixed;
+      right: 20px;
+      bottom: 116px;
+      z-index: 60;
+      width: min(330px, calc(100vw - 32px));
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 10px;
+      pointer-events: none;
+    }
+
+    .toast-overflow-badge {
+      pointer-events: auto;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+      cursor: pointer;
+      transition: transform var(--dur-hover) var(--ease-hover);
+    }
+
+    .toast-overflow-badge.visible {
+      display: inline-flex;
+    }
+
+    .toast-overflow-badge:hover {
+      transform: scale(1.04);
+    }
+
+    .toast-card {
+      pointer-events: auto;
+      position: relative;
+      width: 100%;
+      border-radius: var(--radius-card);
+      padding: 12px 14px 14px;
+      overflow: hidden;
+      touch-action: pan-y;
+      cursor: grab;
+      animation: toastSlideIn var(--dur-toast) var(--ease-toast) forwards;
+      transition: transform 180ms ease-out, opacity 180ms ease-out;
+    }
+
+    .toast-card.swiping {
+      cursor: grabbing;
+      transition: none;
+    }
+
+    .toast-card.dismissing {
+      transform: translateX(115%) !important;
+      opacity: 0 !important;
+      transition: transform 220ms ease-out, opacity 220ms ease-out;
+    }
+
+    @keyframes toastSlideIn {
+      from {
+        opacity: 0;
+        transform: translateX(48px) scale(0.96);
+      }
+      to {
+        opacity: 1;
+        transform: translateX(0) scale(1);
+      }
+    }
+
+    .toast-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .toast-title {
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 2px;
+    }
+
+    .toast-body {
+      font-size: 12px;
+      color: var(--text-secondary);
+      line-height: 1.4;
+    }
+
+    .toast-close {
+      border: none;
+      background: rgba(255, 255, 255, 0.10);
+      color: var(--text-secondary);
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background var(--dur-hover) var(--ease-hover), color var(--dur-hover) var(--ease-hover);
+    }
+
+    .toast-close:hover {
+      background: rgba(255, 255, 255, 0.22);
+      color: var(--text-primary);
+    }
+
+    .toast-progress-track {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 3px;
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .toast-progress-bar {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, var(--control-accent), #8A6BFF);
+      transform-origin: left center;
+    }
+
+    /* ==========================================================================
+       7. Dock ลอยด้านล่าง (ไอคอนโตขึ้นด้านบน ตัวแถบไม่สูงขึ้น)
+       ========================================================================== */
+    .dock-anchor {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      z-index: 50;
+      max-width: calc(100vw - 20px);
+      display: flex;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .dock-bar {
+      pointer-events: auto;
+      display: flex;
+      align-items: flex-end;
+      gap: var(--dock-gap);
+      /* ความสูงแถบคงที่ตามขนาดไอคอนพื้นฐาน + ขอบบนล่าง ไม่ขยายสูงขึ้นเมื่อชี้เมาส์ */
+      height: calc(var(--icon-size) + var(--dock-pad-y) * 2 + 8px);
+      padding: var(--dock-pad-y) 16px calc(var(--dock-pad-y) + 4px);
+      border-radius: var(--radius-dock);
+      background: var(--glass-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--shadow-glass);
+      overflow: visible;
+      transition: height 120ms ease-out;
+    }
+
+    .dock-divider {
+      width: 1px;
+      height: calc(var(--icon-size) * 0.68);
+      margin-bottom: calc(var(--icon-size) * 0.16);
+      background: var(--divider-color);
+      flex-shrink: 0;
+      border-radius: 99px;
+    }
+
+    /* ช่องวางไอคอนใน Dock: ความสูงคงที่ ความกว้างปรับตามอัตราขยายเพื่อดันข้าง ๆ นุ่ม ๆ */
+    .dock-slot {
+      position: relative;
+      width: var(--icon-size);
+      height: var(--icon-size);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: width var(--dur-dock) var(--ease-dock);
+    }
+
+    .dock-icon-btn {
+      position: relative;
+      width: var(--icon-size);
+      height: var(--icon-size);
+      border: none;
+      border-radius: calc(var(--icon-size) * 0.27);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #FFFFFF;
+      cursor: pointer;
+      padding: 0;
+      /* ขยายขึ้นด้านบนจากขอบล่างตรงกลาง */
+      transform-origin: bottom center;
+      transform: scale(var(--scale, 1));
+      transition:
+        transform var(--dur-dock) var(--ease-dock),
+        box-shadow var(--dur-hover) var(--ease-hover);
+      box-shadow: 0 8px 18px rgba(0, 0, 0, 0.25), inset 0 1px 1px rgba(255, 255, 255, 0.35);
+    }
+
+    .dock-icon-btn svg {
+      width: 54%;
+      height: 54%;
+      pointer-events: none;
+    }
+
+    /* เด้ง 2 ครั้งเมื่อคลิก */
+    .dock-icon-btn.bouncing {
+      animation: dockBounce2 560ms cubic-bezier(0.28, 0.84, 0.42, 1);
+    }
+
+    @keyframes dockBounce2 {
+      0%   { transform: scale(var(--scale, 1)) translateY(0); }
+      22%  { transform: scale(var(--scale, 1)) translateY(-18px); }
+      45%  { transform: scale(var(--scale, 1)) translateY(0); }
+      68%  { transform: scale(var(--scale, 1)) translateY(-10px); }
+      100% { transform: scale(var(--scale, 1)) translateY(0); }
+    }
+
+    /* จุดเล็กใต้ไอคอนเมื่อเปิดใช้งาน */
+    .dock-dot {
+      position: absolute;
+      bottom: -9px;
+      left: 50%;
+      transform: translateX(-50%) scale(0);
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--text-primary);
+      opacity: 0;
+      transition: transform 180ms var(--ease-switch), opacity 180ms ease-out;
+      pointer-events: none;
+    }
+
+    .dock-slot.active .dock-dot {
+      transform: translateX(-50%) scale(1);
+      opacity: 0.92;
+    }
+
+    /* ป้ายชื่อไอคอนลอยด้านบนเมื่อชี้ */
+    .dock-tooltip {
+      position: absolute;
+      bottom: calc(100% + 14px);
+      left: 50%;
+      transform: translateX(-50%) translateY(4px);
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 500;
+      white-space: nowrap;
+      color: var(--text-primary);
+      background: var(--glass-bg-strong);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--glass-border);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity var(--dur-hover) var(--ease-hover), transform var(--dur-hover) var(--ease-hover);
+    }
+
+    .dock-slot:hover .dock-tooltip {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    body.no-tooltips .dock-tooltip {
+      display: none;
+    }
+
+    /* สีไอคอนแอป 6 ตัว: ฟ้า, เขียวอมฟ้า, ม่วง, ส้ม, แดง, เทา */
+    .app-blue   { background: linear-gradient(145deg, #4B8BFF, #245CE0); }
+    .app-teal   { background: linear-gradient(145deg, #2DD4BF, #0D9488); }
+    .app-purple { background: linear-gradient(145deg, #A78BFA, #7C3AED); }
+    .app-orange { background: linear-gradient(145deg, #FB923C, #EA580C); }
+    .app-red    { background: linear-gradient(145deg, #F87171, #DC2626); }
+    .app-gray   { background: linear-gradient(145deg, #94A3B8, #475569); }
+
+    /* ไอคอนดาวน์โหลด, ถังขยะ, ปุ่ม + */
+    .app-downloads { background: linear-gradient(145deg, #60A5FA, #3B82F6); }
+    .app-trash     { background: linear-gradient(145deg, #64748B, #334155); }
+    .app-plus      {
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid var(--glass-border);
+      color: var(--text-primary);
+    }
+
+    /* แอนิเมชันฝาถังขยะเปิดรอ และถังสั่น */
+    .trash-lid {
+      transform-origin: 6px 8px;
+      transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .app-trash.lid-open {
+      box-shadow: 0 0 0 3px rgba(138, 107, 255, 0.65), 0 12px 24px rgba(138, 107, 255, 0.4);
+    }
+
+    .app-trash.lid-open .trash-lid {
+      transform: rotate(-34deg) translate(-1px, -2px);
+    }
+
+    .app-trash.shaking {
+      animation: trashShake 420ms ease-in-out;
+    }
+
+    @keyframes trashShake {
+      0%, 100% { transform: scale(var(--scale, 1)) rotate(0deg); }
+      20%      { transform: scale(var(--scale, 1)) rotate(-10deg); }
+      40%      { transform: scale(var(--scale, 1)) rotate(10deg); }
+      60%      { transform: scale(var(--scale, 1)) rotate(-7deg); }
+      80%      { transform: scale(var(--scale, 1)) rotate(5deg); }
+    }
+
+    /* วิดเจ็ตใน Dock: เวลา, เพลง, โฟกัส 25:00 */
+    .dock-widgets {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: var(--icon-size);
+      flex-shrink: 0;
+    }
+
+    .dock-widget {
+      height: calc(var(--icon-size) * 0.92);
+      min-height: 38px;
+      padding: 0 11px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.10);
+      border: 1px solid var(--glass-border);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--text-primary);
+      cursor: pointer;
+      transition:
+        background var(--dur-hover) var(--ease-hover),
+        transform var(--dur-hover) var(--ease-hover);
+    }
+
+    .dock-widget:hover {
+      background: rgba(255, 255, 255, 0.18);
+      transform: translateY(-2px);
+    }
+
+    .dock-widget:active {
+      transform: scale(0.97);
+      transition-duration: var(--dur-press);
+    }
+
+    .widget-col {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.15;
+    }
+
+    .widget-main {
+      font-size: 13px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .widget-sub {
+      font-size: 10px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .focus-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #F59E0B;
+      flex-shrink: 0;
+    }
+
+    .focus-dot.running {
+      background: #22C55E;
+      box-shadow: 0 0 8px #22C55E;
+    }
+
+    /* ==========================================================================
+       8. การปรับให้รองรับหน้าจอขนาดเล็ก (Responsive)
+       ========================================================================== */
+    @media (max-width: 1020px) {
+      .dock-bar {
+        gap: 6px;
+        padding: 10px 10px 14px;
+      }
+      .dock-widget {
+        padding: 0 8px;
+      }
+      .widget-hide-md {
+        display: none;
+      }
+    }
+
+    @media (max-width: 760px) {
+      .workspace {
+        padding: 112px 14px 116px;
+      }
+      .settings-panel {
+        width: min(280px, 100%);
+        padding: 14px;
+        gap: 10px;
+      }
+      .test-file-card {
+        top: auto;
+        bottom: 114px;
+        left: 14px;
+        right: auto;
+        width: 140px;
+        padding: 10px;
+      }
+      .dock-widgets {
+        display: none;
+      }
+      .dock-divider.hide-sm {
+        display: none;
+      }
+    }
+
+    /* ==========================================================================
+       9. ปิดการเคลื่อนไหวทั้งหมดเมื่อระบบตั้งค่าลดการเคลื่อนไหว
+       ========================================================================== */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- ฉากหลังท้องฟ้ากลางคืนไล่สี + ดวงดาว -->
+  <div class="sky-backdrop" aria-hidden="true"></div>
+  <div class="stars-layer" aria-hidden="true"></div>
+
+  <!-- 2) แถบ Island ด้านบน และปุ่มสลับ 4 สถานะ -->
+  <header class="top-island-zone" aria-label="แถบสถานะด้านบน">
+    <div id="islandCapsule" class="island-capsule" data-state="normal">
+      <!-- สถานะ: ปกติ -->
+      <div class="island-view" data-view="normal">
+        <span class="aura-dot" aria-hidden="true"></span>
+        <span class="island-title">ออร่าพร้อมใช้งาน</span>
+        <span id="islandClock" class="island-sub">00:00</span>
+      </div>
+
+      <!-- สถานะ: เพลง -->
+      <div class="island-view" data-view="music">
+        <div class="eq-bars playing" id="islandEq" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <div class="island-text-group">
+          <span class="island-title">แสงดาวคืนนี้</span>
+          <span class="island-sub">ดนตรีผ่อนคลาย • กำลังเล่น</span>
+        </div>
+        <button id="islandMusicBtn" class="island-mini-btn" type="button" aria-label="เล่นหรือหยุดเพลง">
+          <svg id="islandMusicIcon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+            <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+          </svg>
+        </button>
+      </div>
+
+      <!-- สถานะ: จับเวลา -->
+      <div class="island-view" data-view="timer">
+        <span class="focus-dot" id="islandFocusDot" aria-hidden="true"></span>
+        <div class="island-text-group">
+          <span class="island-title">จับเวลาโฟกัส</span>
+          <span id="islandTimerText" class="island-sub">เหลือเวลา 25:00</span>
+        </div>
+        <button id="islandTimerToggle" class="island-mini-btn" type="button" aria-label="เริ่มหรือพักจับเวลา">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="7,4 20,12 7,20"></polygon>
+          </svg>
+        </button>
+        <button id="islandTimerReset" class="island-mini-btn" type="button" aria-label="รีเซ็ตเวลา">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg>
+        </button>
+      </div>
+
+      <!-- สถานะ: แจ้งเตือน -->
+      <div class="island-view" data-view="alert">
+        <div style="width:32px;height:32px;border-radius:10px;background:rgba(51,112,255,0.28);display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8AB4FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+          </svg>
+        </div>
+        <div class="island-text-group">
+          <span class="island-title">มีแจ้งเตือนใหม่</span>
+          <span class="island-sub">ซิงก์การตั้งค่าพื้นที่ทำงานเรียบร้อยแล้ว</span>
+        </div>
+        <button id="islandAlertAck" class="island-mini-btn" type="button" aria-label="รับทราบแจ้งเตือน">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- ปุ่มสลับ 4 สถานะ -->
+    <nav class="island-switcher" aria-label="สลับสถานะแถบด้านบน">
+      <button class="island-tab active" type="button" data-target="normal">ปกติ</button>
+      <button class="island-tab" type="button" data-target="music">เพลง</button>
+      <button class="island-tab" type="button" data-target="timer">จับเวลา</button>
+      <button class="island-tab" type="button" data-target="alert">แจ้งเตือน</button>
+    </nav>
+  </header>
+
+  <!-- พื้นที่ทำงานหลัก: แผงตั้งค่าเล็ก + ปุ่มส่งแจ้งเตือนทดสอบ -->
+  <main class="workspace">
+    <!-- 4) แผงตั้งค่าเล็ก -->
+    <section class="settings-panel glass" aria-label="แผงตั้งค่าเล็ก">
+      <div class="panel-header">
+        <h1 class="panel-title">ตั้งค่าออร่า</h1>
+        <span class="panel-badge">ต้นแบบทดสอบ</span>
+      </div>
+
+      <!-- สวิตช์ 3 อัน -->
+      <div class="setting-row">
+        <span class="setting-label">ขยายไอคอนเมื่อชี้</span>
+        <button id="swMagnify" class="aura-switch" type="button" role="switch" aria-checked="true" aria-label="ขยายไอคอนเมื่อชี้">
+          <span class="aura-switch-thumb"></span>
+        </button>
+      </div>
+
+      <div class="setting-row">
+        <span class="setting-label">แสงเรืองขอบกระจก</span>
+        <button id="swGlow" class="aura-switch" type="button" role="switch" aria-checked="true" aria-label="แสงเรืองขอบกระจก">
+          <span class="aura-switch-thumb"></span>
+        </button>
+      </div>
+
+      <div class="setting-row">
+        <span class="setting-label">แสดงป้ายชื่อไอคอน</span>
+        <button id="swTooltip" class="aura-switch" type="button" role="switch" aria-checked="true" aria-label="แสดงป้ายชื่อไอคอน">
+          <span class="aura-switch-thumb"></span>
+        </button>
+      </div>
+
+      <div class="panel-divider"></div>
+
+      <!-- สไลเดอร์ขนาดไอคอน 40-72 -->
+      <div class="slider-group">
+        <div class="slider-head">
+          <label for="sliderSize" class="setting-label">ขนาดไอคอน</label>
+          <span id="valSize" class="setting-value">52 พิกเซล</span>
+        </div>
+        <input id="sliderSize" class="aura-slider" type="range" min="40" max="72" step="1" value="52" />
+      </div>
+
+      <!-- สไลเดอร์อัตราขยาย 1.0-2.0 -->
+      <div class="slider-group">
+        <div class="slider-head">
+          <label for="sliderZoom" class="setting-label">อัตราขยายเมื่อชี้</label>
+          <span id="valZoom" class="setting-value">1.60 เท่า</span>
+        </div>
+        <input id="sliderZoom" class="aura-slider" type="range" min="1.0" max="2.0" step="0.05" value="1.6" />
+      </div>
+
+      <div class="panel-divider"></div>
+
+      <!-- ปุ่มส่งแจ้งเตือนทดสอบ และปุ่มสลับโหมดมืด/สว่าง -->
+      <div class="btn-row">
+        <button id="btnSendToast" class="aura-btn aura-btn-primary" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+          </svg>
+          ส่งแจ้งเตือนทดสอบ
+        </button>
+
+        <button id="btnToggleTheme" class="aura-btn aura-btn-secondary" type="button">
+          <span id="themeIcon" aria-hidden="true">☀️</span>
+          <span id="themeLabel">สลับเป็นโหมดสว่าง</span>
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <!-- การ์ด "ไฟล์ทดสอบ" สำหรับลากไปปล่อยที่ถังขยะ -->
+  <div id="testFileCard" class="test-file-card glass" role="button" tabindex="0" aria-label="การ์ดไฟล์ทดสอบ ลากไปปล่อยที่ถังขยะ">
+    <div class="file-icon-box" aria-hidden="true">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+        <polyline points="14 2 14 8 20 8"></polyline>
+        <line x1="8" y1="13" x2="16" y2="13"></line>
+        <line x1="8" y1="17" x2="13" y2="17"></line>
+      </svg>
+    </div>
+    <div class="file-card-name">ไฟล์ทดสอบ</div>
+    <div class="file-card-hint">ลากไปปล่อยที่ถังขยะด้านล่าง</div>
+  </div>
+
+  <!-- 3) พื้นที่การ์ดแจ้งเตือนมุมขวาล่าง -->
+  <aside class="toast-stack" aria-live="polite" aria-label="รายการแจ้งเตือน">
+    <button id="toastOverflowBadge" class="toast-overflow-badge glass" type="button" title="คลิกเพื่อแสดงรายการถัดไป">+0 รายการ</button>
+    <div id="toastList" style="width:100%;display:flex;flex-direction:column;gap:10px;"></div>
+  </aside>
+
+  <!-- 1) Dock ลอยด้านล่าง -->
+  <footer class="dock-anchor" aria-label="แถบทางลัดด้านล่าง">
+    <div id="dockBar" class="dock-bar">
+      <!-- ไอคอนแอป 6 ตัว: ฟ้า, เขียวอมฟ้า, ม่วง, ส้ม, แดง, เทา -->
+      <div class="dock-slot active" data-magnify="true">
+        <span class="dock-tooltip">ท่องเว็บ</span>
+        <button class="dock-icon-btn app-blue" type="button" aria-label="ท่องเว็บ">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"></circle>
+            <polygon points="16 8 14 14 8 16 10 10 16 8" fill="currentColor"></polygon>
+          </svg>
+        </button>
+        <span class="dock-dot"></span>
+      </div>
+
+      <div class="dock-slot" data-magnify="true">
+        <span class="dock-tooltip">ข้อความ</span>
+        <button class="dock-icon-btn app-teal" type="button" aria-label="ข้อความ">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+          </svg>
+        </button>
+        <span class="dock-dot"></span>
+      </div>
+
+      <div class="dock-slot active" data-magnify="true">
+        <span class="dock-tooltip">งานออกแบบ</span>
+        <button class="dock-icon-btn app-purple" type="button" aria-label="งานออกแบบ">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+            <polyline points="2 17 12 22 22 17"></polyline>
+            <polyline points="2 12 12 17 22 12"></polyline>
+          </svg>
+        </button>
+        <span class="dock-dot"></span>
+      </div>
+
+      <div class="dock-slot" data-magnify="true">
+        <span class="dock-tooltip">ปฏิทินงาน</span>
+        <button class="dock-icon-btn app-orange" type="button" aria-label="ปฏิทินงาน">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="5" width="18" height="16" rx="2"></rect>
+            <line x1="16" y1="3" x2="16" y2="7"></line>
+            <line x1="8" y1="3" x2="8" y2="7"></line>
+            <line x1="3" y1="11" x2="21" y2="11"></line>
+          </svg>
+        </button>
+        <span class="dock-dot"></span>
+      </div>
+
+      <div class="dock-slot" data-magnify="true">
+        <span class="dock-tooltip">คลังสื่อ</span>
+        <button class="dock-icon-btn app-red" type="button" aria-label="คลังสื่อ">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="6 4 20 12 6 20 6 4" fill="currentColor"></polygon>
+          </svg>
+        </button>
+        <span class="dock-dot"></span>
+      </div>
+
+      <div class="dock-slot" data-magnify="true">
+        <span class="dock-tooltip">บันทึกย่อ</span>
+        <button class="dock-icon-btn app-gray" type="button" aria-label="บันทึกย่อ">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="8" y1="13" x2="16" y2="13"></line>
+            <line x1="8" y1="17" x2="14" y2="17"></line>
+          </svg>
+        </button>
+        <span class="dock-dot"></span>
+      </div>
+
+      <div class="dock-divider hide-sm" aria-hidden="true"></div>
+
+      <!-- วิดเจ็ต: เวลาเดินจริง, เพลง, โฟกัส 25:00 -->
+      <div class="dock-widgets">
+        <!-- วิดเจ็ตเวลา -->
+        <div class="dock-widget" id="widgetClock" title="เวลาปัจจุบัน">
+          <div class="widget-col">
+            <span id="dockTime" class="widget-main">00:00:00</span>
+            <span id="dockDate" class="widget-sub">วันอาทิตย์</span>
+          </div>
+        </div>
+
+        <!-- วิดเจ็ตเพลง -->
+        <button class="dock-widget widget-hide-md" id="widgetMusic" type="button" title="คลิกเพื่อเล่นหรือหยุดเพลง">
+          <div class="eq-bars playing" id="dockEq" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </div>
+          <div class="widget-col" style="text-align:left;">
+            <span class="widget-main">แสงดาวคืนนี้</span>
+            <span id="dockMusicStatus" class="widget-sub">กำลังเล่น</span>
+          </div>
+        </button>
+
+        <!-- วิดเจ็ตโฟกัส 25:00 -->
+        <button class="dock-widget" id="widgetFocus" type="button" title="คลิกเริ่ม/พัก ดับเบิลคลิกรีเซ็ต">
+          <span class="focus-dot" id="dockFocusDot" aria-hidden="true"></span>
+          <div class="widget-col" style="text-align:left;">
+            <span id="dockFocusTime" class="widget-main">25:00</span>
+            <span class="widget-sub">โฟกัส</span>
+          </div>
+        </button>
+      </div>
+
+      <div class="dock-divider" aria-hidden="true"></div>
+
+      <!-- ดาวน์โหลด และ ถังขยะ -->
+      <div class="dock-slot" data-magnify="true">
+        <span class="dock-tooltip">ดาวน์โหลด</span>
+        <button class="dock-icon-btn app-downloads" type="button" aria-label="ดาวน์โหลด">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+        </button>
+        <span class="dock-dot"></span>
+      </div>
+
+      <div class="dock-slot" data-magnify="true" id="trashSlot">
+        <span class="dock-tooltip" id="trashTooltip">ถังขยะ (คลิกเพื่อกู้ไฟล์)</span>
+        <button id="trashBtn" class="dock-icon-btn app-trash" type="button" aria-label="ถังขยะ">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <!-- ฝาถังขยะที่เปิดรอเมื่อลากไฟล์เข้าใกล้ -->
+            <g class="trash-lid">
+              <polyline points="3 7 21 7"></polyline>
+              <path d="M9 7V4h6v3"></path>
+            </g>
+            <!-- ตัวถังขยะ -->
+            <path d="M19 7l-1 13a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 7"></path>
+            <line x1="10" y1="11" x2="10" y2="17"></line>
+            <line x1="14" y1="11" x2="14" y2="17"></line>
+          </svg>
+        </button>
+        <span class="dock-dot"></span>
+      </div>
+
+      <div class="dock-divider" aria-hidden="true"></div>
+
+      <!-- ปุ่ม + (คลิกเพื่อเรียกการ์ดไฟล์ทดสอบกลับมาได้ตลอด) -->
+      <div class="dock-slot" data-magnify="true">
+        <span class="dock-tooltip">เพิ่ม / เรียกไฟล์ทดสอบ</span>
+        <button id="plusBtn" class="dock-icon-btn app-plus" type="button" aria-label="เพิ่มไฟล์ทดสอบ">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+        </button>
+        <span class="dock-dot"></span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* ======================================================================
+         ตรวจสอบการตั้งค่าลดการเคลื่อนไหวของระบบ (prefers-reduced-motion)
+         ====================================================================== */
+      const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+      const isReducedMotion = () => reducedMotionQuery.matches;
+
+      /* ======================================================================
+         ตัวแปรสถานะกลางของต้นแบบ
+         ====================================================================== */
+      const state = {
+        iconSize: 52,
+        maxScale: 1.6,
+        magnifyEnabled: true,
+        musicPlaying: true,
+        focusSeconds: 25 * 60,
+        focusRunning: false,
+        focusInterval: null,
+        fileTrashed: false
+      };
+
+      /* ======================================================================
+         1. นาฬิกาเวลาจริง (Dock + Island)
+         ====================================================================== */
+      const dockTimeEl = document.getElementById('dockTime');
+      const dockDateEl = document.getElementById('dockDate');
+      const islandClockEl = document.getElementById('islandClock');
+      const thaiDays = ['วันอาทิตย์', 'วันจันทร์', 'วันอังคาร', 'วันพุธ', 'วันพฤหัสบดี', 'วันศุกร์', 'วันเสาร์'];
+
+      function updateClock() {
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        const ss = String(now.getSeconds()).padStart(2, '0');
+        dockTimeEl.textContent = `${hh}:${mm}:${ss}`;
+        dockDateEl.textContent = thaiDays[now.getDay()];
+        islandClockEl.textContent = `${hh}:${mm}`;
+      }
+      updateClock();
+      setInterval(updateClock, 1000);
+
+      /* ======================================================================
+         2. วิดเจ็ตเพลง และโฟกัส 25:00 (เชื่อมสถานะกันระหว่าง Dock และ Island)
+         ====================================================================== */
+      const dockEq = document.getElementById('dockEq');
+      const islandEq = document.getElementById('islandEq');
+      const dockMusicStatus = document.getElementById('dockMusicStatus');
+      const islandMusicBtn = document.getElementById('islandMusicBtn');
+      const islandMusicIcon = document.getElementById('islandMusicIcon');
+      const widgetMusic = document.getElementById('widgetMusic');
+
+      function renderMusicState() {
+        const playing = state.musicPlaying && !isReducedMotion();
+        dockEq.classList.toggle('playing', playing);
+        islandEq.classList.toggle('playing', playing);
+        dockMusicStatus.textContent = state.musicPlaying ? 'กำลังเล่น' : 'พักชั่วคราว';
+        islandMusicIcon.innerHTML = state.musicPlaying
+          ? '<rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect>'
+          : '<polygon points="7,4 20,12 7,20"></polygon>';
+      }
+
+      function toggleMusic() {
+        state.musicPlaying = !state.musicPlaying;
+        renderMusicState();
+      }
+      widgetMusic.addEventListener('click', toggleMusic);
+      islandMusicBtn.addEventListener('click', toggleMusic);
+      renderMusicState();
+
+      const dockFocusTime = document.getElementById('dockFocusTime');
+      const dockFocusDot = document.getElementById('dockFocusDot');
+      const islandFocusDot = document.getElementById('islandFocusDot');
+      const islandTimerText = document.getElementById('islandTimerText');
+      const widgetFocus = document.getElementById('widgetFocus');
+      const islandTimerToggle = document.getElementById('islandTimerToggle');
+      const islandTimerReset = document.getElementById('islandTimerReset');
+
+      function formatMMSS(totalSec) {
+        const m = String(Math.floor(totalSec / 60)).padStart(2, '0');
+        const s = String(totalSec % 60).padStart(2, '0');
+        return `${m}:${s}`;
+      }
+
+      function renderFocusTimer() {
+        const formatted = formatMMSS(state.focusSeconds);
+        dockFocusTime.textContent = formatted;
+        islandTimerText.textContent = state.focusRunning
+          ? `กำลังโฟกัส • ${formatted}`
+          : `เหลือเวลา ${formatted}`;
+        dockFocusDot.classList.toggle('running', state.focusRunning);
+        islandFocusDot.classList.toggle('running', state.focusRunning);
+        islandTimerToggle.innerHTML = state.focusRunning
+          ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>'
+          : '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="7,4 20,12 7,20"></polygon></svg>';
+      }
+
+      function toggleFocusTimer() {
+        state.focusRunning = !state.focusRunning;
+        if (state.focusRunning) {
+          state.focusInterval = setInterval(() => {
+            if (state.focusSeconds > 0) {
+              state.focusSeconds -= 1;
+              renderFocusTimer();
+            } else {
+              clearInterval(state.focusInterval);
+              state.focusRunning = false;
+              renderFocusTimer();
+              pushNotification('หมดเวลาโฟกัสแล้ว', 'พักสายตาสักครู่ก่อนเริ่มรอบถัดไปนะครับ');
+            }
+          }, 1000);
+        } else {
+          clearInterval(state.focusInterval);
+        }
+        renderFocusTimer();
+      }
+
+      function resetFocusTimer() {
+        clearInterval(state.focusInterval);
+        state.focusRunning = false;
+        state.focusSeconds = 25 * 60;
+        renderFocusTimer();
+      }
+
+      widgetFocus.addEventListener('click', toggleFocusTimer);
+      widgetFocus.addEventListener('dblclick', resetFocusTimer);
+      islandTimerToggle.addEventListener('click', toggleFocusTimer);
+      islandTimerReset.addEventListener('click', resetFocusTimer);
+      renderFocusTimer();
+
+      /* ======================================================================
+         3. แถบ Island ด้านบน: ปุ่มสลับ 4 สถานะ (ปกติ, เพลง, จับเวลา, แจ้งเตือน)
+         ====================================================================== */
+      const islandCapsule = document.getElementById('islandCapsule');
+      const islandTabs = Array.from(document.querySelectorAll('.island-tab'));
+      const islandAlertAck = document.getElementById('islandAlertAck');
+
+      function setIslandState(targetState) {
+        islandCapsule.dataset.state = targetState;
+        islandTabs.forEach((tab) => {
+          tab.classList.toggle('active', tab.dataset.target === targetState);
+        });
+      }
+
+      islandTabs.forEach((tab) => {
+        tab.addEventListener('click', () => setIslandState(tab.dataset.target));
+      });
+
+      islandAlertAck.addEventListener('click', () => setIslandState('normal'));
+
+      /* ======================================================================
+         4. Dock ลอยด้านล่าง: ขยายตามระยะเมาส์ (2.5 ช่อง) + คลิกเด้ง 2 ครั้ง
+         ====================================================================== */
+      const dockBar = document.getElementById('dockBar');
+      const magnifySlots = Array.from(dockBar.querySelectorAll('.dock-slot[data-magnify="true"]'));
+      let restCenters = [];
+
+      // บันทึกตำแหน่งกึ่งกลางปกติของแต่ละไอคอน (ลดอาการสั่นขณะไอคอนขยับขยาย)
+      function cacheRestCenters() {
+        resetDockMagnification(true);
+        restCenters = magnifySlots.map((slot) => {
+          const rect = slot.getBoundingClientRect();
+          return rect.left + rect.width / 2;
+        });
+      }
+
+      function resetDockMagnification(immediate = false) {
+        magnifySlots.forEach((slot) => {
+          const btn = slot.querySelector('.dock-icon-btn');
+          if (immediate) {
+            slot.style.transition = 'none';
+            btn.style.transition = 'none';
+          }
+          slot.style.width = `${state.iconSize}px`;
+          btn.style.setProperty('--scale', '1');
+          if (immediate) {
+            // บังคับรีโฟลว์แล้วคืนค่า transition
+            void slot.offsetWidth;
+            slot.style.transition = '';
+            btn.style.transition = '';
+          }
+        });
+      }
+
+      function applyDockMagnification(mouseX) {
+        if (!state.magnifyEnabled || isReducedMotion() || state.maxScale <= 1.001) {
+          resetDockMagnification();
+          return;
+        }
+        if (restCenters.length !== magnifySlots.length) {
+          cacheRestCenters();
+        }
+        const dockGap = 10;
+        const slotPitch = state.iconSize + dockGap;
+        // ระยะลดหลั่น 2.5 ช่องตามที่กำหนด
+        const radius = slotPitch * 2.5;
+
+        magnifySlots.forEach((slot, idx) => {
+          const btn = slot.querySelector('.dock-icon-btn');
+          const dist = Math.abs(mouseX - restCenters[idx]);
+          let scale = 1;
+          if (dist < radius) {
+            const t = dist / radius;
+            // โค้งโคไซน์นุ่มนวลจาก 1 เหลือ 0 ที่ระยะ 2.5 ช่อง
+            const influence = 0.5 * (1 + Math.cos(Math.PI * t));
+            scale = 1 + (state.maxScale - 1) * influence;
+          }
+          btn.style.setProperty('--scale', scale.toFixed(3));
+          // ขยายเฉพาะความกว้างของช่องเพื่อให้ข้าง ๆ หลบอย่างนุ่มนวล แต่ความสูงแถบไม่เพิ่ม
+          slot.style.width = `${(state.iconSize * scale).toFixed(1)}px`;
+        });
+      }
+
+      dockBar.addEventListener('mouseenter', () => {
+        cacheRestCenters();
+      });
+
+      dockBar.addEventListener('mousemove', (e) => {
+        applyDockMagnification(e.clientX);
+      });
+
+      dockBar.addEventListener('mouseleave', () => {
+        resetDockMagnification();
+      });
+
+      window.addEventListener('resize', () => {
+        cacheRestCenters();
+      });
+
+      // คลิกไอคอนแล้วเด้ง 2 ครั้ง + มีจุดเล็กใต้ไอคอน
+      magnifySlots.forEach((slot) => {
+        const btn = slot.querySelector('.dock-icon-btn');
+        btn.addEventListener('click', () => {
+          // ปุ่ม + และถังขยะจัดการฟังก์ชันพิเศษด้วย
+          if (btn.id === 'plusBtn') {
+            restoreTestFileCard();
+          } else if (btn.id === 'trashBtn' && state.fileTrashed) {
+            restoreTestFileCard();
+          }
+
+          // สลับหรือเปิดจุดเล็กใต้ไอคอน (สำหรับไอคอนแอปและดาวน์โหลด)
+          if (btn.id !== 'plusBtn' && btn.id !== 'trashBtn') {
+            slot.classList.add('active');
+          }
+
+          if (!isReducedMotion()) {
+            btn.classList.remove('bouncing');
+            void btn.offsetWidth;
+            btn.classList.add('bouncing');
+          }
+        });
+
+        btn.addEventListener('animationend', (e) => {
+          if (e.animationName === 'dockBounce2') {
+            btn.classList.remove('bouncing');
+          }
+        });
+      });
+
+      /* ======================================================================
+         5. ลากการ์ด "ไฟล์ทดสอบ" ไปปล่อยที่ถังขยะ (ฝาเปิดรอ ไฟล์หดลง ถังสั่น)
+         ====================================================================== */
+      const fileCard = document.getElementById('testFileCard');
+      const trashBtn = document.getElementById('trashBtn');
+      const trashSlot = document.getElementById('trashSlot');
+      let draggingFile = false;
+      let dragOffsetX = 0;
+      let dragOffsetY = 0;
+
+      function getDistanceToTrash(clientX, clientY) {
+        const rect = trashBtn.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        return {
+          dist: Math.hypot(clientX - cx, clientY - cy),
+          cx,
+          cy
+        };
+      }
+
+      function onFilePointerDown(e) {
+        if (state.fileTrashed) return;
+        draggingFile = true;
+        const rect = fileCard.getBoundingClientRect();
+        dragOffsetX = e.clientX - rect.left;
+        dragOffsetY = e.clientY - rect.top;
+
+        // เปลี่ยนจากตำแหน่งอ้างอิงขวาเป็นซ้าย/บนเพื่อให้ลากได้อิสระทุกทิศ
+        fileCard.style.right = 'auto';
+        fileCard.style.bottom = 'auto';
+        fileCard.style.left = `${rect.left}px`;
+        fileCard.style.top = `${rect.top}px`;
+        fileCard.classList.add('dragging');
+
+        if (fileCard.setPointerCapture) {
+          fileCard.setPointerCapture(e.pointerId);
+        }
+      }
+
+      function onFilePointerMove(e) {
+        if (!draggingFile) return;
+        const nextLeft = e.clientX - dragOffsetX;
+        const nextTop = e.clientY - dragOffsetY;
+        fileCard.style.left = `${nextLeft}px`;
+        fileCard.style.top = `${nextTop}px`;
+
+        const { dist } = getDistanceToTrash(e.clientX, e.clientY);
+        // ระยะเข้าใกล้ถังขยะ: ฝาเปิดรอทันที
+        if (dist < 145) {
+          trashBtn.classList.add('lid-open');
+        } else {
+          trashBtn.classList.remove('lid-open');
+        }
+      }
+
+      function onFilePointerUp(e) {
+        if (!draggingFile) return;
+        draggingFile = false;
+        fileCard.classList.remove('dragging');
+
+        const { dist, cx, cy } = getDistanceToTrash(e.clientX, e.clientY);
+        if (dist < 110) {
+          // ปล่อยลงถังขยะ: ไฟล์หดลงไปที่จุดกลางถัง แล้วถังสั่น
+          state.fileTrashed = true;
+          const cardRect = fileCard.getBoundingClientRect();
+          fileCard.classList.add('sucking');
+          fileCard.style.left = `${cx - cardRect.width / 2}px`;
+          fileCard.style.top = `${cy - cardRect.height / 2}px`;
+
+          setTimeout(() => {
+            fileCard.classList.add('hidden-trashed');
+            fileCard.classList.remove('sucking');
+            trashBtn.classList.remove('lid-open');
+            trashSlot.classList.add('active');
+
+            if (!isReducedMotion()) {
+              trashBtn.classList.remove('shaking');
+              void trashBtn.offsetWidth;
+              trashBtn.classList.add('shaking');
+            }
+            pushNotification('ย้าย "ไฟล์ทดสอบ" ลงถังขยะแล้ว', 'คลิกที่ถังขยะหรือปุ่ม + เพื่อเรียกไฟล์กลับมาทดสอบอีกครั้ง');
+          }, isReducedMotion() ? 10 : 250);
+        } else {
+          trashBtn.classList.remove('lid-open');
+        }
+      }
+
+      function restoreTestFileCard() {
+        if (!state.fileTrashed) {
+          pushNotification('การ์ด "ไฟล์ทดสอบ" อยู่บนจอแล้ว', 'ลองลากการ์ดไปวางที่ถังขยะด้านล่างได้เลย');
+          return;
+        }
+        state.fileTrashed = false;
+        trashSlot.classList.remove('active');
+        fileCard.classList.remove('hidden-trashed', 'sucking', 'dragging');
+        fileCard.style.left = '';
+        fileCard.style.top = '';
+        fileCard.style.right = '';
+        fileCard.style.bottom = '';
+        pushNotification('กู้คืน "ไฟล์ทดสอบ" เรียบร้อย', 'พร้อมให้คุณลากไปทดสอบกับถังขยะอีกครั้ง');
+      }
+
+      fileCard.addEventListener('pointerdown', onFilePointerDown);
+      window.addEventListener('pointermove', onFilePointerMove);
+      window.addEventListener('pointerup', onFilePointerUp);
+
+      trashBtn.addEventListener('animationend', (e) => {
+        if (e.animationName === 'trashShake') {
+          trashBtn.classList.remove('shaking');
+        }
+      });
+
+      /* ======================================================================
+         6. แจ้งเตือนมุมขวาล่าง (ซ้อน 3 ใบ, เกิน +N, ปัดทิ้ง, 5 วิ, ชี้หยุดนับ)
+         ====================================================================== */
+      const toastListEl = document.getElementById('toastList');
+      const toastOverflowBadge = document.getElementById('toastOverflowBadge');
+      const btnSendToast = document.getElementById('btnSendToast');
+
+      const sampleToasts = [
+        { title: 'บันทึกไฟล์งานอัตโนมัติ', body: 'จัดเก็บต้นแบบ Aura Desk ลงพื้นที่ทำงานแล้ว' },
+        { title: 'การแจ้งเตือนระบบ', body: 'เชื่อมต่อหน้าจอเสริมเรียบร้อย พร้อมใช้งาน' },
+        { title: 'เตือนตารางโฟกัส', body: 'อีก 5 นาทีจะถึงช่วงพักสายตาของคุณ' },
+        { title: 'อัปเดตวิดเจ็ตสภาพอากาศ', body: 'ท้องฟ้าปลอดโปร่ง อุณหภูมิ 26°C ลมพัดเบา' },
+        { title: 'ข้อความจากทีมออกแบบ', body: 'ลองปรับสไลเดอร์ขนาดไอคอนและอัตราขยายดูนะครับ' }
+      ];
+      let sampleIdx = 0;
+
+      // เก็บการ์ดที่แสดงอยู่สูงสุด 3 ใบ และคิวที่เกิน
+      const visibleToasts = [];
+      const queuedToasts = [];
+      const MAX_VISIBLE_TOASTS = 3;
+      const TOAST_DURATION = 5000;
+
+      function updateOverflowBadge() {
+        const count = queuedToasts.length;
+        if (count > 0) {
+          toastOverflowBadge.textContent = `+${count} แจ้งเตือนเพิ่มเติม`;
+          toastOverflowBadge.classList.add('visible');
+        } else {
+          toastOverflowBadge.classList.remove('visible');
+        }
+      }
+
+      function removeToast(toastObj) {
+        if (toastObj.removed) return;
+        toastObj.removed = true;
+        cancelAnimationFrame(toastObj.rafId);
+
+        const idx = visibleToasts.indexOf(toastObj);
+        if (idx !== -1) visibleToasts.splice(idx, 1);
+
+        toastObj.el.classList.add('dismissing');
+        setTimeout(() => {
+          toastObj.el.remove();
+          // หากมีแจ้งเตือนในคิว ให้นำขึ้นมาแสดงต่อ
+          if (queuedToasts.length > 0 && visibleToasts.length < MAX_VISIBLE_TOASTS) {
+            const next = queuedToasts.shift();
+            mountToast(next.title, next.body);
+          }
+          updateOverflowBadge();
+        }, isReducedMotion() ? 10 : 220);
+      }
+
+      function mountToast(title, body) {
+        const card = document.createElement('div');
+        card.className = 'toast-card glass';
+        card.innerHTML = `
+          <div class="toast-top">
+            <div>
+              <div class="toast-title"></div>
+              <div class="toast-body"></div>
+            </div>
+            <button class="toast-close" type="button" aria-label="ปิดแจ้งเตือน">×</button>
+          </div>
+          <div class="toast-progress-track">
+            <div class="toast-progress-bar"></div>
+          </div>
+        `;
+        card.querySelector('.toast-title').textContent = title;
+        card.querySelector('.toast-body').textContent = body;
+
+        const progressBar = card.querySelector('.toast-progress-bar');
+        const closeBtn = card.querySelector('.toast-close');
+
+        const toastObj = {
+          el: card,
+          remaining: TOAST_DURATION,
+          lastTick: performance.now(),
+          paused: false,
+          removed: false,
+          rafId: null
+        };
+
+        // นับถอยหลัง 5 วินาที และหยุดนับเมื่อชี้ค้าง
+        function tick(now) {
+          if (toastObj.removed) return;
+          const dt = now - toastObj.lastTick;
+          toastObj.lastTick = now;
+
+          if (!toastObj.paused) {
+            toastObj.remaining = Math.max(0, toastObj.remaining - dt);
+            const ratio = toastObj.remaining / TOAST_DURATION;
+            progressBar.style.transform = `scaleX(${ratio})`;
+            if (toastObj.remaining <= 0) {
+              removeToast(toastObj);
+              return;
+            }
+          }
+          toastObj.rafId = requestAnimationFrame(tick);
+        }
+
+        card.addEventListener('mouseenter', () => { toastObj.paused = true; });
+        card.addEventListener('mouseleave', () => {
+          toastObj.paused = false;
+          toastObj.lastTick = performance.now();
+        });
+
+        closeBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          removeToast(toastObj);
+        });
+
+        // รองรับการปัดทิ้งไปทางขวา (เมาส์และสัมผัส)
+        let swipeStartX = 0;
+        let swipeDeltaX = 0;
+        let isSwiping = false;
+
+        card.addEventListener('pointerdown', (e) => {
+          if (e.target === closeBtn) return;
+          isSwiping = true;
+          swipeStartX = e.clientX;
+          swipeDeltaX = 0;
+          toastObj.paused = true;
+          card.classList.add('swiping');
+          if (card.setPointerCapture) card.setPointerCapture(e.pointerId);
+        });
+
+        card.addEventListener('pointermove', (e) => {
+          if (!isSwiping) return;
+          swipeDeltaX = Math.max(0, e.clientX - swipeStartX);
+          card.style.transform = `translateX(${swipeDeltaX}px)`;
+          card.style.opacity = String(Math.max(0.25, 1 - swipeDeltaX / 220));
+        });
+
+        function endSwipe() {
+          if (!isSwiping) return;
+          isSwiping = false;
+          card.classList.remove('swiping');
+          if (swipeDeltaX > 85) {
+            removeToast(toastObj);
+          } else {
+            card.style.transform = '';
+            card.style.opacity = '';
+            toastObj.paused = false;
+            toastObj.lastTick = performance.now();
+          }
+        }
+
+        card.addEventListener('pointerup', endSwipe);
+        card.addEventListener('pointercancel', endSwipe);
+
+        visibleToasts.push(toastObj);
+        toastListEl.appendChild(card);
+        toastObj.rafId = requestAnimationFrame(tick);
+      }
+
+      function pushNotification(title, body) {
+        if (visibleToasts.length < MAX_VISIBLE_TOASTS) {
+          mountToast(title, body);
+        } else {
+          queuedToasts.push({ title, body });
+        }
+        updateOverflowBadge();
+      }
+
+      btnSendToast.addEventListener('click', () => {
+        const item = sampleToasts[sampleIdx % sampleToasts.length];
+        sampleIdx += 1;
+        pushNotification(item.title, item.body);
+      });
+
+      // คลิกป้าย +N เพื่อปัดใบเก่าสุดออกแล้วดูใบถัดไปทันที
+      toastOverflowBadge.addEventListener('click', () => {
+        if (visibleToasts.length > 0) {
+          removeToast(visibleToasts[0]);
+        }
+      });
+
+      /* ======================================================================
+         7. แผงตั้งค่าเล็ก: สวิตช์ 3 อัน, สไลเดอร์ 2 อัน, ปุ่มสลับโหมดมืด/สว่าง
+         ====================================================================== */
+      const swMagnify = document.getElementById('swMagnify');
+      const swGlow = document.getElementById('swGlow');
+      const swTooltip = document.getElementById('swTooltip');
+      const sliderSize = document.getElementById('sliderSize');
+      const sliderZoom = document.getElementById('sliderZoom');
+      const valSize = document.getElementById('valSize');
+      const valZoom = document.getElementById('valZoom');
+      const btnToggleTheme = document.getElementById('btnToggleTheme');
+      const themeIcon = document.getElementById('themeIcon');
+      const themeLabel = document.getElementById('themeLabel');
+
+      function bindSwitch(btn, onChange) {
+        btn.addEventListener('click', () => {
+          const next = btn.getAttribute('aria-checked') !== 'true';
+          btn.setAttribute('aria-checked', String(next));
+          onChange(next);
+        });
+      }
+
+      bindSwitch(swMagnify, (checked) => {
+        state.magnifyEnabled = checked;
+        if (!checked) resetDockMagnification();
+      });
+
+      bindSwitch(swGlow, (checked) => {
+        document.body.classList.toggle('no-glow', !checked);
+      });
+
+      bindSwitch(swTooltip, (checked) => {
+        document.body.classList.toggle('no-tooltips', !checked);
+      });
+
+      // ปรับขนาดไอคอน 40–72 เปลี่ยน Dock ทันที
+      sliderSize.addEventListener('input', () => {
+        state.iconSize = Number(sliderSize.value);
+        document.documentElement.style.setProperty('--icon-size', `${state.iconSize}px`);
+        valSize.textContent = `${state.iconSize} พิกเซล`;
+        resetDockMagnification(true);
+        cacheRestCenters();
+      });
+
+      // ปรับอัตราขยาย 1.0–2.0 เปลี่ยน Dock ทันที
+      sliderZoom.addEventListener('input', () => {
+        state.maxScale = Number(sliderZoom.value);
+        valZoom.textContent = `${state.maxScale.toFixed(2)} เท่า`;
+      });
+
+      // สลับโหมดมืด / สว่าง
+      btnToggleTheme.addEventListener('click', () => {
+        const current = document.documentElement.getAttribute('data-theme');
+        const next = current === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', next);
+        if (next === 'light') {
+          themeIcon.textContent = '🌙';
+          themeLabel.textContent = 'สลับเป็นโหมดมืด';
+        } else {
+          themeIcon.textContent = '☀️';
+          themeLabel.textContent = 'สลับเป็นโหมดสว่าง';
+        }
+      });
+
+      // คำนวณตำแหน่ง Dock หลังโหลดหน้าเสร็จ
+      window.addEventListener('load', () => {
+        cacheRestCenters();
+      });
+    })();
+  </script>
+</body>
+</html>

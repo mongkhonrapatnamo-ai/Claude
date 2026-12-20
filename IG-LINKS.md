@@ -197,6 +197,10 @@
 | 36 | [@deskdash](https://www.instagram.com/deskdash/reel/DhG63ETSEuT/) | DeskDash: วิดเจ็ตบนวอลเปเปอร์ มีร้านวิดเจ็ต เลือกสไตล์แถบได้ (Dock ลอย, แถบข้าง, แถบกระจกตามเพลง) ซื้อครั้งเดียว | ต้นแบบการทำงานของ Dock ใน Aura Desk |
 | 37 | [@pinkeshpatel98](https://www.instagram.com/pinkeshpatel98/reel/DhFwi44Ba-N/) | Pinbar: วิดเจ็ต 108 ตัว 12 หมวด เลือกปักบน Dock ได้ ทดลองฟรี 7 วัน | ต้นแบบคลังวิดเจ็ตใน Aura Desk |
 | 38 | [@ali.builds.things](https://www.instagram.com/ali.builds.things/reel/DhH-iOTTrBK/) | ปุ่มและสวิตช์ 12 แบบสไตล์ neumorphism ที่ขยับเหมือนของจริง: ปุ่มยุบลงไปในพื้น สวิตช์ดีดเข้าที่ โฟลเดอร์กลืนไฟล์ ลบแบบร่างแล้วรู้สึกสะใจ ทำงานในเบราว์เซอร์ (โค้ดต้องคอมเมนต์ขอ ไม่ได้ใช้) | ต้นแบบการเคลื่อนไหวของปุ่ม สวิตช์ และถังขยะใน Aura Desk และ Dock |
+| 39 | [@med.4s](https://www.instagram.com/med.4s/reel/DhIqP2gxunI/) | แอปแต่งเดสก์ท็อป (ของขาย): หิมะโต้ตอบได้ ปั้นตุ๊กตาหิมะบน taskbar, จัดกลุ่มแอปด้วยการลากวาง, Dock กระจกฝ้า, island, ศูนย์ควบคุม, หน้ารวมแอปแบบกระจก, สลับธีมฤดูหนาวกับธีมมืดในคลิกเดียว | ต้นแบบหิมะ ชุดธีม ศูนย์ควบคุม หน้ารวมแอปใน Aura Desk |
+| 40 | [@uirazzak](https://www.instagram.com/uirazzak/reel/DhHrawUz_J0/) | ตัวควบคุมแบบกระจกใส "4 วิธีเปลี่ยนฉาก" (สลับกลางวัน/กลางคืน) | แนวภาพเปลี่ยนฉากตอนสลับชุดธีม |
+| 41 | [@archieauburn](https://www.instagram.com/archieauburn/reel/DhJsBjPI8Dj/) | แอปเล็ก ๆ โอเพนซอร์สที่ทำให้หิมะตกบนเดสก์ท็อป เบาเครื่อง มีทั้ง Mac และ Windows | ต้นแบบหิมะใน Aura Desk |
 
 ไม่ลงแอปทั้งสองตัว ทำความสามารถแบบเดียวกันใน Aura Desk แทน ดู [PROMPT-DOCK-MAC.md](PROMPT-DOCK-MAC.md)
 ส่วน #38 ใช้เป็นแนวการเคลื่อนไหว (ใส่ไว้ใน PROMPT-DOCK-MAC.md และ PROMPT-DESIGN-GPT.md) ไม่ได้ขอโค้ดจากโพสต์
+#39–41 ไม่ลงแอป ทำใน Aura Desk เอง ดู [PROMPT-SEASON-THEME.md](PROMPT-SEASON-THEME.md)

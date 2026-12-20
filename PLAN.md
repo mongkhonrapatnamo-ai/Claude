@@ -248,6 +248,7 @@ SessionStart hook ทั้ง 10 ตัวผ่านหมด, Caveman ไม
 
 > ตัวเลือกที่เตรียมไว้แล้ว (19 ธ.ค.): **Dock แบบ Mac ใน Aura Desk** แทนการลง Pinbar/Oysyl เป็นตัวเลือกที่ปิดไว้ก่อน prompt และดีไซน์อยู่ที่ [PROMPT-DOCK-MAC.md](PROMPT-DOCK-MAC.md) ทำหลังงานแมวเสร็จ
 > ตัวเลือกเพิ่ม (19 ธ.ค.): ศูนย์แจ้งเตือนแทนป๊อปอัปของ Windows + Facebook/IG/LINE/Discord ที่ [PROMPT-NOTIFY-SOCIAL.md](PROMPT-NOTIFY-SOCIAL.md) ทำหลังงาน Dock และ prompt ให้ ChatGPT ออกแบบหน้าตาทั้งหมดที่ [PROMPT-DESIGN-GPT.md](PROMPT-DESIGN-GPT.md)
+> ตัวเลือกเพิ่ม (20 ธ.ค.): หิมะบนเดสก์ท็อป ชุดธีมสลับคลิกเดียว ศูนย์ควบคุม หน้ารวมแอป ที่ [PROMPT-SEASON-THEME.md](PROMPT-SEASON-THEME.md) ทำหลังงานแจ้งเตือน
 
 1. **สำรวจ** (อ่านอย่างเดียว): ทำรายการไฟล์ทั้งหมดบน Desktop พร้อมขนาด ประเภท และวันที่แก้ไขล่าสุด แล้วสรุปเป็นตาราง
 2. **เสนอโครงสร้าง** ให้คุณดูและอนุมัติก่อน

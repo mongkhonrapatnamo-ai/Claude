@@ -118,11 +118,12 @@
 
 ยกเว้นตัวเลือกเดียวที่เตรียมไว้แล้ว: **Dock แบบ Mac ใน Aura Desk** (ค่าเริ่มต้นปิด หน้าจอไม่เปลี่ยนจนกว่าจะเปิดเอง) ดู prompt และดีไซน์ที่ [PROMPT-DOCK-MAC.md](PROMPT-DOCK-MAC.md)
 
-ตัวเลือกอื่นที่เตรียม prompt ไว้แล้ว (ค่าเริ่มต้นปิดทั้งหมด) ลำดับที่ทำบนคอม: แมว → Dock → แจ้งเตือน
+ตัวเลือกอื่นที่เตรียม prompt ไว้แล้ว (ค่าเริ่มต้นปิดทั้งหมด) ลำดับที่ทำบนคอม: แมว → Dock → แจ้งเตือน → หิมะและชุดธีม
 - **ศูนย์แจ้งเตือนของ Aura Desk + Facebook, Instagram, LINE, Discord**: [PROMPT-NOTIFY-SOCIAL.md](PROMPT-NOTIFY-SOCIAL.md)
 - **ให้ ChatGPT ออกแบบหน้าตาทั้งหมด** (Aura Desk, Dock, แจ้งเตือน, แมว): [PROMPT-DESIGN-GPT.md](PROMPT-DESIGN-GPT.md)
   - ✅ ทำแล้ว (19 ธ.ค.) เลือกแนว A กระจกใส โหมดมืด ภาพ 15 ภาพอยู่ใน [design/gpt/](design/gpt/) สเปกสไตล์ที่ [design/STYLE-GUIDE.md](design/STYLE-GUIDE.md)
 - **ให้ Gemini (บัญชีโรงเรียน) ช่วยตรวจ แก้ภาพ ทำโหมดสว่าง หน้าจอที่ยังขาด และต้นแบบกดเล่นได้**: [PROMPT-DESIGN-GEMINI.md](PROMPT-DESIGN-GEMINI.md)
+- **หิมะบนเดสก์ท็อป ชุดธีมสลับคลิกเดียว ศูนย์ควบคุม หน้ารวมแอป** (ตัวเลือก ค่าเริ่มต้นปิด ทำหลังงานแจ้งเตือน): [PROMPT-SEASON-THEME.md](PROMPT-SEASON-THEME.md)
 
 ---
 

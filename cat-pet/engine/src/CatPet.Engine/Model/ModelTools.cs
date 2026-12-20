@@ -133,7 +133,11 @@ public static class ModelTools
         var refP = reference.Sanitized();
         refP.Style = "pixel";
         var cuts = new Dictionary<string, Bitmap32?[]>();
+        var refs = new Dictionary<(string, int), uint[]>();
+        uint[] RefFrame(string anim, int i) =>
+            refs.TryGetValue((anim, i), out var f) ? f : refs[(anim, i)] = BuiltinAnimations.Render(refP, BuiltinAnimations.Get(anim), i, 1);
         int fitW = Raster.ArtW - 2, fitH = Raster.ArtH - 2;
+        var found = new List<(string File, string Thai, List<(string Anim, int Index, Bitmap32 Cell)> Cells, double? Pitch, double Fit, double? Scale)>();
         foreach (var (file, thai, rows) in BuiltinAnimations.Sheets)
         {
             if (!sheets.TryGetValue(file, out var bytes)) continue;
@@ -160,26 +164,39 @@ public static class ModelTools
                 }
             }
             if (cells.Count == 0) continue;
-
-            // One AI pixel becomes one art pixel when the AI kept a pixel grid (found from the outline thickness);
-            // otherwise the whole cell is fitted into the 96×80 canvas. The proportions are kept either way.
-            // (Fine-tuning the pitch by edge alignment was tried: AI pixel grids drift too much for it to beat the outline measure.)
             double fit = cells.Max(c => Math.Max(c.Cell.Width / (double)fitW, c.Cell.Height / (double)fitH));
-            var est = EstimatePitch(cells.Select(c => c.Cell).ToList());
-            double p = est ?? fit;
-            bool native = est is not null;
+            found.Add((file, thai, cells, EstimatePitch(cells.Select(c => c.Cell).ToList()), fit, SheetScale(cells, RefFrame)));
+        }
+
+        // One AI pixel becomes one art pixel when the AI kept a pixel grid (found from the outline thickness);
+        // otherwise the whole cell is fitted into the 96×80 canvas. The proportions are kept either way.
+        // (Fine-tuning the pitch by edge alignment was tried: AI pixel grids drift too much for it to beat the outline measure.)
+        // Sheets drawn separately can use different pixel sizes for a cat of the same size, so every sheet is brought to
+        // one size compared with the built-in cat: the coarsest sheet keeps its pixels, finer ones are shrunk a bit more.
+        var (choice, keyIndex) = MatchSheets(found.Select(s => (s.Pitch, s.Scale)).ToList());
+        string unitSheet = keyIndex >= 0 ? found[keyIndex].File : "";
+        for (int si = 0; si < found.Count; si++)
+        {
+            var (file, thai, cells, est, fit, _) = found[si];
+            double p = choice[si].P ?? fit;
+            bool matched = choice[si].Matched, native = est is not null && !matched;
             List<Bitmap32?> got = [];
+            bool squeezed = false;
             for (int attempt = 0; attempt < 3; attempt++)
             {
                 got = cells.Select(c => Trim(ShrinkBy(c.Cell, p))).ToList();
                 int mw = got.Max(g => g?.Width ?? 0), mh = got.Max(g => g?.Height ?? 0);
                 if (mw <= fitW && mh <= fitH) break;
                 p *= Math.Max(mw / (double)fitW, mh / (double)fitH) * 1.02;
-                native = false;
+                native = false; squeezed = true;
             }
             rep.Notes.Add(native
                 ? $"ภาพ {file} ({thai}): พิกเซลของ AI กว้างประมาณ {p:0.0} จุด ย่อให้หนึ่งพิกเซลของ AI เป็นหนึ่งพิกเซลของแมว"
-                : $"ภาพ {file} ({thai}): ย่อทั้งภาพ {p:0.0} เท่าให้แมวพอดีช่อง (สัดส่วนเดิม)");
+                : matched && !squeezed
+                    ? est is null
+                        ? $"ภาพ {file} ({thai}): หาขนาดพิกเซลของ AI ไม่ได้ จึงย่อ {p:0.0} เท่าให้แมวตัวเท่ากับในภาพ {unitSheet}"
+                        : $"ภาพ {file} ({thai}): AI วาดพิกเซลขนาดต่างจากภาพ {unitSheet} (ประมาณ {est:0.0} จุด) จึงย่อ {p:0.0} เท่าให้แมวตัวเท่ากันทุกภาพ รายละเอียดเล็ก ๆ อาจหายบ้าง"
+                    : $"ภาพ {file} ({thai}): ย่อทั้งภาพ {p:0.0} เท่าให้แมวพอดีช่อง (สัดส่วนเดิม)");
             for (int k = 0; k < cells.Count; k++) cuts[cells[k].Anim][cells[k].Index] = got[k];
         }
 
@@ -190,15 +207,12 @@ public static class ModelTools
 
         // How much bigger the redrawn cat is than the built-in one (median over frames), to keep the on-screen size.
         var ratios = new List<double>();
-        var refs = new Dictionary<(string, int), uint[]>();
         foreach (var (anim, list) in cuts)
         {
-            var a = BuiltinAnimations.Get(anim);
             for (int i = 0; i < list.Length; i++)
             {
                 if (list[i] is not { } f) continue;
-                var rf = refs[(anim, i)] = BuiltinAnimations.Render(refP, a, i, 1);
-                if (Bounds(rf, Raster.ArtW, Raster.ArtH) is { } rb)
+                if (Bounds(RefFrame(anim, i), Raster.ArtW, Raster.ArtH) is { } rb)
                     ratios.Add(Math.Sqrt(f.Width * (double)f.Height / ((rb.X1 - rb.X0 + 1.0) * (rb.Y1 - rb.Y0 + 1))));
             }
         }
@@ -234,6 +248,49 @@ public static class ModelTools
         }
         pack.Preview = Preview(pack);
         return (pack, rep);
+    }
+
+    /// <summary>
+    /// How much to shrink each sheet (null = fit the cell) so the cat comes out the same size in every sheet. Each sheet
+    /// gives its AI pixel size (Pitch, null when unclear) and its image pixels per built-in-cat pixel (Scale). The first
+    /// sheet in guide order with both sets the size and keeps one AI pixel per cat pixel: sheets are drawn and checked
+    /// in that order, and a later sheet's pixel size can be misread (blurred JPEG, outlines drawn two pixels thick), so
+    /// a later sheet never moves the first. Another sheet keeps its own pixels when that lands within 6% of the same
+    /// size, and otherwise is shrunk to match (Matched). KeyIndex is the sheet that set the size, or -1.
+    /// </summary>
+    internal static ((double? P, bool Matched)[] Choice, int KeyIndex) MatchSheets(IReadOnlyList<(double? Pitch, double? Scale)> sheets)
+    {
+        var choice = sheets.Select(s => (s.Pitch, false)).ToArray();
+        int key = -1;
+        for (int i = 0; i < sheets.Count && key < 0; i++)
+            if (sheets[i] is { Pitch: > 0, Scale: > 0 }) key = i;
+        if (key < 0 || sheets.Count < 2) return (choice, key);
+        double unit = sheets[key].Scale!.Value / sheets[key].Pitch!.Value;
+        for (int i = 0; i < sheets.Count; i++)
+        {
+            if (i == key || sheets[i].Scale is not > 0) continue;
+            double want = sheets[i].Scale!.Value / unit;
+            if (sheets[i].Pitch is not { } p || Math.Abs(want / p - 1) > .06) choice[i] = (want, true);
+        }
+        return (choice, key);
+    }
+
+    /// <summary>
+    /// How many image pixels of this sheet stand for one pixel of the built-in cat: the median, over the cells, of the
+    /// cat's size in the image against the matching built-in frame. Null when no cell can be measured.
+    /// </summary>
+    static double? SheetScale(List<(string Anim, int Index, Bitmap32 Cell)> cells, Func<string, int, uint[]> refFrame)
+    {
+        var s = new List<double>();
+        foreach (var (anim, i, cell) in cells)
+        {
+            if (Count(cell) < 30 || Bounds(cell.Pixels, cell.Width, cell.Height) is not { } cb) continue;
+            if (Bounds(refFrame(anim, i), Raster.ArtW, Raster.ArtH) is not { } rb) continue;
+            s.Add(Math.Sqrt((cb.X1 - cb.X0 + 1.0) * (cb.Y1 - cb.Y0 + 1) / ((rb.X1 - rb.X0 + 1.0) * (rb.Y1 - rb.Y0 + 1))));
+        }
+        if (s.Count == 0) return null;
+        s.Sort();
+        return s[s.Count / 2];
     }
 
     /// <summary>Puts a trimmed cat on a 96×80 canvas: same bottom as the built-in frame, centred on its centre.</summary>

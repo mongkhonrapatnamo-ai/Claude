@@ -479,6 +479,78 @@ public class ModelPackTests
     }
 
     [Fact]
+    public void SheetsDrawnWithDifferentPixelSizesComeOutTheSameSize()
+    {
+        // ChatGPT's real sheets: same cat size (6.23 and 6.44 image px per built-in pixel), pixels 4 and 3 wide.
+        var (c, key) = ModelTools.MatchSheets([(4.0, 6.23), (3.0, 6.44)]);
+        Assert.Equal(0, key);
+        Assert.Equal((4.0, false), (c[0].P!.Value, c[0].Matched));
+        Assert.True(c[1].Matched);
+        Assert.InRange(c[1].P!.Value, 4.1, 4.2);                  // shrunk more, to the first sheet's cat size
+
+        // Within 6% of the same size: each sheet keeps its own pixels.
+        (c, _) = ModelTools.MatchSheets([(4.0, 6.0), (3.0, 4.6)]);
+        Assert.False(c[0].Matched || c[1].Matched);
+        Assert.Equal(3.0, c[1].P);
+
+        // The first measured sheet sets the size, even when a later one has coarser pixels; a sheet with no clear
+        // pixels is sized to match.
+        (c, key) = ModelTools.MatchSheets([(null, 7.0), (3.0, 6.44), (null, 9.0), (4.0, 6.23)]);
+        Assert.Equal(1, key);
+        Assert.False(c[1].Matched);
+        Assert.True(c[0].Matched && c[2].Matched && c[3].Matched);
+        Assert.InRange(c[0].P!.Value, 3.2, 3.3);
+        Assert.InRange(c[2].P!.Value, 4.15, 4.25);
+        Assert.InRange(c[3].P!.Value, 2.85, 2.95);
+
+        // One sheet, or nothing measured: unchanged.
+        Assert.Equal((3.0, false), ModelTools.MatchSheets([(3.0, 6.44)]).Choice[0] is var o ? (o.P!.Value, o.Matched) : default);
+        Assert.Equal(-1, ModelTools.MatchSheets([(null, null), (null, 5.0)]).KeyIndex);
+        Assert.Null(ModelTools.MatchSheets([(null, null), (null, 5.0)]).Choice[1].P);
+    }
+
+    [Fact]
+    public void AiImportGivesEverySheetTheFirstSheetsCatSize()
+    {
+        // Sheet 2 drawn smaller with 3-px pixels; its outline comes out two pixels thick, so its pixel size reads as 6.
+        // Shrinking it by 6 would make the sitting cat half the size of the walking one.
+        var moji = new CatProfile();
+        var (pack, rep) = ModelTools.ImportGuideSheets(new Dictionary<string, byte[]>
+        {
+            ["1-move"] = FakeSquareRedraw(moji, "1-move", 1.5, 4, 300),
+            ["2-rest"] = FakeSquareRedraw(moji, "2-rest", 1.5, 3, 300),
+        }, moji, "two", "two");
+        Assert.Contains(rep.Notes, n => n.StartsWith("ภาพ 1-move") && n.Contains("หนึ่งพิกเซลของ AI"));
+        Assert.InRange(rep.SizeRatio, 1.35, 1.65);
+        static double Size(uint[] f) => Math.Sqrt(f.Count(v => v >> 24 != 0));
+        var p = moji.Sanitized(); p.Style = "pixel";
+        double walk = Size(pack.Animations["walk"].Frames[0]) / Size(BuiltinAnimations.Render(p, BuiltinAnimations.Get("walk"), 0, 1));
+        double sit = Size(pack.Animations["sit"].Frames[0]) / Size(BuiltinAnimations.Render(p, BuiltinAnimations.Get("sit"), 0, 1));
+        Assert.InRange(sit / walk, .92, 1.08);
+    }
+
+    [Fact]
+    public void SamplePacksInTheRepoLoadCleanly()
+    {
+        // The sample packs in design/cat/packs ship with Aura Desk; moji-ai becomes the default once it can sit and sleep.
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "design", "cat", "packs"))) dir = dir.Parent;
+        if (dir is null) return;   // engine copied without the repo (e.g. inside Aura Desk)
+        var files = Directory.GetFiles(Path.Combine(dir.FullName, "design", "cat", "packs"), "*.auracat");
+        Assert.NotEmpty(files);
+        foreach (var f in files)
+        {
+            var pack = ModelPack.LoadZip(f);
+            Assert.True(pack.Warnings.Count == 0, $"{Path.GetFileName(f)}: {string.Join(" / ", pack.Warnings)}");
+            Assert.Equal(Path.GetFileNameWithoutExtension(f), pack.Id);
+            if (pack.Kind == "sprite") Assert.Contains("idle", pack.Animations.Keys);
+        }
+        var ai = ModelPack.LoadZip(files.Single(f => Path.GetFileName(f) == "moji-ai.auracat"));
+        Assert.Contains("sit", ai.Animations.Keys);
+        Assert.Contains("sleep", ai.Animations.Keys);
+    }
+
+    [Fact]
     public void PixelSizeIsSavedAndSetsTheOnScreenSize()
     {
         var pack = Moji();

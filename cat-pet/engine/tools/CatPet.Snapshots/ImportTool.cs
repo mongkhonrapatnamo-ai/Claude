@@ -1,5 +1,6 @@
 // Turns redrawn pose-guide sheets from an image AI into a model pack, plus a preview to check by eye.
-// Usage: dotnet run --project tools/CatPet.Snapshots -- --import <out.auracat> <moji|mali> <id> <name> 1-move=<png> [2-rest=<png> ...]
+// Usage: dotnet run --project tools/CatPet.Snapshots -- --import <out.auracat> <moji|mali> <id> <name> 1-move=<png> [2-rest=<png> ...] [author=<text>]
+// PNG only: convert a JPEG first (the app itself converts JPEG and WebP with Windows' own decoder).
 using CatPet.Engine;
 
 static class ImportTool
@@ -11,13 +12,15 @@ static class ImportTool
         var prof = who == "mali" ? CatProfile.DefaultMali() : new CatProfile();
         prof.Style = "pixel";
         var sheets = new Dictionary<string, byte[]>();
+        string author = "ChatGPT + Aura Desk";
         foreach (var a in args.Skip(4))
         {
             var kv = a.Split('=', 2);
+            if (kv[0] == "author") { author = kv[1]; continue; }
             sheets[kv[0]] = File.ReadAllBytes(kv[1]);
         }
         var (pack, rep) = ModelTools.ImportGuideSheets(sheets, prof, id, name);
-        pack.Author = "ChatGPT + Aura Desk";
+        pack.Author = author;
         pack.License = "ใช้และแก้ได้อิสระ";
         pack.SaveZip(outPath);
         Console.WriteLine($"wrote {outPath}");

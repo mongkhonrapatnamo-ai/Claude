@@ -5,7 +5,9 @@ From cat-pet/engine:
   dotnet run --project tools/CatPet.Snapshots -- --reel <reel-dir> ../../design/cat/packs/moji-ai.auracat
   dotnet run --project tools/CatPet.Snapshots -- --eat <reel-dir> ../../design/cat/packs/moji-ai.auracat
   python3 -I tools/reel/make_reel.py <colors-dir> <reel-dir> <out.mp4> <cover.png>
-Set STILLS=<file.png> to save six still frames instead of the clip (to check the layout)."""
+Set STILLS=<file.png> to save six still frames instead of the clip (to check the layout).
+Set AUDIO_ONLY=1 to keep <out>.silent.mp4 from the last run and only redo the sound track.
+The sound track comes from reel_audio.py (next to this file)."""
 import json, math, os, subprocess, sys
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
@@ -258,23 +260,38 @@ if os.environ.get('STILLS'):
         sheet.paste(im.convert('RGB').resize((W // 3, H // 3)), ((n % 3) * W // 3, (n // 3) * H // 3))
     sheet.save(os.environ['STILLS']); sys.exit()
 
-SEGS = [(seg_intro, 2.5), (seg_colors, COLOR_LEN), (seg_poses, 4.5), (seg_eat, 7.5), (seg_room, nscene / FPS), (seg_outro, 3.5)]
-total = sum(int(round(d * FPS)) for _, d in SEGS)
-ff = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
-                       '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', OUT],
-                      stdin=subprocess.PIPE)
-n = 0
-for fn, dur in SEGS:
+SEGS = [('intro', seg_intro, 2.5), ('colors', seg_colors, COLOR_LEN), ('poses', seg_poses, 4.5), ('eat', seg_eat, 7.5),
+        ('room', seg_room, nscene / FPS), ('outro', seg_outro, 3.5)]
+SILENT = OUT[:-4] + '.silent.mp4'
+if not (os.environ.get('AUDIO_ONLY') and os.path.exists(SILENT)):
+    ff = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
+                           '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', SILENT],
+                          stdin=subprocess.PIPE)
+    n = 0
+    for _, fn, dur in SEGS:
+        nf = int(round(dur * FPS))
+        for i in range(nf):
+            t = i / FPS
+            img = fn(t)
+            if t < .25 and n > 0:
+                img = Image.blend(BG, img, t / .25)
+            if fn is seg_colors and abs(t - 2.0) < 1e-6:
+                img.convert('RGB').save(COVER)
+            ff.stdin.write(img.convert('RGB').tobytes())
+            n += 1
+    ff.stdin.close()
+    ff.wait()
+    print(f'{n} frames, {n / FPS:.1f} s -> {SILENT}')
+
+# Sound track: music and effects timed to the same segments, then put together with the picture.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import reel_audio
+timeline, at = [], 0.0
+for name, _, dur in SEGS:
     nf = int(round(dur * FPS))
-    for i in range(nf):
-        t = i / FPS
-        img = fn(t)
-        if t < .25 and n > 0:
-            img = Image.blend(BG, img, t / .25)
-        if fn is seg_colors and abs(t - 2.0) < 1e-6:
-            img.convert('RGB').save(COVER)
-        ff.stdin.write(img.convert('RGB').tobytes())
-        n += 1
-ff.stdin.close()
-ff.wait()
-print(f'{n} frames, {n / FPS:.1f} s -> {OUT}')
+    timeline.append((name, at, nf / FPS)); at += nf / FPS
+WAV = OUT[:-4] + '.wav'
+reel_audio.build(timeline, RD, WAV, frame_of)
+subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', SILENT, '-i', WAV, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k',
+                '-shortest', '-movflags', '+faststart', OUT], check=True)
+print(f'{OUT} with sound')

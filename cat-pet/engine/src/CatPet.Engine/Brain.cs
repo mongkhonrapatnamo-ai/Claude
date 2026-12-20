@@ -544,7 +544,7 @@ public sealed partial class CatWorld
             CatState.Wand when c.Moving <= 0 => (d.LookUp ? "lookup" : "crouch", now, null),
             CatState.GoTo when d.At && !d.Jumped => ("crouch", now, null),
             CatState.Scratch => ("stretch", 0, .25 + .12 * Math.Sin(t * 10)),
-            CatState.Nibble => ("eat", now, null),
+            CatState.Nibble => ("eat", t + c.Id % 3 * 1.5, null),   // nibbles cat grass at the slow eating pace
             CatState.Laser when c.Moving <= 0 => (d.LookUp ? "lookup" : "crouch", now, null),
             CatState.Follow when c.Moving <= 0 => ("lookup", now, null),
             CatState.Come when d.At => ("lookup", now, null),

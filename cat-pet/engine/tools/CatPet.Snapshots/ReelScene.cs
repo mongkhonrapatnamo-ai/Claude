@@ -43,6 +43,7 @@ static class ReelScene
         int pw = (int)(W * S), ph = (int)(H * S), floorPx = (int)(Floor * S);
         var full = new Sheet(pw, ph);
         var cursor = new List<string>();
+        using var log = new StreamWriter(Path.Combine(dir, "events.jsonl"));
         int saved = 0;
         const double fps = 60;
         for (int i = 0; i < 12 * fps; i++)
@@ -90,12 +91,37 @@ static class ReelScene
             foreach (var p in world.Particles) Put(Sprites.Particle(p, S), p.X, p.Y);
             File.WriteAllBytes(Path.Combine(dir, $"w{saved:000}.png"), Png.Encode(full.Px, pw, ph));
             cursor.Add(t >= 8 ? $"{saved} {cx * S:0} {cy * S:0}" : $"{saved} -1 -1");
+            Log(world, log, saved);
             saved++;
             if (saved % 30 == 0)
                 Console.WriteLine($"t={t:0.0}s  " + string.Join("  ", world.Cats.Select(c => $"{c.Profile.Name}:{c.State}({c.X:0},{c.Y:0})")) + $"  hits={world.WandHits}");
         }
         File.WriteAllLines(Path.Combine(dir, "cursor.txt"), cursor);
         Console.WriteLine($"{saved} frames {pw}x{ph} in {Path.GetFullPath(dir)}");
+    }
+
+    /// <summary>
+    /// One line of JSON per saved frame, for the sound track: each cat's state, animation and frame, whether it is in the
+    /// air, and each toy's place and speed. The sound script turns changes into sounds (a bite, a jump, a bounce).
+    /// </summary>
+    static void Log(CatWorld world, StreamWriter log, int frame)
+    {
+        var cats = world.Cats.Select(c =>
+        {
+            string anim = "-"; int i = -1;
+            if (c.Skin is { } skin)
+            {
+                var (name, t, phase) = world.AnimOf(c);
+                var a = skin.Pack.Resolve(name)!;
+                anim = a.Name;
+                i = phase is { } ph ? a.FrameAtPhase(ph)
+                    : a.Stride is { } st && name is "walk" or "run" && a.Name is "walk" or "run" ? a.FrameAtPhase(c.Odo / (st * c.RenderK / skin.Pack.Scale))
+                    : a.FrameAt(t);
+            }
+            return new { id = c.Id, st = c.State.ToString(), anim, i, air = c.IsAirborne, x = Math.Round(c.X), y = Math.Round(c.Y) };
+        });
+        var toys = world.Toys.Select(t => new { id = t.Id, kind = t.Kind.ToString(), x = Math.Round(t.X), y = Math.Round(t.Y), vx = Math.Round(t.Vx), vy = Math.Round(t.Vy) });
+        log.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { f = frame, hits = world.WandHits, cats, toys }));
     }
 
     /// <summary>
@@ -125,6 +151,7 @@ static class ReelScene
         int pw = (int)(w * s), ph = (int)(h * s), floorPx = (int)(floor * s);
         var full = new Sheet(pw, ph);
         int saved = 0;
+        using var log = new StreamWriter(Path.Combine(dir, "eat-events.jsonl"));
         for (int i = 0; i < 10 * 60; i++)
         {
             world.Step(1 / 60.0);
@@ -140,9 +167,14 @@ static class ReelScene
             // The bowl goes in front of the cats, so a lowered head dips into it.
             if (world.Bowl is { } bowl) { var sp = Sprites.Bowl(bowl.Food, s); var (x, y) = sp.DevicePosition(bowl.X, bowl.Y, s); full.Blit(sp.Pixels, sp.Width, sp.Height, x, y); }
             foreach (var p in world.Particles) { var sp = Sprites.Particle(p, s); var (x, y) = sp.DevicePosition(p.X, p.Y, s); full.Blit(sp.Pixels, sp.Width, sp.Height, x, y); }
+            Log(world, log, saved);
             File.WriteAllBytes(Path.Combine(dir, $"e{saved++:000}.png"), Png.Encode(full.Px, pw, ph));
             if (saved % 30 == 0) Console.WriteLine($"t={i / 60.0:0.0}s " + string.Join("  ", world.Cats.Select(c => $"{c.Profile.Name}:{c.State}({c.X:0}) food={c.Needs.Food:0}")) + $" bowl={world.Bowl?.Food:0.00}");
         }
+        // Cat voices for the clip's sound track (the engine's own synthesised meow and purr).
+        File.WriteAllBytes(Path.Combine(dir, "meow.wav"), SoundSynth.Meow(1));
+        File.WriteAllBytes(Path.Combine(dir, "meow-small.wav"), SoundSynth.Meow(1.25));
+        File.WriteAllBytes(Path.Combine(dir, "purr.wav"), SoundSynth.PurrLoop());
         var one = Sprites.Bowl(1, 2);
         File.WriteAllBytes(Path.Combine(dir, "bowl.png"), Png.Encode(one.Pixels, one.Width, one.Height));
         var (ox, oy) = one.DevicePosition(0, 0, 2);

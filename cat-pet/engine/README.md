@@ -10,7 +10,7 @@
 engine/
 ├─ CatPet.Engine.slnx
 ├─ src/CatPet.Engine/        ← ไลบรารี (ให้ Aura Desk อ้างถึงโปรเจกต์นี้)
-├─ tests/CatPet.Engine.Tests ← xUnit 128 ข้อ
+├─ tests/CatPet.Engine.Tests ← xUnit 129 ข้อ
 ├─ tools/CatPet.Snapshots    ← วาดภาพรวมทุกท่าออกมาเป็น PNG และสร้างไฟล์เสียง WAV
 └─ docs/                     ← ภาพรวมที่วาดไว้แล้ว: poses, breeds, hats-patterns, world
 ```
@@ -23,6 +23,7 @@ dotnet run --project tools/CatPet.Snapshots -- --recolor <pack.auracat> <map.jso
 dotnet run --project tools/CatPet.Snapshots -- --colors colors <pack.auracat>        # เฟรมแมวจากแพ็กในสีขน 8 สีและพันธุ์ไทย 8 แบบ
 dotnet run --project tools/CatPet.Snapshots -- --reel reel <pack.auracat>            # ฉากห้องแมวสำหรับคลิปแนวตั้ง (ต่อด้วย tools/reel/make_reel.py)
 dotnet run --project tools/CatPet.Snapshots -- --eat reel <pack.auracat>             # ฉากแมวสองตัวกินข้าวจากชาม สำหรับคลิปเดียวกัน
+python3 -I tools/reel/make_reel.py colors reel reel.mp4 cover.png                     # คลิปแนวตั้งพร้อมเพลงและเสียงประกอบ (tools/reel/reel_audio.py)
 dotnet run -c Release --project tools/CatPet.Snapshots -- --bench
 ```
 

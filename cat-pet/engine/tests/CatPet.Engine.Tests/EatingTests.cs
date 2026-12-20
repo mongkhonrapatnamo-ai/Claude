@@ -25,6 +25,35 @@ public class EatingTests
         Assert.True(pack.Warnings.Count == 0, string.Join(" / ", pack.Warnings));
     }
 
+    [Fact]
+    public void TheAiCatCrouchesAndNibblesCalmly()
+    {
+        if (MojiAi() is not { } pack) return;
+        // The crouch (waiting to pounce) wiggles slowly with the head kept in place, not at 12 frames a second.
+        var crouch = pack.Animations["crouch"];
+        Assert.NotNull(crouch.Durations);
+        Assert.All(crouch.Durations!, ms => Assert.True(ms >= 200));
+        // Nibbling cat grass uses the eating pace too: frames change no faster than eating frames do.
+        var w = new CatWorld(2);
+        w.Models.Add(pack);
+        var grass = w.AddDecor(DecorKind.CatGrass, 500)!;
+        var cat = w.AddCat(new CatProfile { Model = pack.Id }, x: 380);
+        w.GoToSpot(cat, grass, null, CatState.Nibble);
+        int changes = 0, last = -1;
+        double nibbling = 0;
+        for (int i = 0; i < 60 * 12; i++)
+        {
+            w.Step(1 / 60.0);
+            if (cat.State != CatState.Nibble) continue;
+            nibbling += 1 / 60.0;
+            var (name, t, _) = w.AnimOf(cat);
+            int f = pack.Resolve(name)!.FrameAt(t);
+            if (f != last) { changes++; last = f; }
+        }
+        Assert.True(nibbling > 3, $"nibbled for {nibbling:0.0} s");
+        Assert.True(changes / nibbling < 3.5, $"{changes} frame changes in {nibbling:0.0} s");
+    }
+
     [Theory]
     [InlineData(-1)]
     [InlineData(1)]

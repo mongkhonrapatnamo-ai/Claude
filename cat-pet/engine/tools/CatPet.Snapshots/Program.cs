@@ -4,6 +4,7 @@ using CatPet.Engine;
 
 if (args.Length > 0 && args[0] == "--bench") { Bench(); return; }
 if (args.Length > 0 && args[0] == "--guides") { Guides.Write(args.Length > 1 ? args[1] : "guides"); return; }
+if (args.Length > 0 && args[0] == "--import") { ImportTool.Run(args[1..]); return; }
 if (args.Length > 0 && args[0] == "--packs")
 {
     // Sample model packs: the built-in cats copied to sprite packs, as a starting point for editing (cat-pet/MODEL-PACK.md).

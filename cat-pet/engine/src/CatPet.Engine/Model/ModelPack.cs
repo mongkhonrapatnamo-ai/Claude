@@ -112,6 +112,11 @@ public sealed partial class ModelPack
     public bool Smooth { get; set; }
     /// <summary>+1 when the frames face right, -1 when they face left.</summary>
     public int Faces { get; set; } = 1;
+    /// <summary>
+    /// Screen size of one art pixel in DIPs at cat size 1 (the built-in cat uses 3). A pack drawn bigger than the
+    /// built-in cat uses a smaller value so it appears about the same size; crisp packs round it to whole pixels.
+    /// </summary>
+    public double PixelSize { get; set; } = 3;
     public Dictionary<string, SpriteAnimation> Animations { get; } = [];
     /// <summary>Colour in the frames (0xRRGGBB) → slot name from <see cref="Slots"/>.</summary>
     public Dictionary<uint, string> Recolor { get; } = [];
@@ -323,6 +328,7 @@ public sealed partial class ModelPack
         if (Bool(r, "smooth") is { } sm) p.Smooth = sm;
         if (!p.Smooth && p.Scale > 1) { p.Smooth = true; w.Add("ช่องใหญ่กว่า 96×80 ต้องใช้แบบเรียบ (smooth) จึงเปลี่ยนให้"); }
         p.Faces = Str(r, "faces") == "left" ? -1 : 1;
+        if (Num(r, "pixelSize") is { } ps) p.PixelSize = Math.Clamp(ps, .5, 8);
 
         var sheets = new Dictionary<string, Bitmap32>();
         if (r.TryGetProperty("animations", out var anims) && anims.ValueKind == JsonValueKind.Object)
@@ -475,6 +481,7 @@ public sealed partial class ModelPack
             json["anchor"] = new { x = AnchorX, y = AnchorY };
             json["smooth"] = Smooth;
             json["faces"] = Faces > 0 ? "right" : "left";
+            json["pixelSize"] = PixelSize;
             if (Recolor.Count > 0) json["recolor"] = Recolor.ToDictionary(kv => $"#{kv.Key:x6}", kv => kv.Value);
             json["animations"] = anims;
         }

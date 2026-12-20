@@ -59,7 +59,8 @@ public sealed class Cat
     internal SpriteSkin? Skin;
     /// <summary>Distance walked in world units (drives walk and run frames of sprite models).</summary>
     internal double Odo;
-    internal double K, Half, Hang;
+    /// <summary>World units per art pixel for movement and size (K) and for drawing (RenderK; differs only for sprite packs).</summary>
+    internal double K, RenderK, Half, Hang;
     internal double Vx, Vy, T, Dur, AirT, LandT, Blink, BlinkT, EarT, Ear, Hover, PetT = -9, Moving;
     internal V2 Look = new(.4, 0);
     internal CatState? After;
@@ -77,7 +78,15 @@ public sealed class Cat
         int m = Skin is { } sk2 ? sk2.Pack.Scale : _profile.IsAnime ? 4 : 1;
         if (Ras is null || Ras.M != m) Ras = new Raster(m);
         double sc = World.Scale;
-        K = smooth ? 3 * _profile.Size * sc : Math.Max(2, M.Round(3 * _profile.Size * sc));
+        if (Skin is { } sp)
+        {
+            // Drawn at the pack's pixel size; moves and collides at the size it appears on screen, so a pack drawn
+            // with smaller pixels (because its cat has more of them) walks as fast as the built-in cat.
+            double px = sp.Pack.PixelSize;
+            RenderK = smooth ? px * _profile.Size * sc : Math.Max(1, M.Round(px * _profile.Size * sc));
+            K = RenderK * 3 / px;
+        }
+        else RenderK = K = smooth ? 3 * _profile.Size * sc : Math.Max(2, M.Round(3 * _profile.Size * sc));
         Half = (D.Bl + D.Rh) * K;
         Hang = (D.Ll * .75 + D.Rb * .6 + D.Bl * 1.7) * K;
     }
@@ -96,12 +105,12 @@ public sealed class Cat
             int i;
             if (phase is { } ph) i = anim.FrameAtPhase(ph);
             else if (anim.Stride is { } stride && name is "walk" or "run" && anim.Name is "walk" or "run")
-                i = anim.FrameAtPhase(Odo / (stride * K / pack.Scale));
+                i = anim.FrameAtPhase(Odo / (stride * RenderK / pack.Scale));
             else i = anim.FrameAt(t);
             var (dx, dy) = anim.Offsets is { } off && i < off.Length ? off[i] : (0, 0);
             Ras.Clear();
             Ras.Blit(skin.Frame(anim, i), pack.CellW, pack.CellH, pack.AnchorX - dx, pack.AnchorY - dy);
-            Renderer.Compose(Ras, K, Facing * pack.Faces, X, Y, deviceScale, pack.Smooth, _frame);
+            Renderer.Compose(Ras, RenderK, Facing * pack.Faces, X, Y, deviceScale, pack.Smooth, _frame);
             Box = _frame.Box;
             return _frame;
         }

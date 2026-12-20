@@ -114,6 +114,8 @@ public static class ModelTools
         public Dictionary<string, int> Frames { get; } = [];
         /// <summary>The reduced palette (0xRRGGBB), for assigning recolour slots in the studio.</summary>
         public List<uint> Palette { get; } = [];
+        /// <summary>Size of the redrawn cat compared with the built-in one (1 = same).</summary>
+        public double SizeRatio { get; set; } = 1;
     }
 
     /// <summary>
@@ -130,7 +132,8 @@ public static class ModelTools
         var pack = ModelPack.CreateSprite(id, name, 1);
         var refP = reference.Sanitized();
         refP.Style = "pixel";
-        var frames = new Dictionary<string, uint[]?[]>();
+        var cuts = new Dictionary<string, Bitmap32?[]>();
+        int fitW = Raster.ArtW - 2, fitH = Raster.ArtH - 2;
         foreach (var (file, thai, rows) in BuiltinAnimations.Sheets)
         {
             if (!sheets.TryGetValue(file, out var bytes)) continue;
@@ -139,10 +142,11 @@ public static class ModelTools
             catch (PngReader.FormatException e) { rep.Notes.Add($"ภาพ {file} ({thai}): {e.Message}"); continue; }
             var (xs, ys, exact) = FindGrid(img, BuiltinAnimations.GuideCols, rows.Length);
             if (!exact) rep.Notes.Add($"ภาพ {file} ({thai}): หาเส้นแบ่งช่องไม่ครบ จึงแบ่งตามสัดส่วนของภาพต้นแบบ ควรตรวจทุกเฟรม");
+            var cells = new List<(string Anim, int Index, Bitmap32 Cell)>();
             for (int r = 0; r < rows.Length; r++)
             {
                 var (a, start) = BuiltinAnimations.ParseRow(rows[r]);
-                if (!frames.TryGetValue(a.Name, out var list)) frames[a.Name] = list = new uint[]?[a.Frames];
+                if (!cuts.ContainsKey(a.Name)) cuts[a.Name] = new Bitmap32?[a.Frames];
                 for (int c = 0; c < BuiltinAnimations.GuideCols; c++)
                 {
                     int i = start + c;
@@ -152,35 +156,74 @@ public static class ModelTools
                     int inx = Math.Max(1, (x1 - x0) / 40), iny = Math.Max(1, (y1 - y0) / 40);
                     var cell = img.Crop(x0 + inx, y0 + iny, Math.Max(1, x1 - x0 - 2 * inx), Math.Max(1, y1 - y0 - 2 * iny));
                     RemoveBackground(cell);
-                    var small = Shrink(cell, Raster.ArtW, Raster.ArtH);
-                    list[i] = Count(small) < 30 ? null : small.Pixels;
+                    cells.Add((a.Name, i, cell));
                 }
             }
+            if (cells.Count == 0) continue;
+
+            // One AI pixel becomes one art pixel when the AI kept a pixel grid (found from the outline thickness);
+            // otherwise the whole cell is fitted into the 96×80 canvas. The proportions are kept either way.
+            // (Fine-tuning the pitch by edge alignment was tried: AI pixel grids drift too much for it to beat the outline measure.)
+            double fit = cells.Max(c => Math.Max(c.Cell.Width / (double)fitW, c.Cell.Height / (double)fitH));
+            var est = EstimatePitch(cells.Select(c => c.Cell).ToList());
+            double p = est ?? fit;
+            bool native = est is not null;
+            List<Bitmap32?> got = [];
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                got = cells.Select(c => Trim(ShrinkBy(c.Cell, p))).ToList();
+                int mw = got.Max(g => g?.Width ?? 0), mh = got.Max(g => g?.Height ?? 0);
+                if (mw <= fitW && mh <= fitH) break;
+                p *= Math.Max(mw / (double)fitW, mh / (double)fitH) * 1.02;
+                native = false;
+            }
+            rep.Notes.Add(native
+                ? $"ภาพ {file} ({thai}): พิกเซลของ AI กว้างประมาณ {p:0.0} จุด ย่อให้หนึ่งพิกเซลของ AI เป็นหนึ่งพิกเซลของแมว"
+                : $"ภาพ {file} ({thai}): ย่อทั้งภาพ {p:0.0} เท่าให้แมวพอดีช่อง (สัดส่วนเดิม)");
+            for (int k = 0; k < cells.Count; k++) cuts[cells[k].Anim][cells[k].Index] = got[k];
         }
 
-        var all = frames.Values.SelectMany(l => l).Where(f => f is not null).Select(f => f!).ToList();
+        var all = cuts.Values.SelectMany(l => l).Where(f => f is not null).Select(f => f!.Pixels).ToList();
         if (all.Count == 0) throw new ModelPack.LoadException("ไม่พบแมวในภาพที่นำเข้าเลย ตรวจว่าพื้นหลังยังเป็นสีชมพูม่วง (#FF00FF)");
         var palette = ReducePalette(all, Math.Clamp(maxColors, 2, 64));
         rep.Palette.AddRange(palette);
 
+        // How much bigger the redrawn cat is than the built-in one (median over frames), to keep the on-screen size.
+        var ratios = new List<double>();
+        var refs = new Dictionary<(string, int), uint[]>();
+        foreach (var (anim, list) in cuts)
+        {
+            var a = BuiltinAnimations.Get(anim);
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (list[i] is not { } f) continue;
+                var rf = refs[(anim, i)] = BuiltinAnimations.Render(refP, a, i, 1);
+                if (Bounds(rf, Raster.ArtW, Raster.ArtH) is { } rb)
+                    ratios.Add(Math.Sqrt(f.Width * (double)f.Height / ((rb.X1 - rb.X0 + 1.0) * (rb.Y1 - rb.Y0 + 1))));
+            }
+        }
+        ratios.Sort();
+        double ratio = ratios.Count > 0 ? ratios[ratios.Count / 2] : 1;
+        pack.PixelSize = Math.Clamp(Math.Round(3 / ratio), 1, 4);
+        rep.SizeRatio = ratio;
+        if (Math.Abs(ratio - 1) > .15)
+            rep.Notes.Add($"แมวที่วาดใหม่ใหญ่เป็น {ratio:0.00} เท่าของต้นแบบ จึงตั้งขนาดพิกเซลบนจอเป็น {pack.PixelSize:0} (เดิม 3) ให้ตัวบนจอใกล้ขนาดเดิม");
+
         foreach (var a in BuiltinAnimations.All)
         {
-            if (!frames.TryGetValue(a.Name, out var list)) continue;
-            var got = new List<uint[]>();
+            if (!cuts.TryGetValue(a.Name, out var list)) continue;
+            var frames = new List<uint[]>();
             for (int i = 0; i < list.Length; i++)
             {
                 if (list[i] is not { } f) { rep.Notes.Add($"ท่า {ModelPack.ThaiNames[a.Name]} เฟรม {i + 1}: ช่องว่างหรือหาแมวไม่เจอ จึงข้ามเฟรมนี้"); continue; }
-                var refF = BuiltinAnimations.Render(refP, a, i, 1);
-                var (dx, dy, ratio) = Align(f, refF, Raster.ArtW, Raster.ArtH);
-                if (ratio is < .75 or > 1.33) rep.Notes.Add($"ท่า {ModelPack.ThaiNames[a.Name]} เฟรม {i + 1}: ขนาดต่างจากต้นแบบมาก ({ratio:0.00} เท่า)");
-                got.Add(Shift(f, Raster.ArtW, Raster.ArtH, dx, dy));
+                frames.Add(Place(f, refs[(a.Name, i)]));
             }
-            if (got.Count == 0) continue;
+            if (frames.Count == 0) continue;
             pack.Animations[a.Name] = new SpriteAnimation
             {
-                Name = a.Name, Frames = got, Fps = a.Fps, Loop = a.Loop, Stride = a.Stride > 0 ? a.Stride : null,
+                Name = a.Name, Frames = frames, Fps = a.Fps, Loop = a.Loop, Stride = a.Stride > 0 ? Math.Round(a.Stride * ratio, 1) : null,
             };
-            rep.Frames[a.Name] = got.Count;
+            rep.Frames[a.Name] = frames.Count;
         }
         if (!pack.Animations.ContainsKey("idle"))
         {
@@ -191,6 +234,154 @@ public static class ModelTools
         }
         pack.Preview = Preview(pack);
         return (pack, rep);
+    }
+
+    /// <summary>Puts a trimmed cat on a 96×80 canvas: same bottom as the built-in frame, centred on its centre.</summary>
+    static uint[] Place(Bitmap32 cut, uint[] reference)
+    {
+        int W = Raster.ArtW, H = Raster.ArtH;
+        var o = new uint[W * H];
+        int x0, y0;
+        if (Bounds(reference, W, H) is { } r)
+        {
+            x0 = (int)Math.Round((r.X0 + r.X1 + 1) / 2.0 - cut.Width / 2.0);
+            y0 = r.Y1 + 1 - cut.Height;
+        }
+        else { x0 = (W - cut.Width) / 2; y0 = Raster.ArtOy - cut.Height; }
+        x0 = Math.Clamp(x0, 0, Math.Max(0, W - cut.Width));
+        y0 = Math.Clamp(y0, 0, Math.Max(0, H - cut.Height));
+        for (int y = 0; y < cut.Height && y0 + y < H; y++)
+            for (int x = 0; x < cut.Width && x0 + x < W; x++)
+                o[(y0 + y) * W + x0 + x] = cut.Pixels[y * cut.Width + x];
+        return o;
+    }
+
+    /// <summary>The smallest image holding every visible pixel, or null when almost nothing is left.</summary>
+    static Bitmap32? Trim(Bitmap32 b)
+    {
+        if (Count(b) < 30 || Bounds(b.Pixels, b.Width, b.Height) is not { } r) return null;
+        return b.Crop(r.X0, r.Y0, r.X1 - r.X0 + 1, r.Y1 - r.Y0 + 1);
+    }
+
+    // ---------------------------------------------------------------- AI pixel grid
+
+    static bool IsOutline(uint c)
+    {
+        if (c >> 24 < 200) return false;
+        var (r, g, b, _) = PngReader.Unpack(c);
+        return r + g + b < 210;
+    }
+
+    /// <summary>The AI's pixel size, from how thick the dark outline is (most outlines are one pixel). Null when unclear.</summary>
+    internal static double? EstimatePitch(List<Bitmap32> cells)
+    {
+        var hist = new int[24];
+        foreach (var c in cells)
+        {
+            for (int y = 0; y < c.Height; y++)
+            {
+                int run = 0;
+                for (int x = 0; x <= c.Width; x++)
+                {
+                    if (x < c.Width && IsOutline(c.Pixels[y * c.Width + x])) { run++; continue; }
+                    if (run is > 0 and < 24) hist[run]++;
+                    run = 0;
+                }
+            }
+            for (int x = 0; x < c.Width; x++)
+            {
+                int run = 0;
+                for (int y = 0; y <= c.Height; y++)
+                {
+                    if (y < c.Height && IsOutline(c.Pixels[y * c.Width + x])) { run++; continue; }
+                    if (run is > 0 and < 24) hist[run]++;
+                    run = 0;
+                }
+            }
+        }
+        int m = 2;
+        for (int i = 2; i < 20; i++) if (hist[i] > hist[m]) m = i;
+        long total = hist.Sum(v => (long)v);
+        if (hist[m] < 80 || hist[m] < total * .15) return null;
+        double num = 0, den = 0;
+        for (int i = m - 1; i <= m + 1; i++) { num += i * (double)hist[i]; den += hist[i]; }
+        return num / den;
+    }
+
+    /// <summary>Colour change between neighbouring columns (Axis 0) or rows (axis 1); index k = between k and k+1.</summary>
+    static double[] Edges(Bitmap32 b, int axis)
+    {
+        int n = axis == 0 ? b.Width : b.Height, m = axis == 0 ? b.Height : b.Width;
+        var e = new double[Math.Max(0, n - 1)];
+        for (int k = 0; k < n - 1; k++)
+        {
+            double s = 0;
+            for (int t = 0; t < m; t++)
+            {
+                uint c1 = axis == 0 ? b.Pixels[t * b.Width + k] : b.Pixels[k * b.Width + t];
+                uint c2 = axis == 0 ? b.Pixels[t * b.Width + k + 1] : b.Pixels[(k + 1) * b.Width + t];
+                if (c1 == c2) continue;
+                s += Math.Abs((int)(c1 >> 24) - (int)(c2 >> 24)) + Math.Abs((int)(c1 >> 16 & 255) - (int)(c2 >> 16 & 255))
+                   + Math.Abs((int)(c1 >> 8 & 255) - (int)(c2 >> 8 & 255)) + Math.Abs((int)(c1 & 255) - (int)(c2 & 255));
+            }
+            e[k] = s;
+        }
+        return e;
+    }
+
+    /// <summary>Best block offset for pitch p along one axis, and how strongly block borders sit on colour changes.</summary>
+    static (double Offset, double Score) Phase(double[] e, double p)
+    {
+        double best = -1, bo = 0;
+        for (double o = 0; o < p; o += .25)
+        {
+            double s = 0; int n = 0;
+            for (double x = o + p; x < e.Length + 1; x += p) { int k = (int)Math.Floor(x) - 1; if (k >= 0 && k < e.Length) { s += e[k]; n++; } }
+            if (n == 0) continue;
+            s /= n;
+            if (s > best) { best = s; bo = o; }
+        }
+        return (bo, Math.Max(0, best));
+    }
+
+    /// <summary>
+    /// Shrinks by pitch p with the block grid shifted to sit on the AI's pixel borders. Each new pixel takes the most
+    /// common colour from the middle of its block (edges of AI pixels are often blurred), or stays clear.
+    /// </summary>
+    internal static Bitmap32 ShrinkBy(Bitmap32 src, double p)
+    {
+        var (ox, _) = Phase(Edges(src, 0), p);
+        var (oy, _) = Phase(Edges(src, 1), p);
+        int w = Math.Max(1, (int)Math.Floor((src.Width - ox) / p)), h = Math.Max(1, (int)Math.Floor((src.Height - oy) / p));
+        var dst = new Bitmap32(w, h);
+        var bins = new Dictionary<int, (int N, long R, long G, long B)>();
+        double inner = p >= 3 ? .25 : 0;   // skip the outer quarter of each block when blocks are big enough
+        for (int y = 0; y < h; y++)
+        {
+            int sy0 = (int)Math.Floor(oy + (y + inner) * p), sy1 = Math.Max(sy0 + 1, (int)Math.Ceiling(oy + (y + 1 - inner) * p));
+            for (int x = 0; x < w; x++)
+            {
+                int sx0 = (int)Math.Floor(ox + (x + inner) * p), sx1 = Math.Max(sx0 + 1, (int)Math.Ceiling(ox + (x + 1 - inner) * p));
+                bins.Clear();
+                int solid = 0, total = 0;
+                for (int j = sy0; j < Math.Min(sy1, src.Height); j++)
+                    for (int i = sx0; i < Math.Min(sx1, src.Width); i++)
+                    {
+                        total++;
+                        uint c = src.Pixels[j * src.Width + i];
+                        if (c >> 24 < 128) continue;
+                        solid++;
+                        var (r, g, b, _) = PngReader.Unpack(c);
+                        int key = (r >> 4) << 8 | (g >> 4) << 4 | (b >> 4);
+                        var v = bins.GetValueOrDefault(key);
+                        bins[key] = (v.N + 1, v.R + r, v.G + g, v.B + b);
+                    }
+                if (total == 0 || solid * 2 <= total || bins.Count == 0) continue;
+                var best = bins.Values.MaxBy(v => v.N);
+                dst.Pixels[y * w + x] = PngReader.Pack((int)(best.R / best.N), (int)(best.G / best.N), (int)(best.B / best.N), 255);
+            }
+        }
+        return dst;
     }
 
     // ---------------------------------------------------------------- grid
@@ -292,39 +483,6 @@ public static class ModelTools
 
     // ---------------------------------------------------------------- shrink and palette
 
-    /// <summary>Shrinks to w×h: each target pixel takes the most common colour of its block, or stays clear when the block is mostly clear.</summary>
-    internal static Bitmap32 Shrink(Bitmap32 src, int w, int h)
-    {
-        var dst = new Bitmap32(w, h);
-        var bins = new Dictionary<int, (int N, long R, long G, long B)>();
-        for (int y = 0; y < h; y++)
-        {
-            int sy0 = y * src.Height / h, sy1 = Math.Max(sy0 + 1, (y + 1) * src.Height / h);
-            for (int x = 0; x < w; x++)
-            {
-                int sx0 = x * src.Width / w, sx1 = Math.Max(sx0 + 1, (x + 1) * src.Width / w);
-                bins.Clear();
-                int solid = 0, total = 0;
-                for (int j = sy0; j < sy1; j++)
-                    for (int i = sx0; i < sx1; i++)
-                    {
-                        total++;
-                        uint c = src.Pixels[j * src.Width + i];
-                        if (c >> 24 < 128) continue;
-                        solid++;
-                        var (r, g, b, _) = PngReader.Unpack(c);
-                        int key = (r >> 4) << 8 | (g >> 4) << 4 | (b >> 4);
-                        var v = bins.GetValueOrDefault(key);
-                        bins[key] = (v.N + 1, v.R + r, v.G + g, v.B + b);
-                    }
-                if (solid * 2 < total || bins.Count == 0) continue;
-                var best = bins.Values.MaxBy(v => v.N);
-                dst.Pixels[y * w + x] = PngReader.Pack((int)(best.R / best.N), (int)(best.G / best.N), (int)(best.B / best.N), 255);
-            }
-        }
-        return dst;
-    }
-
     static int Count(Bitmap32 b) => b.Pixels.Count(c => c >> 24 != 0);
 
     /// <summary>Median-cut palette over all frames, then every pixel snaps to its nearest palette colour (in place).</summary>
@@ -404,31 +562,5 @@ public static class ModelTools
             for (int x = 0; x < w; x++)
                 if (f[y * w + x] >> 24 != 0) { x0 = Math.Min(x0, x); x1 = Math.Max(x1, x); y0 = Math.Min(y0, y); y1 = Math.Max(y1, y); }
         return x1 < 0 ? null : (x0, y0, x1, y1);
-    }
-
-    /// <summary>Shift that puts the frame's bottom on the reference's bottom and its centre on the reference's centre, and the size ratio.</summary>
-    internal static (int Dx, int Dy, double Ratio) Align(uint[] f, uint[] reference, int w, int h)
-    {
-        if (Bounds(f, w, h) is not { } a || Bounds(reference, w, h) is not { } r) return (0, 0, 1);
-        int dx = (int)Math.Round((r.X0 + r.X1) / 2.0 - (a.X0 + a.X1) / 2.0), dy = r.Y1 - a.Y1;
-        double ratio = Math.Sqrt((a.X1 - a.X0 + 1.0) * (a.Y1 - a.Y0 + 1) / ((r.X1 - r.X0 + 1.0) * (r.Y1 - r.Y0 + 1)));
-        return (dx, dy, ratio);
-    }
-
-    internal static uint[] Shift(uint[] f, int w, int h, int dx, int dy)
-    {
-        if (dx == 0 && dy == 0) return f;
-        var o = new uint[f.Length];
-        for (int y = 0; y < h; y++)
-        {
-            int sy = y - dy;
-            if (sy < 0 || sy >= h) continue;
-            for (int x = 0; x < w; x++)
-            {
-                int sx = x - dx;
-                if (sx >= 0 && sx < w) o[y * w + x] = f[sy * w + sx];
-            }
-        }
-        return o;
     }
 }

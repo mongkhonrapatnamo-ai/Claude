@@ -416,4 +416,83 @@ public class ModelPackTests
         Assert.Throws<ModelPack.LoadException>(() =>
             ModelTools.ImportGuideSheets(new Dictionary<string, byte[]> { ["1-move"] = empty.ToPng() }, new CatProfile(), "x", "x"));
     }
+
+    /// <summary>
+    /// Pretends to be ChatGPT: square cells, the cat drawn <paramref name="grow"/> times bigger (in its own pixels)
+    /// with each of its pixels <paramref name="pitch"/> image pixels wide, a little off-centre.
+    /// </summary>
+    static byte[] FakeSquareRedraw(CatProfile prof, string sheet, double grow, int pitch, int cell)
+    {
+        var rows = BuiltinAnimations.Sheets.First(x => x.File == sheet).Rows;
+        int gap = 4, w = gap + 4 * (cell + gap), h = gap + rows.Length * (cell + gap);
+        var o = new Bitmap32(w, h);
+        Array.Fill(o.Pixels, 0xFF2A2A33u);
+        var p = prof.Sanitized(); p.Style = "pixel";
+        for (int r = 0; r < rows.Length; r++)
+        {
+            var (a, start) = BuiltinAnimations.ParseRow(rows[r]);
+            for (int c = 0; c < 4; c++)
+            {
+                int cx = gap + c * (cell + gap), cy = gap + r * (cell + gap);
+                for (int y = 0; y < cell; y++) for (int x = 0; x < cell; x++) o[cx + x, cy + y] = 0xFFFF00FFu;
+                int i = start + c;
+                if (i >= a.Frames) continue;
+                var f = BuiltinAnimations.Render(p, a, i, 1);
+                int ox = cx + cell / 2 - (int)(48 * grow * pitch) + 3 * c, oy = cy + cell - 20 - (int)(62 * grow * pitch);
+                for (int y = 0; y < (int)(80 * grow) * pitch; y++)
+                    for (int x = 0; x < (int)(96 * grow) * pitch; x++)
+                    {
+                        int ax = (int)(x / pitch / grow), ay = (int)(y / pitch / grow);
+                        uint v = f[ay * 96 + ax];
+                        int tx = ox + x, ty = oy + y;
+                        if (v >> 24 == 0 || tx < cx || ty < cy || tx >= cx + cell || ty >= cy + cell) continue;
+                        o[tx, ty] = v;
+                    }
+            }
+        }
+        return o.ToPng();
+    }
+
+    [Fact]
+    public void AiImportKeepsProportionsInSquareCellsAndKeepsScreenSize()
+    {
+        var moji = new CatProfile();
+        var (pack, rep) = ModelTools.ImportGuideSheets(
+            new Dictionary<string, byte[]> { ["1-move"] = FakeSquareRedraw(moji, "1-move", 1.5, 4, 300) }, moji, "sq", "sq");
+        Assert.InRange(rep.SizeRatio, 1.35, 1.65);
+        Assert.Equal(2, pack.PixelSize);              // 1.5× bigger cat drawn with 2-DIP pixels ≈ the old 3-DIP size
+        Assert.Contains(rep.Notes, n => n.Contains("หนึ่งพิกเซลของ AI"));
+        Assert.Equal(Math.Round(10 * rep.SizeRatio, 1), pack.Animations["walk"].Stride);
+
+        static (int W, int H, int Bottom) Box(uint[] f)
+        {
+            int x0 = 96, y0 = 80, x1 = -1, y1 = -1;
+            for (int y = 0; y < 80; y++) for (int x = 0; x < 96; x++)
+                if (f[y * 96 + x] >> 24 != 0) { x0 = Math.Min(x0, x); x1 = Math.Max(x1, x); y0 = Math.Min(y0, y); y1 = Math.Max(y1, y); }
+            return (x1 - x0 + 1, y1 - y0 + 1, y1);
+        }
+        var refIdle = Box(BuiltinAnimations.Render(moji.Sanitized(), BuiltinAnimations.Get("idle"), 0, 1));
+        var got = Box(pack.Animations["idle"].Frames[0]);
+        double aspectRef = refIdle.W / (double)refIdle.H, aspectGot = got.W / (double)got.H;
+        Assert.InRange(aspectGot / aspectRef, .88, 1.12);  // not squashed by the square cells
+        Assert.Equal(refIdle.Bottom, got.Bottom);           // feet on the ground line
+    }
+
+    [Fact]
+    public void PixelSizeIsSavedAndSetsTheOnScreenSize()
+    {
+        var pack = Moji();
+        pack.PixelSize = 2;
+        var back = ModelPack.FromFiles(pack.ToFiles());
+        Assert.Equal(2, back.PixelSize);
+        var w = new CatWorld(1);
+        w.Models.Add(back);
+        var cat = w.AddCat(new CatProfile { Model = back.Id });
+        Assert.Equal(96 * 2, cat.Render(1).Width);
+        Assert.Equal(96 * 3, cat.Render(1.5).Width);
+        Assert.Equal(3, cat.K);                            // but it moves like a cat of its on-screen size
+        cat.Profile = new CatProfile();
+        Assert.Equal(96 * 3, cat.Render(1).Width);         // the built-in cat keeps its own size
+        Assert.Equal(3, cat.K);
+    }
 }

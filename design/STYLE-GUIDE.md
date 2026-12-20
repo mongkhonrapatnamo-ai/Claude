@@ -28,6 +28,7 @@
 | [G4-2](gemini/G4-2-notification-settings.jpg) | หน้าตั้งค่าการแจ้งเตือน (Gemini) | แจ้งเตือน (ค่าเริ่มต้นดู PROMPT-NOTIFY-SOCIAL ขั้น 8) |
 | [G4-3](gemini/G4-3-first-run.jpg) | หน้าเปิดใช้ครั้งแรก 4 ขั้น (Gemini) | เปิดใช้ครั้งแรก (ดูข้อ 21) |
 | [G4-4](gemini/G4-4-tray-quick-panel.jpg) | เมนู tray และแผงด่วน (Gemini) | tray (ดูข้อ 22) |
+| [G4-5](gemini/G4-5-app-icons.jpg) | ไอคอนแอป 4 แนวคิด (Gemini) ยังไม่ได้เลือก | ไอคอนแอป (ยังไม่ใช้จนกว่าผมจะเลือก) |
 | [10](gpt/10-cat-sheet.png) | แผ่นตัวละครแมว | แมว |
 | [11](gpt/11-cat-storyboard.png) | แมวใช้ชีวิตบนเดสก์ท็อป | แมว |
 | [12](gpt/12-saved-desktops.png) | เดสก์ท็อปที่บันทึก (carousel) | เดสก์ท็อปที่บันทึก |

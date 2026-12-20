@@ -41,6 +41,8 @@ public sealed partial class CatProfile
     public double Talk { get; set; } = .45;
     public double Curious { get; set; } = .6;
     public double Seed { get; set; } = 7;
+    /// <summary>Id of a sprite model in <see cref="CatWorld.Models"/>; empty = the built-in drawn cat (see cat-pet/MODEL-PACK.md).</summary>
+    public string Model { get; set; } = "";
 
     public static readonly string[] Patterns = ["solid", "tabby", "calico", "tortie", "siamese", "tuxedo", "spots"];
     public static readonly string[] Hats = ["none", "bow", "party", "flower", "crown"];
@@ -94,6 +96,9 @@ public sealed partial class CatProfile
 
     [GeneratedRegex("^#[0-9a-fA-F]{6}$")]
     private static partial Regex HexColor();
+
+    [GeneratedRegex("^[a-z0-9][a-z0-9_-]{0,47}$")]
+    private static partial Regex ModelId();
 
     static readonly (string Key, double Min, double Max)[] Ranges =
     [
@@ -155,6 +160,7 @@ public sealed partial class CatProfile
         if (Str("pattern") is { } pt && Patterns.Contains(pt)) p.Pattern = pt;
         if (Str("hat") is { } hat && Hats.Contains(hat)) p.Hat = hat;
         if (Num("seed") is { } seed) p.Seed = seed;
+        if (Str("model") is { } model && ModelId().IsMatch(model)) p.Model = model;
         return p;
     }
 

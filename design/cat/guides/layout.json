@@ -1,0 +1,254 @@
+{
+  "format": 1,
+  "note": "ตำแหน่งช่องในภาพต้นแบบท่าทาง ใช้กับตัวนำเข้าโมเดลแมว (ดู cat-pet/MODEL-PACK.md)",
+  "art": {
+    "w": 96,
+    "h": 80,
+    "anchorX": 48,
+    "anchorY": 62
+  },
+  "guide": {
+    "scale": 4,
+    "gap": 8,
+    "columns": 4,
+    "background": "#FF00FF",
+    "grid": "#2A2A33"
+  },
+  "sheets": [
+    {
+      "file": "1-move",
+      "name": "เคลื่อนที่",
+      "rows": [
+        {
+          "animation": "walk",
+          "firstFrame": 0,
+          "frames": 4
+        },
+        {
+          "animation": "walk",
+          "firstFrame": 4,
+          "frames": 4
+        },
+        {
+          "animation": "run",
+          "firstFrame": 0,
+          "frames": 4
+        },
+        {
+          "animation": "idle",
+          "firstFrame": 0,
+          "frames": 4
+        }
+      ]
+    },
+    {
+      "file": "2-rest",
+      "name": "พัก",
+      "rows": [
+        {
+          "animation": "sit",
+          "firstFrame": 0,
+          "frames": 4
+        },
+        {
+          "animation": "loaf",
+          "firstFrame": 0,
+          "frames": 4
+        },
+        {
+          "animation": "sleep",
+          "firstFrame": 0,
+          "frames": 4
+        },
+        {
+          "animation": "groom",
+          "firstFrame": 0,
+          "frames": 4
+        }
+      ]
+    },
+    {
+      "file": "3-gesture",
+      "name": "ท่าทาง",
+      "rows": [
+        {
+          "animation": "stretch",
+          "firstFrame": 0,
+          "frames": 4
+        },
+        {
+          "animation": "yawn",
+          "firstFrame": 0,
+          "frames": 4
+        },
+        {
+          "animation": "meow",
+          "firstFrame": 0,
+          "frames": 4
+        },
+        {
+          "animation": "knead",
+          "firstFrame": 0,
+          "frames": 4
+        }
+      ]
+    },
+    {
+      "file": "4-play",
+      "name": "เล่น",
+      "rows": [
+        {
+          "animation": "crouch",
+          "firstFrame": 0,
+          "frames": 4
+        },
+        {
+          "animation": "jump",
+          "firstFrame": 0,
+          "frames": 4
+        },
+        {
+          "animation": "bat",
+          "firstFrame": 0,
+          "frames": 4
+        },
+        {
+          "animation": "eat",
+          "firstFrame": 0,
+          "frames": 4
+        }
+      ]
+    },
+    {
+      "file": "5-people",
+      "name": "กับคน",
+      "rows": [
+        {
+          "animation": "lookup",
+          "firstFrame": 0,
+          "frames": 4
+        },
+        {
+          "animation": "pet",
+          "firstFrame": 0,
+          "frames": 4
+        },
+        {
+          "animation": "held",
+          "firstFrame": 0,
+          "frames": 4
+        }
+      ]
+    }
+  ],
+  "animations": {
+    "walk": {
+      "name": "เดิน",
+      "frames": 8,
+      "fps": 12,
+      "loop": true
+    },
+    "run": {
+      "name": "วิ่ง",
+      "frames": 4,
+      "fps": 12,
+      "loop": true
+    },
+    "idle": {
+      "name": "ยืนเฉย ๆ",
+      "frames": 4,
+      "fps": 4,
+      "loop": true
+    },
+    "sit": {
+      "name": "นั่ง",
+      "frames": 4,
+      "fps": 4,
+      "loop": true
+    },
+    "loaf": {
+      "name": "หมอบ",
+      "frames": 4,
+      "fps": 3,
+      "loop": true
+    },
+    "sleep": {
+      "name": "นอนหลับ",
+      "frames": 4,
+      "fps": 2,
+      "loop": true
+    },
+    "groom": {
+      "name": "เลียขน",
+      "frames": 4,
+      "fps": 4,
+      "loop": true
+    },
+    "stretch": {
+      "name": "บิดขี้เกียจ",
+      "frames": 4,
+      "fps": 3,
+      "loop": false
+    },
+    "yawn": {
+      "name": "หาว",
+      "frames": 4,
+      "fps": 4,
+      "loop": false
+    },
+    "meow": {
+      "name": "ร้องเหมียว",
+      "frames": 4,
+      "fps": 8,
+      "loop": false
+    },
+    "knead": {
+      "name": "นวดแป้ง",
+      "frames": 4,
+      "fps": 6,
+      "loop": true
+    },
+    "crouch": {
+      "name": "ซุ่ม",
+      "frames": 4,
+      "fps": 12,
+      "loop": true
+    },
+    "jump": {
+      "name": "กระโดด",
+      "frames": 4,
+      "fps": 8,
+      "loop": false
+    },
+    "bat": {
+      "name": "ตะปบ",
+      "frames": 4,
+      "fps": 10,
+      "loop": false
+    },
+    "eat": {
+      "name": "กินข้าว",
+      "frames": 4,
+      "fps": 8,
+      "loop": true
+    },
+    "lookup": {
+      "name": "นั่งเงยหน้า",
+      "frames": 4,
+      "fps": 3,
+      "loop": true
+    },
+    "pet": {
+      "name": "ถูกลูบ",
+      "frames": 4,
+      "fps": 4,
+      "loop": true
+    },
+    "held": {
+      "name": "ถูกอุ้ม",
+      "frames": 4,
+      "fps": 6,
+      "loop": true
+    }
+  }
+}

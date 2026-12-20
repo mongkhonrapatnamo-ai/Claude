@@ -30,6 +30,24 @@ internal sealed class Raster
 
     public bool Empty => X1 < 0;
 
+    /// <summary>Copies a sprite frame so its pixel (ax, ay) lands on the skeleton origin. Transparent pixels are skipped.</summary>
+    public void Blit(uint[] src, int w, int h, int ax, int ay)
+    {
+        int dx = Ox - ax, dy = Oy - ay;
+        for (int j = 0; j < h; j++)
+        {
+            int y = j + dy;
+            if (y < 0 || y >= H) continue;
+            for (int i = 0; i < w; i++)
+            {
+                uint c = src[j * w + i];
+                if (c >> 24 == 0) continue;
+                int x = i + dx;
+                if (x >= 0 && x < W) Put(x, y, c, Gr.Body);
+            }
+        }
+    }
+
     public void Clear()
     {
         Array.Clear(Px); Array.Clear(_g);

@@ -130,6 +130,13 @@ switch (e.Kind)
   ให้ซ่อนแมวและหยุด `Step`
 - เมื่อแมวทุกตัวนั่ง หมอบ หรือนอน และไม่มีของเล่นหรือเอฟเฟกต์ `world.SuggestedFps` จะลดเหลือ 20 ให้โฮสต์ลดเฟรมเรตตาม
 
+## โมเดลแมว (แพ็ก .auracat)
+
+แมวเปลี่ยนเป็นภาพเฟรม (sprite) ได้ทีละตัวผ่าน `CatProfile.Model` และ `world.Models`
+- รูปแบบไฟล์ กติกาความปลอดภัย และ API: [../MODEL-PACK.md](../MODEL-PACK.md)
+- งานฝั่ง Aura Desk: [../../PROMPT-CAT-MODELS.md](../../PROMPT-CAT-MODELS.md)
+- สร้างภาพต้นแบบท่าทางและแพ็กตัวอย่างใหม่ด้วย `dotnet run --project tools/CatPet.Snapshots -- --guides <dir>` และ `-- --packs <dir>`
+
 ## ส่วนที่ต่างจากต้นแบบ
 
 - รองรับหลายจอ และใช้ขอบหน้าต่างจริงเป็นพื้น เดิมใช้หน้าต่างจำลองในหน้าเว็บ

@@ -56,6 +56,9 @@ public sealed class Cat
     internal Dims D;
     internal Palette Pal = null!;
     internal Raster Ras = null!;
+    internal SpriteSkin? Skin;
+    /// <summary>Distance walked in world units (drives walk and run frames of sprite models).</summary>
+    internal double Odo;
     internal double K, Half, Hang;
     internal double Vx, Vy, T, Dur, AirT, LandT, Blink, BlinkT, EarT, Ear, Hover, PetT = -9, Moving;
     internal V2 Look = new(.4, 0);
@@ -68,10 +71,13 @@ public sealed class Cat
     {
         D = Dims.Of(_profile);
         Pal = new Palette(_profile);
-        int m = _profile.IsAnime ? 4 : 1;
+        var pack = World.Models.Get(_profile.Model);
+        Skin = pack is { IsSprite: true } ? new SpriteSkin(pack, Pal) : null;
+        bool smooth = Skin is { } sk ? sk.Pack.Smooth : _profile.IsAnime;
+        int m = Skin is { } sk2 ? sk2.Pack.Scale : _profile.IsAnime ? 4 : 1;
         if (Ras is null || Ras.M != m) Ras = new Raster(m);
         double sc = World.Scale;
-        K = _profile.IsAnime ? 3 * _profile.Size * sc : Math.Max(2, M.Round(3 * _profile.Size * sc));
+        K = smooth ? 3 * _profile.Size * sc : Math.Max(2, M.Round(3 * _profile.Size * sc));
         Half = (D.Bl + D.Rh) * K;
         Hang = (D.Ll * .75 + D.Rb * .6 + D.Bl * 1.7) * K;
     }
@@ -82,12 +88,32 @@ public sealed class Cat
     /// </summary>
     public CatFrame Render(double deviceScale = 1)
     {
+        if (Skin is { } skin)
+        {
+            var pack = skin.Pack;
+            var (name, t, phase) = World.AnimOf(this);
+            var anim = pack.Resolve(name)!;
+            int i;
+            if (phase is { } ph) i = anim.FrameAtPhase(ph);
+            else if (anim.Stride is { } stride && name is "walk" or "run" && anim.Name is "walk" or "run")
+                i = anim.FrameAtPhase(Odo / (stride * K / pack.Scale));
+            else i = anim.FrameAt(t);
+            var (dx, dy) = anim.Offsets is { } off && i < off.Length ? off[i] : (0, 0);
+            Ras.Clear();
+            Ras.Blit(skin.Frame(anim, i), pack.CellW, pack.CellH, pack.AnchorX - dx, pack.AnchorY - dy);
+            Renderer.Compose(Ras, K, Facing * pack.Faces, X, Y, deviceScale, pack.Smooth, _frame);
+            Box = _frame.Box;
+            return _frame;
+        }
         var pose = World.PoseOf(this);
         Renderer.Draw(Ras, _profile, D, Pal, pose);
         Renderer.Compose(Ras, K, Facing, X, Y, deviceScale, _profile.IsAnime, _frame);
         Box = _frame.Box;
         return _frame;
     }
+
+    /// <summary>The sprite model in use, or null for the built-in drawn cat.</summary>
+    public ModelPack? Model => Skin?.Pack;
 
     /// <summary>Approximate box when no render has happened yet.</summary>
     internal RectD BoxOrGuess => Box ?? new RectD(X - Half, Y - Hang * 1.1, X + Half, Y);

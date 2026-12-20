@@ -3,6 +3,29 @@
 using CatPet.Engine;
 
 if (args.Length > 0 && args[0] == "--bench") { Bench(); return; }
+if (args.Length > 0 && args[0] == "--guides") { Guides.Write(args.Length > 1 ? args[1] : "guides"); return; }
+if (args.Length > 0 && args[0] == "--packs")
+{
+    // Sample model packs: the built-in cats copied to sprite packs, as a starting point for editing (cat-pet/MODEL-PACK.md).
+    var dir = args.Length > 1 ? args[1] : "packs";
+    Directory.CreateDirectory(dir);
+    var mali = CatProfile.DefaultMali();
+    var maliPixel = CatProfile.DefaultMali(); maliPixel.Style = "pixel";
+    foreach (var (id, name, prof) in new[]
+             {
+                 ("moji-pixel", "โมจิ (พิกเซล)", new CatProfile()),
+                 ("mali-pixel", "มะลิ (พิกเซล)", maliPixel),
+                 ("mali-anime", "มะลิ (อนิเมะ)", mali),
+             })
+    {
+        var pack = ModelTools.ExportBuiltin(prof, id, name, "Aura Desk");
+        pack.License = "ใช้และแก้ได้อิสระ";
+        pack.SaveZip(Path.Combine(dir, id + ".auracat"));
+        var back = ModelPack.LoadZip(Path.Combine(dir, id + ".auracat"));
+        Console.WriteLine($"{id}.auracat: {back.Animations.Count} ท่า, {back.Animations.Values.Sum(a => a.Frames.Count)} เฟรม, warnings {back.Warnings.Count}");
+    }
+    return;
+}
 var outDir = args.Length > 0 ? args[0] : "snapshots";
 Directory.CreateDirectory(outDir);
 

@@ -429,6 +429,44 @@ public sealed partial class CatWorld
         }
     }
 
+    /// <summary>
+    /// The sprite animation for the cat's current moment, mirroring <see cref="PoseOf"/>: the name (fallbacks are the
+    /// pack's job), seconds into it, and optionally a fixed position 0..1 (jumps follow the vertical speed, bats their swing).
+    /// </summary>
+    internal (string Name, double T, double? Phase) AnimOf(Cat c)
+    {
+        double now = Time, t = c.T; var d = c.Data;
+        if (c.State == CatState.Held) return ("held", now, null);
+        if (c.IsAirborne) return ("jump", 0, c.Vy < -250 ? .3 : c.Vy > 250 ? .9 : .6);
+        if (c.LandT > 0) return ("crouch", 0, 0);
+        (string, double, double?)? s = c.State switch
+        {
+            CatState.Idle => ("idle", now, null),
+            CatState.Sit => ("sit", now, null),
+            CatState.Loaf => ("loaf", now, null),
+            CatState.Sleep => ("sleep", now, null),
+            CatState.Groom => ("groom", t, null),
+            CatState.Stretch => ("stretch", 0, t / 2.8),
+            CatState.Yawn => ("yawn", 0, Math.Min(.99, t / 1.8)),
+            CatState.Meow => ("meow", 0, Math.Min(.99, t / .7)),
+            CatState.Knead => ("knead", now, null),
+            CatState.Hunt => ("crouch", now, null),
+            CatState.JumpUp when d.At && !d.Jumped => ("jump", 0, 0),
+            CatState.JumpDown when d.At => ("crouch", now, null),
+            CatState.Eat when d.At => ("eat", now, null),
+            CatState.Play when d.Bat > 0 => ("bat", 0, Math.Clamp(1 - d.Bat / .3, 0, .99)),
+            CatState.Play when c.Moving <= 0 => ("crouch", now, null),
+            CatState.Laser when c.Moving <= 0 => (d.LookUp ? "lookup" : "crouch", now, null),
+            CatState.Follow when c.Moving <= 0 => ("lookup", now, null),
+            CatState.Come when d.At => ("lookup", now, null),
+            CatState.Pet => ("pet", now, null),
+            _ => null,
+        };
+        if (s is { } v) return v;
+        if (c.Moving > 0) return (c.Moving > c.K * 25 ? "run" : "walk", now, null);
+        return ("idle", now, null);
+    }
+
     internal Pose PoseOf(Cat c)
     {
         var D = c.D; double now = Time;

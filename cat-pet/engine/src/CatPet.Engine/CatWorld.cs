@@ -33,8 +33,12 @@ public sealed partial class CatWorld
     {
         Rng = seed is int s ? new Random(s) : new Random();
         _clock = clock ?? (() => DateTime.Now);
+        Models.Changed += id => { foreach (var c in _cats) if (c.Profile.Model == id) c.Refresh(); };
         SetScreens([new ScreenArea(0, new RectD(0, 0, 1920, 1080), new RectD(0, 0, 1920, 1032))]);
     }
+
+    /// <summary>Sprite models the cats can use (a cat picks one with <see cref="CatProfile.Model"/>).</summary>
+    public ModelLibrary Models { get; } = new();
 
     /// <summary>World clock in seconds (advances only in <see cref="Step"/>).</summary>
     public double Time { get; private set; }
@@ -622,6 +626,7 @@ public sealed partial class CatWorld
         c.Facing = d > 0 ? 1 : -1;
         c.X += Math.Sign(d) * Math.Min(Math.Abs(d), sp * dt);
         c.Moving = sp;
+        c.Odo += Math.Min(Math.Abs(d), sp * dt);
         return false;
     }
 

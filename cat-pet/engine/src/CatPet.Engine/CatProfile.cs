@@ -10,7 +10,7 @@ namespace CatPet.Engine;
 /// </summary>
 public sealed partial class CatProfile
 {
-    public string Name { get; set; } = "โมจิ";
+    public string Name { get; set; } = "ชาเย็น";
     /// <summary>"pixel" or "anime".</summary>
     public string Style { get; set; } = "pixel";
     public string Base { get; set; } = "#f29a4a";
@@ -64,7 +64,8 @@ public sealed partial class CatProfile
         ("ครีม", "#f3d7a3", "#cfa96b"), ("น้ำตาล", "#8c5b3d", "#583622"), ("ชมพู", "#f6b3cf", "#d77ea6"), ("ฟ้า", "#a9d3f5", "#6aa4d6"),
     ];
 
-    public static readonly string[] Names = ["โมจิ", "ส้มโอ", "ถั่วดำ", "ข้าวปุ้น", "มะลิ", "ทองหยิบ", "บัวลอย", "ขนมปัง", "ซูชิ", "เมฆ", "ลูกชุบ", "มะขาม"];
+    /// <summary>Names for new and random cats: Thai drinks and desserts (the first four go with orange, white, black and pink coats).</summary>
+    public static readonly string[] Names = ["ชาเย็น", "กะทิ", "โอเลี้ยง", "นมเย็น", "อัญชัน", "ทองหยอด", "เฉาก๊วย", "ข้าวเหนียว", "ใบเตย", "บัวลอย", "ทองหยิบ", "ลูกชุบ"];
 
     /// <summary>Thai breed presets. Each only sets the look, never the name or personality.</summary>
     public static readonly (string Name, Action<CatProfile> Apply)[] Presets =
@@ -195,12 +196,12 @@ public sealed partial class CatProfile
         return p;
     }
 
-    /// <summary>The second default cat from the prototype: white odd-eyed anime cat with a flower.</summary>
+    /// <summary>The second default cat: white odd-eyed cat with a flower, named กะทิ (the method keeps its old name).</summary>
     public static CatProfile DefaultMali()
     {
         var p = new CatProfile();
         Presets[2].Apply(p);
-        p.Name = "มะลิ"; p.Style = "anime"; p.Chub = .35; p.Leg = .6; p.Tail = .7; p.Hat = "flower"; p.Acc = "#ff5fa2";
+        p.Name = "กะทิ"; p.Style = "anime"; p.Chub = .35; p.Leg = .6; p.Tail = .7; p.Hat = "flower"; p.Acc = "#ff5fa2";
         p.CollarOn = false; p.Bell = false; p.Lazy = .6; p.Seed = 21;
         return p;
     }

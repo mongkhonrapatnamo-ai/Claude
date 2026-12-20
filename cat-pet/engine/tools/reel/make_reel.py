@@ -4,7 +4,8 @@ From cat-pet/engine:
   dotnet run --project tools/CatPet.Snapshots -- --colors <colors-dir> ../../design/cat/packs/moji-ai.auracat all
   dotnet run --project tools/CatPet.Snapshots -- --reel <reel-dir> ../../design/cat/packs/moji-ai.auracat
   dotnet run --project tools/CatPet.Snapshots -- --eat <reel-dir> ../../design/cat/packs/moji-ai.auracat
-  python3 -I tools/reel/make_reel.py <colors-dir> <reel-dir> <out.mp4> <cover.png>
+  python3 -I tools/reel/make_reel.py <colors-dir> <reel-dir> <out.mp4> <cover.png> [<brand-dir>]
+With <brand-dir> (from tools/brand/make_logo.py) the end shows the Mewander logo.
 Set STILLS=<file.png> to save six still frames instead of the clip (to check the layout).
 Set AUDIO_ONLY=1 to keep <out>.silent.mp4 from the last run and only redo the sound track.
 The sound track comes from reel_audio.py (next to this file)."""
@@ -12,6 +13,7 @@ import json, math, os, subprocess, sys
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 CD, RD, OUT, COVER = sys.argv[1:5]
+BRAND = sys.argv[5] if len(sys.argv) > 5 else None
 W, H, FPS = 1080, 1920, 30
 FONT = '/usr/share/fonts/opentype/tlwg/Loma.otf'
 BOLD = '/usr/share/fonts/opentype/tlwg/Loma-Bold.otf'
@@ -237,7 +239,7 @@ def seg_outro(t):
             d.text((bx + cw / 2, by + 150), 'ผสมสีเอง', font=font(30, True), fill=INK, anchor='mm')
     return img
 
-TXT_INTRO = text_layer([('แมวเดินเล่นบนเดสก์ท็อป', 80, True, INK, 300), ('โมจิ  วาดโดย AI', 56, True, ACC, 410),
+TXT_INTRO = text_layer([('แมวเดินเล่นบนเดสก์ท็อป', 80, True, INK, 300), ('ชาเย็น  วาดโดย AI', 56, True, ACC, 410),
                         ('เดิน นั่ง นอน เล่นของเล่น อยู่บนจอคอม', 42, False, SOFT, 490)])
 TXT_COLORS = text_layer([('เปลี่ยนสีแมวได้', 84, True, INK, 290), ('แสงเงาที่ AI วาดยังอยู่ครบ', 46, False, SOFT, 395)])
 TXT_POSES = text_layer([('ทำท่าได้ 18 ท่า', 84, True, INK, 260), ('ทุกสีทำได้ครบทุกท่า', 46, False, SOFT, 360)])
@@ -245,8 +247,12 @@ TXT_ROOM = [text_layer([('มีของตกแต่งให้แมว', 
             text_layer([('เล่นของเล่นได้', 78, True, INK, 300), ('เตะบอล ไล่จับหนูของเล่น', 44, False, SOFT, 400)]),
             text_layer([('ไม้ตกแมวตามเมาส์', 78, True, INK, 300), ('ขยับเมาส์ แมวกระโดดตะปบขนนก', 44, False, SOFT, 400)])]
 TXT_EAT = text_layer([('กินข้าวจากชาม', 84, True, INK, 290), ('ก้มกิน เงยเคี้ยว ค่อย ๆ กินจนอิ่ม', 46, False, SOFT, 395)])
-TXT_OUTRO = text_layer([('เลือกสีแมวเองได้', 84, True, INK, 270), ('17 แบบสำเร็จรูป หรือผสมสีเอง', 46, False, SOFT, 370),
-                        ('Aura Desk', 58, True, ACC, 1330), ('แมวเดินเล่นบนเดสก์ท็อป', 40, False, SOFT, 1400)])
+TXT_OUTRO = text_layer([('เลือกสีแมวเองได้', 84, True, INK, 270), ('17 แบบสำเร็จรูป หรือผสมสีเอง', 46, False, SOFT, 370)]
+                       + ([] if BRAND else [('Mewander', 58, True, ACC, 1330), ('แมวเดินเล่นบนจอคอม', 40, False, SOFT, 1400)]))
+if BRAND:
+    _logo = Image.open(os.path.join(BRAND, 'mewander-logo.png')).convert('RGBA')
+    _logo = _logo.resize((600, int(_logo.height * 600 / _logo.width)), Image.LANCZOS)
+    TXT_OUTRO.alpha_composite(_logo, ((W - _logo.width) // 2, 1370 - _logo.height // 2))
 EDGE = Image.new('RGBA', (W, 90))
 for y in range(90):
     a = int(255 * (1 - y / 90) ** 1.6)

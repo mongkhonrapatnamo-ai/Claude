@@ -1,4 +1,6 @@
-# แมวเดินเล่น (desktop pet) · สเปกและแผน
+# Mewander · แมวเดินเล่นบนจอคอม (desktop pet) · สเปกและแผน
+
+ชื่อ โลโก้ และคลิปโปรโมท: [design/brand](../design/brand/README.md)
 
 ทำเองทั้งหมด ไม่ใช้ภาพหรือโค้ดจากเกมอื่น ไอเดียมาจากโพสต์ IG [#22](https://www.instagram.com/cattylover79/reel/Dg6HZldJqTV/)
 

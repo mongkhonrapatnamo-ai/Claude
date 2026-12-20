@@ -23,7 +23,9 @@ dotnet run --project tools/CatPet.Snapshots -- --recolor <pack.auracat> <map.jso
 dotnet run --project tools/CatPet.Snapshots -- --colors colors <pack.auracat>        # เฟรมแมวจากแพ็กในสีขน 8 สีและพันธุ์ไทย 8 แบบ
 dotnet run --project tools/CatPet.Snapshots -- --reel reel <pack.auracat>            # ฉากห้องแมวสำหรับคลิปแนวตั้ง (ต่อด้วย tools/reel/make_reel.py)
 dotnet run --project tools/CatPet.Snapshots -- --eat reel <pack.auracat>             # ฉากแมวสองตัวกินข้าวจากชาม สำหรับคลิปเดียวกัน
-python3 -I tools/reel/make_reel.py colors reel reel.mp4 cover.png                     # คลิปแนวตั้งพร้อมเพลงและเสียงประกอบ (tools/reel/reel_audio.py)
+python3 -I tools/reel/make_reel.py colors reel reel.mp4 cover.png [brand]             # คลิปแนวตั้งพร้อมเพลงและเสียงประกอบ (tools/reel/reel_audio.py)
+python3 -I tools/brand/make_logo.py fonts ../../design/brand                          # โลโก้ Mewander ทุกขนาดและ .ico (ฟอนต์ดูใน design/brand/README.md)
+python3 -I tools/reel/make_promo.py colors reel ../../design/brand fonts promo.mp4 cover.jpg   # คลิปโปรโมท Mewander
 dotnet run -c Release --project tools/CatPet.Snapshots -- --bench
 ```
 

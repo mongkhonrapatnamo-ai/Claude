@@ -25,7 +25,7 @@ static class PlayScene
         {
             var pack = ModelPack.LoadZip(modelFile);
             world.Models.Add(pack);
-            third = new CatProfile { Name = "โมจิ AI", Model = pack.Id };
+            third = new CatProfile { Name = "ชาเย็น", Model = pack.Id };
         }
         var c3 = world.AddCat(third, x: 980);
         var c4 = world.AddCat(new CatProfile { Name = "ดำ", Base = "#3a3440", Second = "#26212b", Pattern = "solid", Play = 1 }, x: 1100);

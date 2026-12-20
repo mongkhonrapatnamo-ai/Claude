@@ -141,8 +141,7 @@ def read_wav(path):
 
 
 # ------------------------------------------------------------------ music (original, made here)
-def music(total):
-    bpm = 100
+def music(total, bpm=100):
     beat = 60 / bpm
     out = np.zeros(int(total * SR) + SR)
     # C - Am - F - G, a common progression; notes as MIDI numbers.
@@ -202,6 +201,54 @@ def put(buf, snd, at, gain=1.0):
     buf[max(0, i):j] += snd[max(0, -i):j - i] * gain
 
 
+def events_sfx(sfx, path, start, length, width, offset=0.0):
+    """Sounds for what the cats did in a simulation, from its events log (one JSON line per 30 fps frame).
+    The log is read from <offset> seconds on, for <length> seconds, and placed at <start> in the clip.
+    sfx(sound, at, gain, pan) mixes one sound in; width is the scene's width in DIP (for left/right panning)."""
+    ev = [json.loads(x) for x in open(path)]
+    prev = {}
+    hits = 0
+    toys = {}
+    squeak_at = -9
+    for e in ev:
+        t = e['f'] / 30 - offset
+        if t >= length:
+            break
+        at = start + t
+        quiet = t < 0                       # before the shown part: only remember the state
+        if e['hits'] > hits and not quiet:
+            sfx(flutter(), at, .9)
+        hits = e['hits']
+        for c in e['cats']:
+            pan = (c['x'] / width - .5) * .8
+            p = prev.get(c['id'])
+            if p and not quiet:
+                if c['air'] and not p['air']: sfx(boing(), at, .55, pan)
+                if p['air'] and not c['air']: sfx(thump(), at, .6, pan)
+                if (c['anim'], c['i']) != (p['anim'], p['i']):
+                    if c['anim'] == 'eat' and c['st'] == 'Eat' and c['i'] in (0, 2, 4): sfx(crunch(), at, .7, pan)
+                    elif c['anim'] == 'eat' and c['st'] == 'Eat' and c['i'] in (1, 3, 5, 7): sfx(crunch(True), at, .5, pan)
+                    elif c['anim'] == 'eat' and c['st'] == 'Nibble' and c['i'] in (0, 2, 4): sfx(crunch(True), at, .6, pan)
+                    elif c['anim'] == 'bat' and c['i'] == 0: sfx(swipe(), at, .7, pan)
+                    elif c['st'] == 'Scratch': sfx(scratch(), at, .8, pan)
+                    elif c['anim'] in ('walk', 'run') and c['i'] in (0, 4) and c['st'] != 'Play': sfx(step(), at, .35, pan)
+            prev[c['id']] = c
+        for y in e['toys']:
+            q = toys.get(y['id'])
+            pan = (y['x'] / width - .5) * .8
+            if quiet:
+                pass
+            elif q is None:
+                sfx(pop(880), at, .5, pan)
+            elif y['kind'] == 'Ball':
+                if q['vy'] > 40 and y['vy'] <= 0: sfx(bonk(560), at, .8, pan)
+                elif abs(y['vx'] - q['vx']) > 90: sfx(bonk(380), at, .55, pan)
+            elif y['kind'] == 'Mouse':
+                if abs(y['vx']) > 15 and at - squeak_at > .55:
+                    sfx(squeak(), at, .8, pan); squeak_at = at
+            toys[y['id']] = y
+
+
 def build(segments, reel_dir, out_wav, frame_of):
     total = segments[-1][1] + segments[-1][2]
     L = np.zeros(int(total * SR) + SR)
@@ -257,47 +304,8 @@ def build(segments, reel_dir, out_wav, frame_of):
                 if anim == 'bat' and i == 0 and tt > .3: sfx(swipe(), s + tt, .6, -.4)
             last[anim] = i
 
-    # the bowl scene and the room: sounds from what the cats did in the simulation
     def from_events(path, start, length, width):
-        ev = [json.loads(x) for x in open(path)]
-        prev = {}
-        hits = 0
-        toys = {}
-        squeak_at = -9
-        for e in ev:
-            t = e['f'] / 30
-            if t >= length:
-                break
-            at = start + t
-            if e['hits'] > hits:
-                sfx(flutter(), at, .9)
-            hits = e['hits']
-            for c in e['cats']:
-                pan = (c['x'] / width - .5) * .8
-                p = prev.get(c['id'])
-                if p:
-                    if c['air'] and not p['air']: sfx(boing(), at, .55, pan)
-                    if p['air'] and not c['air']: sfx(thump(), at, .6, pan)
-                    if (c['anim'], c['i']) != (p['anim'], p['i']):
-                        if c['anim'] == 'eat' and c['st'] == 'Eat' and c['i'] in (0, 2, 4): sfx(crunch(), at, .7, pan)
-                        elif c['anim'] == 'eat' and c['st'] == 'Eat' and c['i'] in (1, 3, 5, 7): sfx(crunch(True), at, .5, pan)
-                        elif c['anim'] == 'eat' and c['st'] == 'Nibble' and c['i'] in (0, 2, 4): sfx(crunch(True), at, .6, pan)
-                        elif c['anim'] == 'bat' and c['i'] == 0: sfx(swipe(), at, .7, pan)
-                        elif c['st'] == 'Scratch': sfx(scratch(), at, .8, pan)
-                        elif c['anim'] in ('walk', 'run') and c['i'] in (0, 4) and c['st'] != 'Play': sfx(step(), at, .35, pan)
-                prev[c['id']] = c
-            for y in e['toys']:
-                q = toys.get(y['id'])
-                pan = (y['x'] / width - .5) * .8
-                if q is None:
-                    sfx(pop(880), at, .5, pan)
-                elif y['kind'] == 'Ball':
-                    if q['vy'] > 40 and y['vy'] <= 0: sfx(bonk(560), at, .8, pan)
-                    elif abs(y['vx'] - q['vx']) > 90: sfx(bonk(380), at, .55, pan)
-                elif y['kind'] == 'Mouse':
-                    if abs(y['vx']) > 15 and at - squeak_at > .55:
-                        sfx(squeak(), at, .8, pan); squeak_at = at
-                toys[y['id']] = y
+        events_sfx(sfx, path, start, length, width)
 
     s, l = seg['eat']
     from_events(os.path.join(reel_dir, 'eat-events.jsonl'), s, l, 360)

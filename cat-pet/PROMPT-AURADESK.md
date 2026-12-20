@@ -36,7 +36,7 @@
 frame.DeviceLeft/DeviceTop คือพิกัดพิกเซลจริงบนจอ, frame.Pixels เป็น premultiplied BGRA ส่งเข้า LayeredWindow.Update ได้ตรง ๆ
 เพิ่มไฟล์:
 a) CatPetSettings.cs: JSON { cats:[CatProfile...], sel, sound, volume, scale, followCursor, pauseOnFullscreen, climbWindows, enabled }
-   เก็บที่ %AppData%\CatPet\settings.json (ให้ส่ง path อื่นได้) แมวเริ่มต้น 2 ตัว: new CatProfile() (โมจิ) และ CatProfile.DefaultMali()
+   เก็บที่ %AppData%\CatPet\settings.json (ให้ส่ง path อื่นได้) แมวเริ่มต้น 2 ตัว: new CatProfile() (ชาเย็น) และ CatProfile.DefaultMali() (กะทิ)
    ใช้ CatProfile.ToJson/FromJson (ทนค่าพัง) แมวสูงสุด CatWorld.MaxCats = 4
 b) SoundBox.cs: เล่น SoundSynth.Meow(pitch) / SoundSynth.PurrLoop() ด้วย WPF MediaPlayer
    แคชไฟล์ WAV ที่ %TEMP%\CatPet (ปัด pitch ทีละ 0.05) เสียงครางวนด้วย MediaEnded, ปิดเสียงได้, ปรับระดับเสียงได้

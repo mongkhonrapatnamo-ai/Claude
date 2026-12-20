@@ -478,24 +478,37 @@ public static class ModelTools
         return ((int)Math.Round(a * s), (int)Math.Round((a + cell) * s));
     }
 
-    /// <summary>The n widest runs where the magenta share is high, left to right; null when there are fewer.</summary>
-    static (int, int)[]? Runs(double[] f, int n)
+    /// <summary>
+    /// The n cells along one axis, left to right, from the share of magenta per line; null when they can't be found.
+    /// A cat that fills most of its cell's width leaves little magenta on its lines, which can split a cell in two at a
+    /// high threshold, so lower thresholds are tried until the n widest runs look like one row of cells: about the same
+    /// size (within 25% of their median) with nothing sizeable left over. Grid lines hold no magenta at all.
+    /// </summary>
+    internal static (int, int)[]? Runs(double[] f, int n)
     {
         double peak = f.Max();
         if (peak <= 0) return null;
-        double th = peak * .25;
-        var runs = new List<(int, int)>();
-        int start = -1;
-        for (int i = 0; i <= f.Length; i++)
+        foreach (double share in new[] { .25, .1, .04 })
         {
-            bool on = i < f.Length && f[i] >= th;
-            if (on && start < 0) start = i;
-            else if (!on && start >= 0) { runs.Add((start, i)); start = -1; }
+            double th = peak * share;
+            var runs = new List<(int, int)>();
+            int start = -1;
+            for (int i = 0; i <= f.Length; i++)
+            {
+                bool on = i < f.Length && f[i] >= th;
+                if (on && start < 0) start = i;
+                else if (!on && start >= 0) { runs.Add((start, i)); start = -1; }
+            }
+            if (runs.Count < n) continue;
+            var byWidth = runs.OrderByDescending(r => r.Item2 - r.Item1).ToList();
+            var widest = byWidth.Take(n).OrderBy(r => r.Item1).ToArray();
+            var widths = widest.Select(r => (double)(r.Item2 - r.Item1)).OrderBy(v => v).ToArray();
+            double median = widths[widths.Length / 2];
+            bool even = widths[0] >= median * .8 && widths[^1] <= median * 1.25;
+            bool nothingLeft = byWidth.Count == n || byWidth[n].Item2 - byWidth[n].Item1 < median * .25;
+            if (even && nothingLeft) return widest;
         }
-        if (runs.Count < n) return null;
-        var widest = runs.OrderByDescending(r => r.Item2 - r.Item1).Take(n).OrderBy(r => r.Item1).ToArray();
-        int minW = widest.Min(r => r.Item2 - r.Item1), maxW = widest.Max(r => r.Item2 - r.Item1);
-        return minW * 2 < maxW ? null : widest;
+        return null;
     }
 
     // ---------------------------------------------------------------- background

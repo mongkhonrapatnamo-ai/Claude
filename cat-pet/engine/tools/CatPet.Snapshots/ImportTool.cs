@@ -1,5 +1,6 @@
 // Turns redrawn pose-guide sheets from an image AI into a model pack, plus a preview to check by eye.
-// Usage: dotnet run --project tools/CatPet.Snapshots -- --import <out.auracat> <moji|mali> <id> <name> 1-move=<png> [2-rest=<png> ...] [author=<text>]
+// Usage: dotnet run --project tools/CatPet.Snapshots -- --import <out.auracat> <moji|mali> <id> <name> 1-move=<png> [2-rest=<png> ...] [author=<text>] [skip=<anim>,<anim>]
+// skip leaves out animations that came out unusable (the cat then uses its fallback pose).
 // PNG only: convert a JPEG first (the app itself converts JPEG and WebP with Windows' own decoder).
 using CatPet.Engine;
 
@@ -13,13 +14,22 @@ static class ImportTool
         prof.Style = "pixel";
         var sheets = new Dictionary<string, byte[]>();
         string author = "ChatGPT + Aura Desk";
+        string[] skip = [];
         foreach (var a in args.Skip(4))
         {
             var kv = a.Split('=', 2);
             if (kv[0] == "author") { author = kv[1]; continue; }
+            if (kv[0] == "skip") { skip = kv[1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries); continue; }
             sheets[kv[0]] = File.ReadAllBytes(kv[1]);
         }
         var (pack, rep) = ModelTools.ImportGuideSheets(sheets, prof, id, name);
+        foreach (var anim in skip)
+            if (anim != "idle" && pack.Animations.Remove(anim))
+            {
+                rep.Frames.Remove(anim);
+                rep.Notes.Add($"ไม่ใช้ท่า{ModelPack.ThaiNames[anim]} (สั่ง skip) แมวจะใช้ท่า{ModelPack.ThaiNames[pack.Resolve(anim)!.Name]}แทน");
+            }
+        pack.Preview = ModelTools.Preview(pack);
         pack.Author = author;
         pack.License = "ใช้และแก้ได้อิสระ";
         pack.SaveZip(outPath);

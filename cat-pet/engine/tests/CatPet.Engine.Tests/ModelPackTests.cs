@@ -530,6 +530,23 @@ public class ModelPackTests
     }
 
     [Fact]
+    public void GridFindsARowWhoseCatsFillMostOfTheCell()
+    {
+        // Gemini's sheet 4: crouching cats cover most of row 1, leaving only 14% magenta on those lines.
+        // At the first threshold the row splits in two (151 + 59 px); the importer used to keep only the top part.
+        static double[] Lines(params (int Len, double Share)[] parts) => parts.SelectMany(p => Enumerable.Repeat(p.Share, p.Len)).ToArray();
+        var f = Lines((4, 0), (151, .98), (60, .14), (2, .98), (4, 0), (212, .98), (4, 0), (212, .98), (4, 0), (212, .98), (4, 0));
+        var runs = ModelTools.Runs(f, 4);
+        Assert.NotNull(runs);
+        Assert.Equal((4, 217), runs[0]);
+        Assert.Equal(4, runs.Length);
+
+        // Three cells when four are expected, or one cell far bigger than the rest: not a grid.
+        Assert.Null(ModelTools.Runs(Lines((4, 0), (212, .98), (4, 0), (212, .98), (4, 0), (212, .98), (4, 0)), 4));
+        Assert.Null(ModelTools.Runs(Lines((4, 0), (100, .98), (4, 0), (212, .98), (4, 0), (212, .98), (4, 0), (212, .98), (4, 0)), 4));
+    }
+
+    [Fact]
     public void SamplePacksInTheRepoLoadCleanly()
     {
         // The sample packs in design/cat/packs ship with Aura Desk; moji-ai becomes the default once it can sit and sleep.

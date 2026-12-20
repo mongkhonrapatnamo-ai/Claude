@@ -21,6 +21,7 @@ dotnet run --project tools/CatPet.Snapshots -- snapshots     # ภาพ poses /
 dotnet run --project tools/CatPet.Snapshots -- --play play  # เฟรมภาพตัวอย่างของเล่นและของตกแต่ง (ใส่ไฟล์ .auracat ต่อท้ายได้)
 dotnet run --project tools/CatPet.Snapshots -- --recolor <pack.auracat> <map.json>   # ใส่ตารางเปลี่ยนสีให้แพ็ก
 dotnet run --project tools/CatPet.Snapshots -- --colors colors <pack.auracat>        # เฟรมแมวจากแพ็กในสีขน 8 สีและพันธุ์ไทย 8 แบบ
+dotnet run --project tools/CatPet.Snapshots -- --reel reel <pack.auracat>            # ฉากห้องแมวสำหรับคลิปแนวตั้ง (ต่อด้วย tools/reel/make_reel.py)
 dotnet run -c Release --project tools/CatPet.Snapshots -- --bench
 ```
 

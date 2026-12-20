@@ -6,7 +6,8 @@ if (args.Length > 0 && args[0] == "--bench") { Bench(); return; }
 if (args.Length > 0 && args[0] == "--guides") { Guides.Write(args.Length > 1 ? args[1] : "guides"); return; }
 if (args.Length > 0 && args[0] == "--import") { ImportTool.Run(args[1..]); return; }
 if (args.Length > 0 && args[0] == "--recolor") { RecolorTool.Run(args[1..]); return; }
-if (args.Length > 0 && args[0] == "--colors") { ColorSheet.Write(args[1], args[2]); return; }
+if (args.Length > 0 && args[0] == "--colors") { ColorSheet.Write(args[1], args[2], args.Length > 3 && args[3] == "all"); return; }
+if (args.Length > 0 && args[0] == "--reel") { ReelScene.Write(args[1], args[2]); return; }
 if (args.Length > 0 && args[0] == "--play") { PlayScene.Write(args.Length > 1 ? args[1] : "play", args.Length > 2 ? args[2] : null); return; }
 if (args.Length > 0 && args[0] == "--packs")
 {

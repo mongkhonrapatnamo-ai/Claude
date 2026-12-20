@@ -1,0 +1,247 @@
+"""Builds a 1080x1920 vertical preview clip (30 fps, for reels) of the AI cat: colours, poses, a room scene and a colour grid.
+Needs Pillow (with raqm for Thai text), ffmpeg on PATH and the Loma font (fonts-tlwg-loma).
+From cat-pet/engine:
+  dotnet run --project tools/CatPet.Snapshots -- --colors <colors-dir> ../../design/cat/packs/moji-ai.auracat all
+  dotnet run --project tools/CatPet.Snapshots -- --reel <reel-dir> ../../design/cat/packs/moji-ai.auracat
+  python3 -I tools/reel/make_reel.py <colors-dir> <reel-dir> <out.mp4> <cover.png>
+Set STILLS=<file.png> to save six still frames instead of the clip (to check the layout)."""
+import json, math, os, subprocess, sys
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
+
+CD, RD, OUT, COVER = sys.argv[1:5]
+W, H, FPS = 1080, 1920, 30
+FONT = '/usr/share/fonts/opentype/tlwg/Loma.otf'
+BOLD = '/usr/share/fonts/opentype/tlwg/Loma-Bold.otf'
+def font(sz, bold=False): return ImageFont.truetype(BOLD if bold else FONT, sz)
+INK, SOFT, ACC = (59, 42, 34), (138, 106, 85), (232, 120, 48)
+
+variants = json.load(open(os.path.join(CD, 'variants.json'), encoding='utf-8'))
+anims = json.load(open(os.path.join(CD, 'anims.json')))
+AX, AY = 48, 62     # the pack's anchor (feet) in the cell
+
+_cells = {}
+def cell(v, anim, k):
+    key = (v, anim, k)
+    if key not in _cells:
+        _cells[key] = Image.open(os.path.join(CD, f'v{v}-{anim}-{k}.png')).convert('RGBA')
+    return _cells[key]
+
+_scaled = {}
+def scaled(v, anim, k, s):
+    key = (v, anim, k, s)
+    if key not in _scaled:
+        im = cell(v, anim, k)
+        _scaled[key] = im.resize((im.width * s, im.height * s), Image.NEAREST)
+    return _scaled[key]
+
+def frame_of(anim, t, hold=.6):
+    a = anims[anim]; n, fps = a['frames'], a['fps']
+    if a['loop']: return int(t * fps) % n
+    cyc = n / fps + hold
+    return min(n - 1, int((t % cyc) * fps))
+
+# Horizontal centre of the walking cat's body (so the big cat sits in the middle of the screen).
+wb = None
+for k in range(anims['walk']['frames']):
+    b = cell(0, 'walk', k).getbbox()
+    wb = b if wb is None else (min(wb[0], b[0]), min(wb[1], b[1]), max(wb[2], b[2]), max(wb[3], b[3]))
+WALK_CX = (wb[0] + wb[2]) / 2
+
+def bbox_cx(anim, v=0):
+    u = None
+    for k in range(anims[anim]['frames']):
+        b = cell(v, anim, k).getbbox()
+        u = b if u is None else (min(u[0], b[0]), min(u[1], b[1]), max(u[2], b[2]), max(u[3], b[3]))
+    return (u[0] + u[2]) / 2, u
+
+def put_cat(img, v, anim, k, s, cx, floor, body_cx=None, shadow=True):
+    body_cx = WALK_CX if body_cx is None else body_cx
+    if shadow:
+        sh = Image.new('RGBA', img.size, (0, 0, 0, 0))
+        d = ImageDraw.Draw(sh)
+        rw, rh = 26 * s, 4 * s
+        d.ellipse((cx - rw, floor - rh, cx + rw, floor + rh), fill=(90, 60, 40, 46))
+        img.alpha_composite(sh)
+    im = scaled(v, anim, k, s)
+    img.alpha_composite(im, (int(round(cx - body_cx * s)), int(round(floor - AY * s))))
+
+def gradient(top, bottom):
+    g = Image.new('RGBA', (1, H))
+    for y in range(H):
+        k = y / (H - 1)
+        g.putpixel((0, y), tuple(int(top[i] + (bottom[i] - top[i]) * k) for i in range(3)) + (255,))
+    return g.resize((W, H))
+BG = gradient((255, 248, 239), (244, 230, 214))
+
+def text_layer(lines):
+    """lines: (text, size, bold, color, y). Returns an RGBA layer with the text centred."""
+    lay = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(lay)
+    for txt, sz, bold, col, y in lines:
+        d.text((W / 2, y), txt, font=font(sz, bold), fill=col, anchor='mm')
+    return lay
+
+def faded(layer, a):
+    if a >= 1: return layer
+    l = layer.copy()
+    l.putalpha(l.getchannel('A').point(lambda p: int(p * max(0, a))))
+    return l
+
+def pill(img, text, cx, cy, sz=50, pad=(42, 22), fill=(255, 255, 255), col=INK):
+    f = font(sz, True)
+    d = ImageDraw.Draw(img)
+    l, t, r, b = d.textbbox((0, 0), text, font=f, anchor='lt')
+    w, h = r - l + pad[0] * 2, sz + pad[1] * 2
+    sh = Image.new('RGBA', img.size, (0, 0, 0, 0))
+    ImageDraw.Draw(sh).rounded_rectangle((cx - w / 2, cy - h / 2 + 6, cx + w / 2, cy + h / 2 + 6), h / 2, fill=(120, 80, 50, 40))
+    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(8)))
+    d.rounded_rectangle((cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2), h / 2, fill=fill)
+    d.text((cx, cy), text, font=f, fill=col, anchor='mm')
+
+def hexrgb(h): h = h.lstrip('#'); return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+def card(img, box, r=34, fill=(255, 252, 247), outline=(236, 224, 210)):
+    sh = Image.new('RGBA', img.size, (0, 0, 0, 0))
+    x0, y0, x1, y1 = box
+    ImageDraw.Draw(sh).rounded_rectangle((x0, y0 + 8, x1, y1 + 8), r, fill=(120, 80, 50, 34))
+    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(10)))
+    ImageDraw.Draw(img).rounded_rectangle(box, r, fill=fill, outline=outline, width=2)
+
+# ------------------------------------------------------------------ segments
+def seg_intro(t):
+    img = BG.copy()
+    a = min(1, t / .5)
+    img.alpha_composite(faded(TXT_INTRO, a), (0, int(30 * (1 - a))))
+    put_cat(img, 0, 'walk', frame_of('walk', t), 12, W / 2, 1300)
+    return img
+
+N = len(variants)
+COLOR_LEN = 7.5
+def seg_colors(t):
+    img = BG.copy()
+    img.alpha_composite(TXT_COLORS)
+    i = min(N - 1, int(t / (COLOR_LEN / N)))
+    v = variants[i]
+    put_cat(img, i, 'walk', frame_of('walk', t), 12, W / 2, 1210)
+    pill(img, v['name'], W / 2, 1310)
+    d = ImageDraw.Draw(img)
+    sw = [v['base'], v['second'] if v['pattern'] not in ('solid', 'siamese') else v['base'], v['white'], v['eye']]
+    for n, c in enumerate(sw):
+        x = W / 2 + (n - 1.5) * 92
+        d.ellipse((x - 30, 1400, x + 30, 1460), fill=hexrgb(c), outline=(255, 255, 255), width=6)
+    for n in range(N):
+        x = W / 2 + (n - (N - 1) / 2) * 34
+        r = 9 if n == i else 6
+        d.ellipse((x - r, 1505 - r, x + r, 1505 + r), fill=ACC if n == i else (222, 205, 188))
+    return img
+
+POSES = [('sit', 0), ('loaf', 2), ('sleep', 3), ('groom', 14), ('stretch', 6), ('knead', 7), ('bat', 11), ('eat', 4), ('run', 16)]
+THAI = {'sit': 'นั่ง', 'loaf': 'หมอบ', 'sleep': 'นอนหลับ', 'groom': 'เลียขน', 'stretch': 'บิดขี้เกียจ', 'knead': 'นวดแป้ง',
+        'bat': 'ตะปบ', 'eat': 'กินข้าว', 'run': 'วิ่ง'}
+POSE_CX = {a: bbox_cx(a, v)[0] for a, v in POSES}
+def seg_poses(t):
+    img = BG.copy()
+    img.alpha_composite(TXT_POSES)
+    cw, ch, gap, top = 330, 318, 18, 440
+    x0 = (W - 3 * cw - 2 * gap) / 2
+    for n, (anim, v) in enumerate(POSES):
+        r, c = divmod(n, 3)
+        bx, by = x0 + c * (cw + gap), top + r * (ch + gap)
+        card(img, (bx, by, bx + cw, by + ch), 30)
+        tt = max(0, t - n * .08)
+        put_cat(img, v, anim, frame_of(anim, tt), 4, bx + cw / 2, by + 232, POSE_CX[anim])
+        ImageDraw.Draw(img).text((bx + cw / 2, by + 280), THAI[anim], font=font(38, True), fill=INK, anchor='mm')
+    return img
+
+CROP = 250
+SCENE_Y = 510
+SCENE_H = 1040
+cursor = {}
+for line in open(os.path.join(RD, 'cursor.txt')):
+    f, x, y = map(int, line.split()); cursor[f] = (x, y)
+nscene = len(cursor)
+ARROW = [(0, 0), (0, 44), (11, 34), (19, 52), (27, 48), (19, 31), (33, 31)]
+def seg_room(t):
+    img = BG.copy()
+    f = min(nscene - 1, int(t * FPS))
+    sc = Image.open(os.path.join(RD, f'w{f:03d}.png')).convert('RGBA').crop((0, CROP, W, SCENE_H))
+    img.alpha_composite(sc, (0, SCENE_Y))
+    # Wooden floor down to the bottom of the screen.
+    fy = SCENE_Y + SCENE_H - CROP
+    d = ImageDraw.Draw(img)
+    d.rectangle((0, fy, W, H), fill=(201, 162, 126))
+    for x in range(90, W, 180): d.rectangle((x, fy, x + 1, H), fill=(184, 143, 106))
+    # Soft edge between the screen background and the scene's wall.
+    img.alpha_composite(EDGE, (0, SCENE_Y))
+    x, y = cursor[f]
+    if x >= 0:
+        y += SCENE_Y - CROP
+        pts = [(x + px, y + py) for px, py in ARROW]
+        d.polygon(pts, fill=(255, 255, 255), outline=(40, 30, 26), width=4)
+    k = 0 if t < 4.5 else 1 if t < 8 else 2
+    since = t - (0, 4.5, 8)[k]
+    img.alpha_composite(faded(TXT_ROOM[k], min(1, since / .3)))
+    return img
+
+GRID_CX = bbox_cx('sit')[0]
+def seg_outro(t):
+    img = BG.copy()
+    img.alpha_composite(TXT_OUTRO)
+    cols, cw, ch, gap, top = 6, 168, 200, 12, 470
+    x0 = (W - cols * cw - (cols - 1) * gap) / 2
+    for n in range(N + 1):
+        r, c = divmod(n, cols)
+        bx, by = x0 + c * (cw + gap), top + r * (ch + gap)
+        a = min(1, max(0, (t - n * .03) / .25))
+        if a <= 0: continue
+        card(img, (bx, by, bx + cw, by + ch), 24)
+        if n < N:
+            put_cat(img, n, 'sit', frame_of('sit', t + n * .2), 3, bx + cw / 2, by + 178, GRID_CX, shadow=False)
+        else:
+            d = ImageDraw.Draw(img)
+            d.text((bx + cw / 2, by + 78), '+', font=font(84, True), fill=ACC, anchor='mm')
+            d.text((bx + cw / 2, by + 150), 'ผสมสีเอง', font=font(30, True), fill=INK, anchor='mm')
+    return img
+
+TXT_INTRO = text_layer([('แมวเดินเล่นบนเดสก์ท็อป', 80, True, INK, 300), ('โมจิ  วาดโดย AI', 56, True, ACC, 410),
+                        ('เดิน นั่ง นอน เล่นของเล่น อยู่บนจอคอม', 42, False, SOFT, 490)])
+TXT_COLORS = text_layer([('เปลี่ยนสีแมวได้', 84, True, INK, 290), ('แสงเงาที่ AI วาดยังอยู่ครบ', 46, False, SOFT, 395)])
+TXT_POSES = text_layer([('ทำท่าได้ 18 ท่า', 84, True, INK, 260), ('ทุกสีทำได้ครบทุกท่า', 46, False, SOFT, 360)])
+TXT_ROOM = [text_layer([('มีของตกแต่งให้แมว', 78, True, INK, 300), ('คอนโด เบาะ กล่อง ที่ลับเล็บ หญ้าแมว', 44, False, SOFT, 400)]),
+            text_layer([('เล่นของเล่นได้', 78, True, INK, 300), ('เตะบอล ไล่จับหนูของเล่น', 44, False, SOFT, 400)]),
+            text_layer([('ไม้ตกแมวตามเมาส์', 78, True, INK, 300), ('ขยับเมาส์ แมวกระโดดตะปบขนนก', 44, False, SOFT, 400)])]
+TXT_OUTRO = text_layer([('เลือกสีแมวเองได้', 84, True, INK, 270), ('17 แบบสำเร็จรูป หรือผสมสีเอง', 46, False, SOFT, 370),
+                        ('Aura Desk', 58, True, ACC, 1330), ('แมวเดินเล่นบนเดสก์ท็อป', 40, False, SOFT, 1400)])
+EDGE = Image.new('RGBA', (W, 90))
+for y in range(90):
+    a = int(255 * (1 - y / 90) ** 1.6)
+    c = BG.getpixel((0, SCENE_Y + y))
+    EDGE.paste(c[:3] + (a,), (0, y, W, y + 1))
+
+if os.environ.get('STILLS'):
+    shots = [seg_intro(1.2), seg_colors(2.0), seg_poses(2.0), seg_room(6.0), seg_room(9.5), seg_outro(3.0)]
+    sheet = Image.new('RGB', (W * 3 // 3, H * 2 // 3))
+    for n, im in enumerate(shots):
+        sheet.paste(im.convert('RGB').resize((W // 3, H // 3)), ((n % 3) * W // 3, (n // 3) * H // 3))
+    sheet.save(os.environ['STILLS']); sys.exit()
+
+SEGS = [(seg_intro, 2.5), (seg_colors, COLOR_LEN), (seg_poses, 4.5), (seg_room, nscene / FPS), (seg_outro, 3.5)]
+total = sum(int(round(d * FPS)) for _, d in SEGS)
+ff = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
+                       '-c:v', 'libx264', '-preset', 'slow', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', OUT],
+                      stdin=subprocess.PIPE)
+n = 0
+for fn, dur in SEGS:
+    nf = int(round(dur * FPS))
+    for i in range(nf):
+        t = i / FPS
+        img = fn(t)
+        if t < .25 and n > 0:
+            img = Image.blend(BG, img, t / .25)
+        if fn is seg_colors and abs(t - 2.0) < 1e-6:
+            img.convert('RGB').save(COVER)
+        ff.stdin.write(img.convert('RGB').tobytes())
+        n += 1
+ff.stdin.close()
+ff.wait()
+print(f'{n} frames, {n / FPS:.1f} s -> {OUT}')

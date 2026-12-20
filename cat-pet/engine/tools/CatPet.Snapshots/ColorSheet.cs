@@ -1,11 +1,12 @@
 // Writes a model pack's frames in many coat colours, for a colour preview (labels and layout are added by a script).
-// Usage: dotnet run --project tools/CatPet.Snapshots -- --colors <outDir> <pack.auracat>
+// Usage: dotnet run --project tools/CatPet.Snapshots -- --colors <outDir> <pack.auracat> [all]
 // Writes v<i>-sit.png and v<i>-walk<k>.png (one cell each) and names.txt (one variant name per line).
+// With "all" it also writes every animation as v<i>-<anim>-<k>.png, anims.json (frames and fps of each) and variants.json (colours).
 using CatPet.Engine;
 
 static class ColorSheet
 {
-    public static void Write(string dir, string packFile)
+    public static void Write(string dir, string packFile, bool all = false)
     {
         Directory.CreateDirectory(dir);
         var pack = ModelPack.LoadZip(packFile);
@@ -39,8 +40,17 @@ static class ColorSheet
             Save("sit", 0, $"v{i}-sit.png");
             var walk = pack.Animations["walk"];
             for (int k = 0; k < walk.Frames.Count; k++) Save("walk", k, $"v{i}-walk{k}.png");
+            if (all)
+                foreach (var (an, a) in pack.Animations)
+                    for (int k = 0; k < a.Frames.Count; k++) Save(an, k, $"v{i}-{an}-{k}.png");
         }
         File.WriteAllLines(Path.Combine(dir, "names.txt"), names);
+        if (all)
+            File.WriteAllText(Path.Combine(dir, "variants.json"), System.Text.Json.JsonSerializer.Serialize(
+                variants.Select(v => new { name = v.Name, @base = v.P.Base, second = v.P.Second, white = v.P.White, eye = v.P.Eye, pattern = v.P.Pattern })));
+        if (all)
+            File.WriteAllText(Path.Combine(dir, "anims.json"), System.Text.Json.JsonSerializer.Serialize(
+                pack.Animations.ToDictionary(kv => kv.Key, kv => new { frames = kv.Value.Frames.Count, fps = kv.Value.Fps, loop = kv.Value.Loop })));
         Console.WriteLine($"{variants.Count} colours, walk {pack.Animations["walk"].Frames.Count} frames, cell {pack.CellW}x{pack.CellH}, in {Path.GetFullPath(dir)}");
     }
 }

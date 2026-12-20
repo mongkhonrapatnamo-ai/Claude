@@ -31,6 +31,7 @@
 | [G4-5](gemini/G4-5-app-icons.jpg) | ไอคอนแอป 4 แนวคิด (Gemini) ยังไม่ได้เลือก | ไอคอนแอป (ยังไม่ใช้จนกว่าผมจะเลือก) |
 | [G4-6](gemini/G4-6-game-multimonitor.jpg) | โหมดเกมและหลายจอ (Gemini) | โหมดเกม, หลายจอ (ดูข้อ 23) |
 | [G4-9](gemini/G4-9-snow.jpg) | หิมะบนเดสก์ท็อป ตุ๊กตาหิมะ แมวเล่นหิมะ (Gemini) | หิมะ (PROMPT-SEASON-THEME) |
+| [G4-10](gemini/G4-10-theme-switch.jpg) | ชุดธีมและภาพเปลี่ยนฉาก 4 แบบ (Gemini) | ชุดธีม (PROMPT-SEASON-THEME) |
 | [10](gpt/10-cat-sheet.png) | แผ่นตัวละครแมว | แมว |
 | [11](gpt/11-cat-storyboard.png) | แมวใช้ชีวิตบนเดสก์ท็อป | แมว |
 | [12](gpt/12-saved-desktops.png) | เดสก์ท็อปที่บันทึก (carousel) | เดสก์ท็อปที่บันทึก |

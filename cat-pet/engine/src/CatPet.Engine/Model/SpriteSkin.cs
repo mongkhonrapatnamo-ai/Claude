@@ -6,10 +6,10 @@ internal sealed class SpriteSkin
     public readonly ModelPack Pack;
     readonly Dictionary<string, List<uint[]>> _frames = [];
 
-    public SpriteSkin(ModelPack pack, Palette pal)
+    public SpriteSkin(ModelPack pack, Palette pal, CatProfile profile)
     {
         Pack = pack;
-        var map = BuildMap(pack, pal);
+        var map = pack.RecolorMode == "shade" ? BuildShadeMap(pack, pal, profile) : BuildMap(pack, pal);
         foreach (var (name, a) in pack.Animations)
             _frames[name] = map.Count == 0 ? a.Frames : a.Frames.Select(f => Apply(f, map)).ToList();
     }
@@ -36,6 +36,74 @@ internal sealed class SpriteSkin
             if (to != rgb) map[rgb] = to;
         }
         return map;
+    }
+
+    /// <summary>"shade" mode: every listed colour moves from its group's own colour to the cat's colour, keeping its shading.</summary>
+    static Dictionary<uint, uint> BuildShadeMap(ModelPack pack, Palette pal, CatProfile p)
+    {
+        var own = pack.OwnColors();
+        // Outline and inner ears are worked out from other colours: they move the way the cat's own works them out.
+        var ownProfile = p.Clone();
+        pack.ApplyOwnColors(ownProfile);
+        var ownPal = new Palette(ownProfile);
+        var map = new Dictionary<uint, uint>();
+        foreach (var (rgb, slot) in pack.Recolor)
+        {
+            var g = ModelPack.Group(slot);
+            uint from;
+            if (g is "outline" or "earin" or "earinfar") from = SlotColor(ownPal, g) & 0xFFFFFF;
+            else if (!own.TryGetValue(g, out from)) continue;
+            uint to = ShadeTarget(g, pal, p) & 0xFFFFFF;
+            if (to == from) continue;
+            uint c = Shift(rgb, from, to);
+            if (c != rgb) map[rgb] = c;
+        }
+        return map;
+    }
+
+    /// <summary>The cat's colour for a group. Stripes vanish for a plain coat, white patches for no white, the collar when it is off.</summary>
+    static uint ShadeTarget(string group, Palette pal, CatProfile p) => group switch
+    {
+        "second" => p.Pattern is "solid" or "siamese" ? pal.B[1] : pal.S[1],
+        "white" => p.WhiteAmt < .05 && p.Pattern != "tuxedo" ? pal.B[1] : pal.W[1],
+        "collar" => p.CollarOn ? pal.Col.Pack() : pal.B[1],
+        _ => SlotColor(pal, group),
+    };
+
+    /// <summary>
+    /// Moves colour c the way <paramref name="from"/> moves to <paramref name="to"/> (in hue, saturation and lightness), so lighter
+    /// and darker shades of the group stay lighter and darker. c = from gives exactly to.
+    /// </summary>
+    internal static uint Shift(uint c, uint from, uint to)
+    {
+        var (hc, sc, lc) = Hsl(c); var (hf, sf, lf) = Hsl(from); var (ht, st, lt) = Hsl(to);
+        double h = ht + (hc - hf);
+        h -= Math.Floor(h);
+        double s = sf > .05 ? st * sc / sf : st + (sc - sf);
+        double l = lc <= lf ? (lf > 1e-6 ? lt * lc / lf : lt) : lt + (1 - lt) * (lc - lf) / Math.Max(1e-6, 1 - lf);
+        return FromHsl(h, Math.Clamp(s, 0, 1), Math.Clamp(l, 0, 1));
+    }
+
+    static (double H, double S, double L) Hsl(uint c)
+    {
+        double r = (c >> 16 & 255) / 255.0, g = (c >> 8 & 255) / 255.0, b = (c & 255) / 255.0;
+        double mx = Math.Max(r, Math.Max(g, b)), mn = Math.Min(r, Math.Min(g, b)), l = (mx + mn) / 2, d = mx - mn;
+        if (d < 1e-9) return (0, 0, l);
+        double s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn);
+        double h = mx == r ? (g - b) / d + (g < b ? 6 : 0) : mx == g ? (b - r) / d + 2 : (r - g) / d + 4;
+        return (h / 6, s, l);
+    }
+
+    static uint FromHsl(double h, double s, double l)
+    {
+        double q = l < .5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+        double Ch(double t)
+        {
+            t -= Math.Floor(t);
+            return t < 1 / 6.0 ? p + (q - p) * 6 * t : t < .5 ? q : t < 2 / 3.0 ? p + (q - p) * (2 / 3.0 - t) * 6 : p;
+        }
+        uint B(double v) => (uint)Math.Clamp((int)Math.Round(v * 255), 0, 255);
+        return s < 1e-9 ? B(l) << 16 | B(l) << 8 | B(l) : B(Ch(h + 1 / 3.0)) << 16 | B(Ch(h)) << 8 | B(Ch(h - 1 / 3.0));
     }
 
     /// <summary>Replaces mapped colours, keeping each pixel's alpha. Colours within 6 levels per channel count as a match.</summary>

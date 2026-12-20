@@ -120,6 +120,63 @@ public sealed partial class ModelPack
     public Dictionary<string, SpriteAnimation> Animations { get; } = [];
     /// <summary>Colour in the frames (0xRRGGBB) → slot name from <see cref="Slots"/>.</summary>
     public Dictionary<uint, string> Recolor { get; } = [];
+
+    /// <summary>How <see cref="RecolorMode"/> may be set.</summary>
+    public static readonly string[] RecolorModes = ["slot", "shade"];
+
+    /// <summary>
+    /// "slot": each listed colour becomes its slot's flat colour (packs made from the drawn cat). "shade": each listed colour
+    /// keeps its own shading and moves along with its group (base, second, white, eye, nose, collar, outline, ...), so a pack
+    /// drawn by an AI with many shades can still take any coat colour. The shade suffix (+1, -1, -2) is ignored in this mode.
+    /// </summary>
+    public string RecolorMode { get; set; } = "slot";
+
+    /// <summary>The group of a slot: "base-1" → "base".</summary>
+    public static string Group(string slot)
+    {
+        int i = slot.IndexOfAny(['+', '-']);
+        return i > 0 && slot[..i] is "base" or "second" or "white" ? slot[..i] : slot;
+    }
+
+    /// <summary>
+    /// The colours the pack was drawn in, per recolour group: the most used listed colour of each group (0xRRGGBB).
+    /// With <see cref="RecolorMode"/> "shade", a cat whose profile has exactly these colours looks like the original drawing.
+    /// </summary>
+    public IReadOnlyDictionary<string, uint> OwnColors()
+    {
+        var count = new Dictionary<uint, int>();
+        foreach (var a in Animations.Values)
+            foreach (var f in a.Frames)
+                foreach (var c in f)
+                {
+                    if (c >> 24 == 0) continue;
+                    var (r, g, b, _) = PngReader.Unpack(c);
+                    uint rgb = (uint)(r << 16 | g << 8 | b);
+                    if (Recolor.ContainsKey(rgb)) count[rgb] = count.GetValueOrDefault(rgb) + 1;
+                }
+        var best = new Dictionary<string, (uint Rgb, int N)>();
+        foreach (var (rgb, slot) in Recolor)
+        {
+            var g = Group(slot);
+            int n = count.GetValueOrDefault(rgb);
+            if (!best.TryGetValue(g, out var b) || n > b.N) best[g] = (rgb, n);
+        }
+        return best.ToDictionary(kv => kv.Key, kv => kv.Value.Rgb);
+    }
+
+    /// <summary>Sets the profile's colours to <see cref="OwnColors"/> (coat, stripes, white, eyes, nose, collar), e.g. for "original colours".</summary>
+    public void ApplyOwnColors(CatProfile p)
+    {
+        var own = OwnColors();
+        string Hex(uint c) => $"#{c & 0xFFFFFF:x6}";
+        if (own.TryGetValue("base", out var b)) p.Base = Hex(b);
+        if (own.TryGetValue("second", out var s)) p.Second = Hex(s);
+        if (own.TryGetValue("white", out var w)) p.White = Hex(w);
+        if (own.TryGetValue("eye", out var e)) { p.Eye = Hex(e); if (!own.ContainsKey("eye2")) p.Eye2 = Hex(e); }
+        if (own.TryGetValue("eye2", out var e2)) p.Eye2 = Hex(e2);
+        if (own.TryGetValue("nose", out var n)) p.Nose = Hex(n);
+        if (own.TryGetValue("collar", out var c)) p.Collar = Hex(c);
+    }
     /// <summary>WAV bytes by name (<see cref="SoundNames"/>).</summary>
     public Dictionary<string, byte[]> Sounds { get; } = [];
     public byte[]? Preview { get; set; }
@@ -356,6 +413,12 @@ public sealed partial class ModelPack
                 p.Recolor[rgb] = slot;
             }
         }
+        if (r.TryGetProperty("recolorMode", out var rm))
+        {
+            var mode = rm.ValueKind == JsonValueKind.String ? rm.GetString() : null;
+            if (mode is not null && RecolorModes.Contains(mode)) p.RecolorMode = mode;
+            else w.Add($"วิธีเปลี่ยนสี \"{mode}\" ไม่รู้จัก ใช้แบบ slot แทน");
+        }
         LoadSounds(p, r, files);
         return p;
     }
@@ -483,6 +546,7 @@ public sealed partial class ModelPack
             json["faces"] = Faces > 0 ? "right" : "left";
             json["pixelSize"] = PixelSize;
             if (Recolor.Count > 0) json["recolor"] = Recolor.ToDictionary(kv => $"#{kv.Key:x6}", kv => kv.Value);
+            if (RecolorMode != "slot") json["recolorMode"] = RecolorMode;
             json["animations"] = anims;
         }
         else if (Profile is not null) json["profile"] = JsonDocument.Parse(Profile.ToJson()).RootElement;

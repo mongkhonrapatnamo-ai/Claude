@@ -80,7 +80,7 @@ public sealed class Cat
         D = Dims.Of(_profile);
         Pal = new Palette(_profile);
         var pack = World.Models.Get(_profile.Model);
-        Skin = pack is { IsSprite: true } ? new SpriteSkin(pack, Pal) : null;
+        Skin = pack is { IsSprite: true } ? new SpriteSkin(pack, Pal, _profile) : null;
         bool smooth = Skin is { } sk ? sk.Pack.Smooth : _profile.IsAnime;
         int m = Skin is { } sk2 ? sk2.Pack.Scale : _profile.IsAnime ? 4 : 1;
         if (Ras is null || Ras.M != m) Ras = new Raster(m);

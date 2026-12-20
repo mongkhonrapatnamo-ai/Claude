@@ -1,0 +1,16 @@
+{
+  "recolorMode": "shade",
+  "recolor": {
+    "#fa9b3f": "base", "#f9943e": "base", "#f99760": "base+1", "#f9a262": "base+1",
+    "#db702c": "base-1", "#e2966d": "base", "#c96439": "base-1", "#bf6042": "base-1",
+    "#b65928": "base-2", "#ad5e45": "base-2", "#ba7f5d": "base-1", "#896051": "base-2",
+    "#ca5a17": "second", "#c95c27": "second", "#993611": "second-2", "#903a2e": "second-2",
+    "#c4591f": "second", "#bf5922": "second-1",
+    "#fdf4db": "white", "#fcdfc8": "white", "#dfb495": "white-1", "#e6c5b2": "white-1",
+    "#caa993": "white-2", "#b4887d": "white-2", "#baa48a": "white-2",
+    "#39090a": "outline", "#5c1310": "outline",
+    "#c14034": "collar",
+    "#c98068": "nose",
+    "#2c7e1c": "eye", "#87875b": "eye", "#88672c": "eye"
+  }
+}

@@ -10,7 +10,7 @@
 engine/
 ├─ CatPet.Engine.slnx
 ├─ src/CatPet.Engine/        ← ไลบรารี (ให้ Aura Desk อ้างถึงโปรเจกต์นี้)
-├─ tests/CatPet.Engine.Tests ← xUnit 119 ข้อ
+├─ tests/CatPet.Engine.Tests ← xUnit 125 ข้อ
 ├─ tools/CatPet.Snapshots    ← วาดภาพรวมทุกท่าออกมาเป็น PNG และสร้างไฟล์เสียง WAV
 └─ docs/                     ← ภาพรวมที่วาดไว้แล้ว: poses, breeds, hats-patterns, world
 ```
@@ -19,6 +19,8 @@ engine/
 dotnet test                                                  # ทดสอบทั้งหมด
 dotnet run --project tools/CatPet.Snapshots -- snapshots     # ภาพ poses / breeds / hats-patterns / world + เสียง
 dotnet run --project tools/CatPet.Snapshots -- --play play  # เฟรมภาพตัวอย่างของเล่นและของตกแต่ง (ใส่ไฟล์ .auracat ต่อท้ายได้)
+dotnet run --project tools/CatPet.Snapshots -- --recolor <pack.auracat> <map.json>   # ใส่ตารางเปลี่ยนสีให้แพ็ก
+dotnet run --project tools/CatPet.Snapshots -- --colors colors <pack.auracat>        # เฟรมแมวจากแพ็กในสีขน 8 สีและพันธุ์ไทย 8 แบบ
 dotnet run -c Release --project tools/CatPet.Snapshots -- --bench
 ```
 

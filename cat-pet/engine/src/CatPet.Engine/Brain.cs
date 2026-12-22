@@ -22,7 +22,7 @@ public sealed partial class CatWorld
         if (s != CatState.GoTo) c.IntoBox = null;
         Exit(c);
         c.State = s; c.T = 0; c.Data = new StateData();
-        c.Dur = Durations.TryGetValue(s, out var d) ? Range(d.Min, d.Max) : 0;
+        c.Dur = Durations.TryGetValue(s, out var d) ? Range(d.Min, d.Max) * (s == CatState.Sleep ? SleepLength : 1) : 0;
         Enter(c);
     }
 
@@ -42,6 +42,7 @@ public sealed partial class CatWorld
         var o = new List<(CatState S, double W, Action? Go)>();
         void Add(CatState s, double w, Action? go = null)
         {
+            w = DayWish(s, w, c);
             if (w <= 0) return;
             if (go is null && s == c.State) w *= .3;
             if (go is null && inBox && InBoxOk(s)) w *= 2.5; // a cat in a box likes to stay a while

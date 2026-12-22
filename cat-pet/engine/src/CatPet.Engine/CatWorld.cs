@@ -485,8 +485,7 @@ public sealed partial class CatWorld
     {
         if (!(dt > 0)) return;
         dt = Math.Min(dt, .5);
-        var h = _clock().Hour;
-        _night = h >= 20 || h < 6;
+        _night = DayPart is DayPart.Night or DayPart.LateNight;
         while (dt > 1e-9)
         {
             double d = Math.Min(dt, .05);
@@ -515,6 +514,7 @@ public sealed partial class CatWorld
                 if (Rng.NextDouble() < dt * (comfy ? .25 : 2) * (.3 + c.Profile.Play)) SetState(c, CatState.Wand);
             }
         foreach (var t in _toys) StepToy(t, dt);
+        UpdateDay(dt);
         foreach (var c in _cats.ToArray()) StepCat(c, dt);
         StepWand(dt);
         UpdateMeals(dt);

@@ -50,7 +50,7 @@ public sealed partial class CatWorld
             if (i == first || Rng.NextDouble() < .7) free[i].Needs.Food = Math.Min(free[i].Needs.Food, Range(35, 60));
         Feed(Bowl!.X);
         _autoBowl = Bowl;
-        _mealIn = Range(240, 480);
+        _mealIn = Range(240, 480) * MealGap;
     }
 
     static bool CanCome(Cat c) => !c.IsAirborne && c.State is not (CatState.Sleep or CatState.Held or CatState.Fall or CatState.Pet

@@ -1,17 +1,17 @@
 """Builds the straight-up climbing guide sheet (7-climb-back): the cat seen from behind, climbing up the face of a window.
-usage: python3 -I make_climb_back_guide.py <guides-dir> <cat> <out.png>
+usage: python3 -I make_climb_back_guide.py <guides-dir> <cat|blank> <out.png>
 No other guide has a back view, so this one draws the cat from parts (each with its own outline); the AI redraws it.
 Rows 1-2: climbing straight up, 8 frames (front-left with hind-right, then the other pair). Row 3: pulling up over a
 top edge, 4 frames, ending sitting on the edge. Row 4: holding on, 4 frames, the tail swaying and an ear flicking."""
 import sys, json, math, os
 from PIL import Image, ImageDraw
 
-gdir, cat, out = sys.argv[1:4]
+gdir, cat, out = sys.argv[1:4]   # cat "blank": only the grid and the row-3 edge line, for an AI to draw the whole sheet on
 lay = json.load(open(os.path.join(gdir, 'layout.json')))
 Q, GAP, COLS = lay['guide']['scale'], lay['guide']['gap'], lay['guide']['columns']
 AW, AH = lay['art']['w'], lay['art']['h']
 KEY, GRID, LINE = (255, 0, 255, 255), (0x2A, 0x2A, 0x33, 255), (0xD0, 0x00, 0xD0, 255)
-FUR, STRIPE = {'moji': ((0xF2, 0x9A, 0x4A), (0xC2, 0x60, 0x2A)), 'mali': ((0xF6, 0xF1, 0xE8), (0xCF, 0xC5, 0xB4))}[cat]
+FUR, STRIPE = {'blank': ((0, 0, 0), (0, 0, 0)), 'moji': ((0xF2, 0x9A, 0x4A), (0xC2, 0x60, 0x2A)), 'mali': ((0xF6, 0xF1, 0xE8), (0xCF, 0xC5, 0xB4))}[cat]
 INK, CREAM, EAR, COLLAR = (0x4A, 0x2A, 0x1C), (0xFF, 0xF7, 0xEC), (0xF6, 0xA6, 0xB2), (0xE5, 0x48, 0x4D)
 
 CX, CY = 48, 46   # body centre while climbing (art pixels): the anchor of rows 1, 2 and 4
@@ -116,7 +116,7 @@ for r, row in enumerate(rows):
     for c, (art, kind) in enumerate(row):
         cell = Image.new('RGBA', (AW * Q, AH * Q), KEY)
         if kind == 'edge': cell.paste(LINE, (0, EDGE * Q, AW * Q, EDGE * Q + 2))
-        cell.alpha_composite(art.resize((AW * Q, AH * Q), Image.NEAREST))
+        if cat != 'blank': cell.alpha_composite(art.resize((AW * Q, AH * Q), Image.NEAREST))
         sheet.paste(cell, (GAP + c * (AW * Q + GAP), GAP + r * (AH * Q + GAP)))
 sheet.save(out)
 print('wrote', out, sheet.size)

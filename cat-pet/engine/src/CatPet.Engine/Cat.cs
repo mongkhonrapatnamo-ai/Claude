@@ -84,6 +84,8 @@ public sealed class Cat
     internal bool KeepState;
     /// <summary>World time before which the cat does not choose a box again.</summary>
     internal double NoBoxUntil = -99;
+    /// <summary>World time the cat was last at the cat grass.</summary>
+    internal double GrassT = -60;
     readonly CatFrame _frame = new();
 
     internal void Refresh()

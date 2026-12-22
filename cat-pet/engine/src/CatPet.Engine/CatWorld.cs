@@ -517,6 +517,8 @@ public sealed partial class CatWorld
         foreach (var t in _toys) StepToy(t, dt);
         foreach (var c in _cats.ToArray()) StepCat(c, dt);
         StepWand(dt);
+        UpdateMeals(dt);
+        UpdateGrass(dt);
         UpdateOccupants();
 
         var hov = _curIn && _drag is null && !_curTouch ? HitTest(_curX, _curY) : null;

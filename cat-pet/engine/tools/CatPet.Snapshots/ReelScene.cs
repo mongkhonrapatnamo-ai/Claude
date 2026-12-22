@@ -124,6 +124,43 @@ static class ReelScene
         log.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { f = frame, hits = world.WandHits, cats, toys }));
     }
 
+    /// <summary>A small scene for checking the self-filling bowl and the cat grass: g000.png ... at 15 frames a second.</summary>
+    public static void WriteGrass(string dir, string packFile, int seconds = 26)
+    {
+        const double s = 2;
+        const int w = 520, h = 200, floor = 180;
+        Directory.CreateDirectory(dir);
+        foreach (var f in Directory.GetFiles(dir, "g*.png")) File.Delete(f);
+        var pack = ModelPack.LoadZip(packFile);
+        var world = new CatWorld(seed: 11, clock: () => new DateTime(2026, 12, 20, 12, 0, 0));
+        world.Models.Add(pack);
+        world.SetScreens([new ScreenArea(0, new RectD(0, 0, w, h), new RectD(0, 0, w, floor))]);
+        world.AutoFeed = true;
+        var grass = world.AddDecor(DecorKind.CatGrass, 380)!;
+        var orange = new CatProfile { Name = CatProfile.Names[0], Model = pack.Id };
+        pack.ApplyOwnColors(orange);
+        var grey = orange.Clone();
+        CatProfile.Presets[2].Apply(grey);
+        world.AddCat(orange, x: 250);
+        var b = world.AddCat(grey.Sanitized(), x: 480);
+        world.GoToSpot(b, grass, null, CatState.Nibble);
+        int pw = (int)(w * s), ph = (int)(h * s), floorPx = (int)(floor * s), saved = 0;
+        var full = new Sheet(pw, ph);
+        for (int i = 0; i < seconds * 60; i++)
+        {
+            world.Step(1 / 60.0);
+            if (i % 4 != 0) continue;
+            full.Fill(0, 0, pw, floorPx, 0xFFF4EDE2u);
+            full.Fill(0, floorPx, pw, ph, 0xFFC9A27Eu);
+            foreach (var d in world.Furniture) { var sp = Sprites.DecorBack(d, s, world.Time); var (x, y) = sp.DevicePosition(d.X, d.Y, s); full.Blit(sp.Pixels, sp.Width, sp.Height, x, y); }
+            foreach (var c in world.Cats) { var f = c.Render(s); full.Blit(f.Pixels, f.Width, f.Height, f.DeviceLeft, f.DeviceTop); }
+            if (world.Bowl is { } bowl) { var sp = Sprites.Bowl(bowl.Food, s); var (x, y) = sp.DevicePosition(bowl.X, bowl.Y, s); full.Blit(sp.Pixels, sp.Width, sp.Height, x, y); }
+            foreach (var p in world.Particles) { var sp = Sprites.Particle(p, s); var (x, y) = sp.DevicePosition(p.X, p.Y, s); full.Blit(sp.Pixels, sp.Width, sp.Height, x, y); }
+            File.WriteAllBytes(Path.Combine(dir, $"g{saved++:000}.png"), Png.Encode(full.Px, pw, ph));
+            if (saved % 15 == 0) Console.WriteLine($"t={i / 60.0:0}s bowl={world.Bowl?.Food:0.00} " + string.Join("  ", world.Cats.Select(c => $"{c.State}({c.X:0})")));
+        }
+    }
+
     /// <summary>
     /// Two AI cats walk to the bowl and eat from both sides, drawn 3× (1080 × 600 px, 30 fps) as e<nnn>.png.
     /// Also writes bowl.png (the bowl at device scale 2) and bowl.txt (where its centre and floor are in that image).

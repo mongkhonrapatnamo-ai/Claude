@@ -150,7 +150,7 @@ public static class Sprites
     /// Furniture behind the cats, as pixel art. Anchor = the item's foot (<see cref="Decor.X"/>, <see cref="Decor.Y"/>).
     /// <paramref name="time"/> (e.g. <see cref="CatWorld.Time"/>) swings the hanging pom-poms and the grass.
     /// </summary>
-    public static Sprite DecorBack(Decor d, double deviceScale = 1, double time = 0) => DecorShapes.Back(d.Kind, time).ToSprite(d.Pixel * deviceScale);
+    public static Sprite DecorBack(Decor d, double deviceScale = 1, double time = 0) => DecorShapes.Back(d.Kind, time, d.Shake).ToSprite(d.Pixel * deviceScale);
 
     /// <summary>
     /// The part of the furniture in front of the cat inside (the box's front), or null. Draw it over <see cref="Decor.Occupant"/>

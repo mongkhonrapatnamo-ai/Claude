@@ -59,6 +59,9 @@ internal sealed class SpriteSkin
             uint to = ShadeTarget(g, pal, p) & 0xFFFFFF;
             if (to == from) continue;
             uint c = Shift(rgb, from, to);
+            // Without stripes, their dark shades and the shading along them only stay faintly: at full strength they are brown
+            // spots on a white or grey coat.
+            if (p.Pattern is ("solid" or "siamese") && g is ("base" or "second") && slot.Contains('-')) c = Mix(c, to, .7);
             if (c != rgb) map[rgb] = c;
         }
         return map;
@@ -85,6 +88,12 @@ internal sealed class SpriteSkin
         double s = sf > .05 ? st * sc / sf : st + (sc - sf);
         double l = lc <= lf ? (lf > 1e-6 ? lt * lc / lf : lt) : lt + (1 - lt) * (lc - lf) / Math.Max(1e-6, 1 - lf);
         return FromHsl(h, Math.Clamp(s, 0, 1), Math.Clamp(l, 0, 1));
+    }
+
+    static uint Mix(uint a, uint b, double t)
+    {
+        uint Ch(int sh) => (uint)Math.Round((a >> sh & 255) * (1 - t) + (b >> sh & 255) * t) << sh;
+        return Ch(16) | Ch(8) | Ch(0);
     }
 
     static (double H, double S, double L) Hsl(uint c)

@@ -186,6 +186,8 @@ public sealed class Decor
     public double Height => DecorShapes.Size(Kind).H * Pixel;
     /// <summary>The cat inside (box) or on the cushion (bed), if any.</summary>
     public Cat? Occupant { get; internal set; }
+    /// <summary>1 right after a cat swats the grass, fading to 0. <see cref="Sprites.DecorBack"/> draws it.</summary>
+    public double Shake { get; internal set; }
     internal readonly List<Span> Spans = [];
     internal int Monitor;
 }

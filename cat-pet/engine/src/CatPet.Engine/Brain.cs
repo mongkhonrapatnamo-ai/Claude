@@ -7,7 +7,7 @@ public sealed partial class CatWorld
     {
         [CatState.Idle] = (1.5, 4), [CatState.Sit] = (4, 10), [CatState.Loaf] = (6, 14), [CatState.Sleep] = (16, 36),
         [CatState.Groom] = (4, 8), [CatState.Stretch] = (2.8, 2.8), [CatState.Yawn] = (1.8, 1.8), [CatState.Meow] = (1.3, 1.3),
-        [CatState.Knead] = (4, 7), [CatState.Follow] = (8, 14), [CatState.Scratch] = (3, 5), [CatState.Nibble] = (3, 6),
+        [CatState.Knead] = (4, 7), [CatState.Follow] = (8, 14), [CatState.Scratch] = (3, 5), [CatState.Nibble] = (9, 15),
     };
 
     static bool HasDur(CatState s) => Durations.ContainsKey(s);
@@ -318,10 +318,10 @@ public sealed partial class CatWorld
                     if (Go(c, tx, c.K * (Math.Abs(tx - c.X) > 150 ? 40 : 14), dt)) { d.At = true; c.T = 0; c.Facing = -side; }
                     return false;
                 }
-                n.Food = Math.Min(100, n.Food + dt * 14);
-                bowl.Food = Math.Max(0, bowl.Food - dt * .06);
+                n.Food = Math.Min(100, n.Food + dt * 6);
+                bowl.Food = Math.Max(0, bowl.Food - dt * .04);
                 if (Rng.NextDouble() < dt * .8) Puff(c, ParticleKind.Heart);
-                return n.Food >= 99 || c.T > 9;
+                return (n.Food >= 99 && c.T > 7) || c.T > 12;   // at least one and a half bite-and-chew loops
             }
 
             case CatState.Play:
@@ -383,10 +383,7 @@ public sealed partial class CatWorld
                 return false;
 
             case CatState.Nibble:
-                n.Fun = Math.Min(100, n.Fun + dt * 1.5);
-                n.Food = Math.Min(100, n.Food + dt * 1.2);
-                if (Rng.NextDouble() < dt * .3) Puff(c, ParticleKind.Heart);
-                return false;
+                return UpdNibble(c, dt);
 
             case CatState.Laser:
             {
@@ -499,7 +496,11 @@ public sealed partial class CatWorld
                 return c.Moving > 0 ? null : d.LookUp ? Poses.SitUp(D, now) : Poses.Crouch(D, now, d.Cr > .15);
             case CatState.GoTo: return d.At && !d.Jumped ? Poses.Crouch(D, now, false) : null;
             case CatState.Scratch: return Poses.Stretch(D, now, .16 + .06 * Math.Sin(t * 10));
-            case CatState.Nibble: return Poses.Eat(D, now);
+            case CatState.Nibble:
+                if (d.Bat > 0) return Poses.Bat(D, now, d.Bat);
+                if (d.N == Batting) return Poses.Crouch(D, now, true);
+                if (d.N != Rubbing) return Poses.Eat(D, now);
+                goto case CatState.Pet;
             case CatState.Laser: return c.Moving > 0 ? null : (d.LookUp ? Poses.SitUp(D, now) : Poses.Crouch(D, now, true));
             case CatState.Follow: return c.Moving > 0 ? null : Poses.SitUp(D, now);
             case CatState.Come: return d.At ? Poses.SitUp(D, now) : null;
@@ -544,6 +545,9 @@ public sealed partial class CatWorld
             CatState.Wand when c.Moving <= 0 => (d.LookUp ? "lookup" : "crouch", now, null),
             CatState.GoTo when d.At && !d.Jumped => ("crouch", now, null),
             CatState.Scratch => ("stretch", 0, .25 + .12 * Math.Sin(t * 10)),
+            CatState.Nibble when d.Bat > 0 => ("bat", 0, Math.Clamp(1 - d.Bat / .3, 0, .99)),
+            CatState.Nibble when d.N == Batting => ("crouch", now, null),
+            CatState.Nibble when d.N == Rubbing => ("pet", now, null),
             CatState.Nibble => ("eat", t + c.Id % 3 * 1.5, null),   // nibbles cat grass at the slow eating pace
             CatState.Laser when c.Moving <= 0 => (d.LookUp ? "lookup" : "crouch", now, null),
             CatState.Follow when c.Moving <= 0 => ("lookup", now, null),

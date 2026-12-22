@@ -99,8 +99,8 @@ internal static class DecorShapes
         Pot = Hex("#c8643c"), PotHi = Hex("#e07d52"), PotDk = Hex("#9c4a2a"), Soil = Hex("#5a3a28"),
         Grass = Hex("#5fbf4f"), GrassDk = Hex("#3f9a3a"), GrassHi = Hex("#8bd66c");
 
-    /// <summary>The furniture behind the cats. <paramref name="time"/> swings the hanging toys.</summary>
-    public static Canvas Back(DecorKind k, double time)
+    /// <summary>The furniture behind the cats. <paramref name="time"/> swings the hanging toys, <paramref name="shake"/> (0..1) the grass.</summary>
+    public static Canvas Back(DecorKind k, double time, double shake = 0)
     {
         var (w, h) = Size(k);
         var c = new Canvas(w, h);
@@ -147,8 +147,8 @@ internal static class DecorShapes
                 for (int i = 0; i < 12; i++)
                 {
                     int x = -6 + i, top = 11 + tall[i];
-                    int sway = (int)Math.Round(Math.Sin(time * 1.3 + i) * .6);
-                    for (int y = 11; y < top; y++) c.Set(x + (y > top - 3 ? sway : 0), y, i % 3 == 0 ? GrassDk : y > top - 3 ? GrassHi : Grass);
+                    int sway = (int)Math.Round(Math.Sin(time * 1.3 + i) * .6 + shake * Math.Cos(time * 16 + i * .35) * 2.2);
+                    for (int y = 11; y < top; y++) c.Set(x + (y > top - 3 ? sway : y > top - 6 ? sway / 2 : 0), y, i % 3 == 0 ? GrassDk : y > top - 3 ? GrassHi : Grass);
                 }
                 break;
             }
@@ -413,7 +413,7 @@ public sealed partial class CatWorld
         if (DecorNear(c, DecorKind.Scratcher).FirstOrDefault(d => !Busy(d, c)) is { } post)
             add(CatState.GoTo, .35 * (.4 + P.Play) * calm, () => GoToSpot(c, post, null, CatState.Scratch));
         if (DecorNear(c, DecorKind.CatGrass).FirstOrDefault(d => !Busy(d, c)) is { } grass)
-            add(CatState.GoTo, .25 + (n.Food < 50 ? .25 : 0), () => GoToSpot(c, grass, null, CatState.Nibble));
+            add(CatState.GoTo, GrassWish(c), () => GoToSpot(c, grass, null, CatState.Nibble));
     }
 
     /// <summary>A free place to nap on this floor: a bed, a box or the top of a cat tree.</summary>

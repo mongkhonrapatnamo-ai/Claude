@@ -82,3 +82,80 @@ public class EatingTests
         Assert.True(Math.Abs(chin - bowl.X) > 2, "and does not poke through to the far side");
     }
 }
+
+/// <summary>The AI cat is the same cat in every pose: one coat colour, no specks, no white tail tip that comes and goes.</summary>
+public class AiCatSkinTests
+{
+    static ModelPack? MojiAi()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "design", "cat", "packs", "moji-ai.auracat"))) dir = dir.Parent;
+        return dir is null ? null : ModelPack.LoadZip(Path.Combine(dir.FullName, "design", "cat", "packs", "moji-ai.auracat"));
+    }
+
+    [Fact]
+    public void EveryPoseHasTheWalkingCatsCoat()
+    {
+        if (MojiAi() is not { } pack) return;
+        uint[] pink = [0xF99760, 0xF9A262, 0xC95C27, 0xC4591F, 0xC96439];
+        foreach (var (name, a) in pack.Animations)
+            foreach (var f in a.Frames)
+            {
+                int body = f.Count(c => c >> 24 != 0), off = f.Count(c => c >> 24 != 0 && pink.Contains(c & 0xFFFFFF));
+                Assert.True(off < body * .01, $"{name}: {off} of {body} pixels are the other sheet's orange");
+            }
+    }
+
+    [Fact]
+    public void NoFrameHasSpecksAwayFromTheCat()
+    {
+        if (MojiAi() is not { } pack) return;
+        int w = pack.CellW, h = pack.CellH;
+        foreach (var (name, a) in pack.Animations)
+            for (int k = 0; k < a.Frames.Count; k++)
+            {
+                var f = a.Frames[k];
+                bool On(int x, int y) => x >= 0 && y >= 0 && x < w && y < h && f[y * w + x] >> 24 != 0;
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                    {
+                        if (!On(x, y)) continue;
+                        int near = 0;
+                        for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) if ((dx != 0 || dy != 0) && On(x + dx, y + dy)) near++;
+                        Assert.True(near > 0, $"{name} frame {k + 1}: a speck at {x},{y}");
+                    }
+            }
+    }
+
+    [Fact]
+    public void TheMeowingCatStaysInPlaceWithOneTail()
+    {
+        if (MojiAi() is not { } pack) return;
+        int w = pack.CellW;
+        var left = pack.Animations["meow"].Frames.Select(f => Enumerable.Range(0, f.Length).Where(i => f[i] >> 24 != 0).Min(i => i % w)).ToList();
+        Assert.True(left.Max() - left.Min() <= 1, "left edges: " + string.Join(", ", left));
+    }
+
+    [Fact]
+    public void AWhiteCatHasNoBrownSpots()
+    {
+        if (MojiAi() is not { } pack) return;
+        var white = new CatProfile { Model = pack.Id };
+        CatProfile.Presets[2].Apply(white);
+        Assert.Equal("solid", white.Pattern);
+        var w = new CatWorld(1);
+        w.Models.Add(pack);
+        var skin = w.AddCat(white).Skin!;
+        uint coat = w.Cats[0].Pal.B[1];
+        int Light(uint c) => (int)(c >> 16 & 255) + (int)(c >> 8 & 255) + (int)(c & 255);
+        foreach (var (hex, slot) in pack.Recolor)
+        {
+            if (ModelPack.Group(slot) is not ("base" or "second")) continue;
+            // Every coat or stripe colour of the pack, as this cat shows it.
+            var (a, i, k) = pack.Animations.Values.SelectMany(a => a.Frames.Select((f, i) => (a, i, k: Array.FindIndex(f, c => (c & 0xFFFFFF) == hex && c >> 24 != 0)))).FirstOrDefault(x => x.k >= 0);
+            if (a is null) continue;
+            uint shown = skin.Frame(a, i)[k];
+            Assert.True(Light(coat) - Light(shown) < 130, $"{hex:x6} ({slot}) shows as {shown:x8} on {coat:x8}");
+        }
+    }
+}

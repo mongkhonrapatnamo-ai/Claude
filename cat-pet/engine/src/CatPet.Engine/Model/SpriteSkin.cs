@@ -13,8 +13,21 @@ internal sealed class SpriteSkin
         Pack = pack;
         EatReach = pack.EatReach();
         var map = pack.RecolorMode == "shade" ? BuildShadeMap(pack, pal, profile) : BuildMap(pack, pal);
+        bool dressed = profile.Hat != "none" || profile.Scarf;
+        uint outline = dressed ? Outline(pack, map, pal) : 0;
         foreach (var (name, a) in pack.Animations)
-            _frames[name] = map.Count == 0 ? a.Frames : a.Frames.Select(f => Apply(f, map)).ToList();
+        {
+            var frames = map.Count == 0 ? a.Frames : a.Frames.Select(f => Apply(f, map)).ToList();
+            _frames[name] = dressed ? frames.Select((f, i) => Outfit.Dress(pack, a, i, a.Frames[i], f, profile, pal, outline)).ToList() : frames;
+        }
+    }
+
+    /// <summary>The colour of the pack's own outline on this cat, so hats and scarves are drawn with the same line.</summary>
+    static uint Outline(ModelPack pack, Dictionary<uint, uint> map, Palette pal)
+    {
+        foreach (var (rgb, slot) in pack.Recolor)
+            if (slot == "outline") return 0xFF000000 | map.GetValueOrDefault(rgb, rgb);
+        return pal.Outline;
     }
 
     public uint[] Frame(SpriteAnimation a, int i) => _frames.TryGetValue(a.Name, out var l) && i < l.Count ? l[i] : a.Frames[i];

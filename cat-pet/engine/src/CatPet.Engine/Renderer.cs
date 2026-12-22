@@ -201,6 +201,35 @@ internal static class Renderer
                 R.Circ(At(-rh * .05, y0 + .1), .55, (_, _) => A, g);
                 break;
             }
+            case "santa":
+            {
+                var tip = At(-rh * 1.15, rh * 1.05);
+                R.Tri(At(-rh * .6, rh * .75), At(rh * .5, rh * .85), At(-rh * .1, rh * 1.75), (_, _, _) => A, g);
+                R.Tri(At(-rh * .45, rh * 1.2), At(rh * .05, rh * 1.75), tip, (_, _, _) => Ad, g);
+                R.Cap(At(-rh * .62, rh * .78), At(rh * .55, rh * .86), .8, (_, _, _) => cream, g);
+                R.Circ(tip, .95, (_, _) => cream, g);
+                break;
+            }
+            case "beanie":
+            {
+                R.Circ(At(-rh * .05, rh * .95), rh * .55, (_, v) => v > .3 ? Al : A, g);
+                R.Cap(At(-rh * .58, rh * .8), At(rh * .5, rh * .86), .75, (_, d, _) => d < 0 ? Ad : Al, g);
+                R.Circ(At(-rh * .05, rh * 1.62), .95, (_, _) => cream, g);
+                break;
+            }
+            case "antlers":
+            {
+                uint br = new Rgb(154, 98, 56).Pack();
+                foreach (int sd in new[] { -1, 1 })
+                {
+                    V2 a0 = At(rh * (sd * .22 - .05), rh * .85), a1 = At(rh * (sd * .62 - .05), rh * 1.45), a2 = At(rh * (sd * .8 - .05), rh * 2);
+                    R.Cap(a0, a1, .55, (_, _, _) => br, g);
+                    R.Cap(a1, a2, .5, (_, _, _) => br, g);
+                    R.Cap(a1, At(rh * (sd * .3 - .05), rh * 1.85), .5, (_, _, _) => br, g);
+                }
+                R.Cap(At(-rh * .55, rh * .8), At(rh * .48, rh * .86), .6, (_, _, _) => A, g);
+                break;
+            }
         }
     }
 

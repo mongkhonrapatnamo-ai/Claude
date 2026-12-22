@@ -21,6 +21,8 @@ public sealed class SpriteAnimation
     public (int Dx, int Dy)[]? Offsets { get; set; }
     /// <summary>Optional per-frame head (x, y, angle) and neck (x, y) points for hats and scarves; one entry = all frames.</summary>
     public AttachPoint[]? Points { get; set; }
+    /// <summary>Head spots found by <see cref="Outfit"/> when <see cref="Points"/> is empty, one per frame, filled on first use.</summary>
+    internal Outfit.Spot?[]? Spots;
 
     public double LengthSeconds => Durations is { } d ? d.Sum() / 1000 : Frames.Count / Math.Max(.1, Fps);
 
@@ -177,6 +179,26 @@ public sealed partial class ModelPack
             if (!best.TryGetValue(g, out var b) || n > b.N) best[g] = (rgb, n);
         }
         return best.ToDictionary(kv => kv.Key, kv => kv.Value.Rgb);
+    }
+
+    double? _hatScale;
+
+    /// <summary>
+    /// How much hats are resized for this pack, from the distance between the ear tips of its standing cat. They are drawn for
+    /// 15 pixels; a pack within 20% of that keeps their exact pixels.
+    /// </summary>
+    internal double HatScale
+    {
+        get
+        {
+            if (_hatScale is { } v) return v;
+            double k = Scale;
+            foreach (var name in new[] { "idle", "sit" })
+                if (Animations.TryGetValue(name, out var a) && a.Frames.Count > 0 && Outfit.EarsOf(this, a, 0) is > 0 and var ears) { k = ears / 15; break; }
+            if (k is > .8 and < 1.25) k = 1;
+            _hatScale = k;
+            return k;
+        }
     }
 
     /// <summary>

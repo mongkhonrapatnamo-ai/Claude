@@ -32,7 +32,7 @@ public sealed partial class CatProfile
     public string Collar { get; set; } = "#e5484d";
     public bool Bell { get; set; } = true;
     public bool Scarf { get; set; }
-    /// <summary>none, bow, party, flower, crown.</summary>
+    /// <summary>One of <see cref="Hats"/>. <see cref="Acc"/> is its colour, and the scarf's.</summary>
     public string Hat { get; set; } = "none";
     public string Acc { get; set; } = "#3d7bff";
     public double Play { get; set; } = .65;
@@ -45,7 +45,7 @@ public sealed partial class CatProfile
     public string Model { get; set; } = "";
 
     public static readonly string[] Patterns = ["solid", "tabby", "calico", "tortie", "siamese", "tuxedo", "spots"];
-    public static readonly string[] Hats = ["none", "bow", "party", "flower", "crown"];
+    public static readonly string[] Hats = ["none", "bow", "party", "flower", "crown", "santa", "antlers", "beanie"];
     public static readonly string[] Styles = ["pixel", "anime"];
 
     /// <summary>UI labels in the current <see cref="Lang"/>, keyed like <see cref="Patterns"/>, <see cref="Hats"/> and <see cref="Styles"/>.</summary>
@@ -56,6 +56,7 @@ public sealed partial class CatProfile
         ["solid"] = "Solid", ["tabby"] = "Tabby", ["calico"] = "Calico", ["tortie"] = "Tortoiseshell",
         ["siamese"] = "Pointed", ["tuxedo"] = "Tuxedo", ["spots"] = "Spotted",
         ["none"] = "None", ["bow"] = "Bow", ["party"] = "Party hat", ["flower"] = "Flower", ["crown"] = "Crown",
+        ["santa"] = "Santa hat", ["antlers"] = "Reindeer antlers", ["beanie"] = "Winter beanie",
         ["pixel"] = "Pixel", ["anime"] = "Anime",
     };
 
@@ -64,8 +65,45 @@ public sealed partial class CatProfile
         ["solid"] = "สีเดียว", ["tabby"] = "ลายสลิด", ["calico"] = "สามสี", ["tortie"] = "กระดองเต่า",
         ["siamese"] = "แต้มสี", ["tuxedo"] = "ทักซิโด้", ["spots"] = "ลายจุด",
         ["none"] = "ไม่มี", ["bow"] = "โบว์", ["party"] = "หมวกปาร์ตี้", ["flower"] = "ดอกไม้", ["crown"] = "มงกุฎ",
+        ["santa"] = "หมวกซานต้า", ["antlers"] = "เขากวาง", ["beanie"] = "หมวกไหมพรม",
         ["pixel"] = "พิกเซล", ["anime"] = "อนิเมะ",
     };
+
+    /// <summary>
+    /// Ready-made outfits in the current <see cref="Lang"/>: (key, name, hat, scarf, colour). <see cref="Wear"/> puts one on.
+    /// </summary>
+    public static (string Key, string Name, string Hat, bool Scarf, string Acc)[] Outfits =>
+        [.. OutfitList.Select(o => (o.Key, Lang.T(o.En, o.Th), o.Hat, o.Scarf, o.Acc))];
+
+    static readonly (string Key, string En, string Th, string Hat, bool Scarf, string Acc)[] OutfitList =
+    [
+        ("none", "No outfit", "ไม่แต่ง", "none", false, ""),
+        ("christmas", "Christmas", "คริสต์มาส", "santa", true, "#d8343b"),
+        ("reindeer", "Reindeer", "กวางเรนเดียร์", "antlers", true, "#2fa36b"),
+        ("winter", "Winter", "หน้าหนาว", "beanie", true, "#3d7bff"),
+        ("newyear", "New Year", "ปีใหม่", "party", false, "#7a4dff"),
+        ("spring", "Flower", "ดอกไม้", "flower", false, "#ff5fa2"),
+        ("ribbon", "Ribbon", "โบว์", "bow", false, "#ff5fa2"),
+        ("royal", "Royal", "ราชา", "crown", true, "#a3245f"),
+    ];
+
+    /// <summary>Puts on one of <see cref="Outfits"/> by key (hat, scarf and their colour); the coat, collar and name stay. False = unknown key.</summary>
+    public bool Wear(string key)
+    {
+        foreach (var o in OutfitList)
+        {
+            if (o.Key != key) continue;
+            Hat = o.Hat; Scarf = o.Scarf;
+            if (o.Acc.Length > 0) Acc = o.Acc;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>The key of the outfit this cat wears now, or null when it mixes its own.</summary>
+    [JsonIgnore]
+    public string? Wearing => OutfitList.Where(o => o.Hat == Hat && o.Scarf == Scarf && (o.Acc.Length == 0 || o.Acc.Equals(Acc, StringComparison.OrdinalIgnoreCase)))
+        .Select(o => o.Key).FirstOrDefault();
 
     /// <summary>Ready-made coat colours: (name in the current <see cref="Lang"/>, base, second).</summary>
     public static (string Name, string Base, string Second)[] Coats => Lang.IsThai ? CoatsTh : CoatsEn;

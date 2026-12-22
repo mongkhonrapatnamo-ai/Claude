@@ -176,7 +176,7 @@ public class WorldTests
     }
 
     [Fact]
-    public void Hovering_pets_and_purrs()
+    public void Stroking_pets_and_purrs_until_the_mouse_stops()
     {
         var w = NewWorld();
         var c = w.AddCat(new CatProfile(), x: 800);
@@ -184,14 +184,41 @@ public class WorldTests
         w.Step(.05);
         var box = c.Render().Box;
         double cx = (box.X0 + box.X1) / 2, cy = (box.Y0 + box.Y1) / 2;
-        Run(w, 1, 60, _ => { w.SetCursor(cx, cy); c.Render(); });
+        Run(w, 1, 60, t => { w.SetCursor(cx + 14 * Math.Sin(t * 7), cy); c.Render(); });
         Assert.Equal(CatState.Pet, c.State);
         Assert.True(w.IsPurring);
         Assert.Contains(w.DrainEvents(), e => e.Kind == CatEventKind.PurrStart);
-        w.SetCursor(10, 10);
-        Run(w, 2);
-        // After petting a cat may knead, which also purrs.
-        Assert.Equal(c.State == CatState.Knead, w.IsPurring);
+        // The hand stops but stays on the cat: that is not petting any more, and the cat goes on with its day.
+        Run(w, 2.2, 60, _ => { w.SetCursor(cx, cy); c.Render(); });
+        Assert.NotEqual(CatState.Pet, c.State);
+        Assert.Equal(c.State == CatState.Knead, w.IsPurring);     // after petting a cat may knead, which also purrs
+        Run(w, 20, 60, _ => { w.SetCursor(cx, cy); c.Render(); Assert.NotEqual(CatState.Pet, c.State); });
+    }
+
+    [Fact]
+    public void A_cat_that_walks_into_a_still_mouse_walks_on()
+    {
+        var w = NewWorld();
+        var c = w.AddCat(new CatProfile(), x: 700);
+        double my = 1032 - c.Hang * .5;
+        w.SetCursor(780, my);
+        w.Force(c, CatState.Walk);
+        c.Data.Tx = 900;
+        // The mouse trembles a little, and its place is rounded: that is not stroking either.
+        Run(w, 6, 60, t => { w.SetCursor(780 + (int)(t * 30) % 2, my); c.Render(); if (Math.Abs(c.X - 780) < 40) Assert.Equal(CatState.Walk, c.State); });
+        Assert.True(c.X > 860, $"stopped at {c.X}");
+    }
+
+    [Fact]
+    public void A_mouse_that_only_crosses_a_cat_does_not_stop_it()
+    {
+        var w = NewWorld();
+        var c = w.AddCat(new CatProfile(), x: 700);
+        w.Force(c, CatState.Walk);
+        c.Data.Tx = 1000;
+        c.Render();
+        Run(w, 3, 60, t => { double u = t % .5 / .5; w.SetCursor(300 + 900 * u, 1032 - c.Hang * .5); c.Render(); });
+        Assert.Equal(CatState.Walk, c.State);
     }
 
     [Fact]

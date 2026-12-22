@@ -83,6 +83,7 @@ public static class Sprites
     {
         ToyKind.Ball => Ball(t.R, t.Angle, deviceScale),
         ToyKind.Mouse => ToyMouse(t.R, t.Facing, Math.Abs(t.Vx) > 30 ? t.X : 0, deviceScale),
+        ToyKind.Bauble => Bauble(t.R, t.Look, t.Angle, deviceScale),
         _ => Yarn(t.R, t.Angle, t.Vx, deviceScale),
     };
 
@@ -95,6 +96,25 @@ public static class Sprites
         p.StrokeLine(-c * r * .82, -s * r * .82, c * r * .82, s * r * .82, BallStripe);
         p.FillCircle(-r * .35, -r * .4, r * .22, White, .65);
     });
+
+    /// <summary>A glass ball off the Christmas tree; its gold cap turns as it rolls. Anchor = centre.</summary>
+    public static Sprite Bauble(double r, int look, double angle, double deviceScale = 1) => Make(-r - 5, -r - 5, r + 5, r + 5, deviceScale, p =>
+    {
+        var (main, dark, light) = BaubleC[((look % BaubleC.Length) + BaubleC.Length) % BaubleC.Length];
+        double c = Math.Cos(angle), s = Math.Sin(angle);
+        (double, double) At(double x, double y) => (x * c - y * s, x * s + y * c);
+        p.FillPolygon([At(-r * .3, -r * 1.35), At(r * .3, -r * 1.35), At(r * .3, -r * .8), At(-r * .3, -r * .8)], CapC);
+        p.FillCircle(0, 0, r, dark);
+        p.FillCircle(-r * .08, -r * .1, r * .86, main);
+        var (hx, hy) = (-r * .34, -r * .38);
+        p.FillCircle(hx, hy, r * .3, light);
+        p.FillCircle(hx - r * .05, hy - r * .05, r * .14, White);
+    });
+
+    static readonly Rgb CapC = Rgb.Parse("#ffd34f");
+    static readonly (Rgb Main, Rgb Dark, Rgb Light)[] BaubleC =
+        [.. FestiveShapes.BaubleColors.Select(c => (Rgb.Parse(c.Main), Rgb.Parse(c.Dark), Rgb.Parse(c.Light)))];
+    static readonly Rgb SnowC = Rgb.Parse("#ffffff"), SnowEdge = Rgb.Parse("#b3c8e8");
 
     /// <summary>The grey toy mouse with a pink tail, facing ±1. <paramref name="wiggle"/> (any changing number) swings the tail. Anchor = centre.</summary>
     public static Sprite ToyMouse(double r, int facing, double wiggle = 0, double deviceScale = 1) => Make(-r * 2.8, -r * 1.1, r * 2.8, r + 2, deviceScale, p =>
@@ -150,13 +170,118 @@ public static class Sprites
     /// Furniture behind the cats, as pixel art. Anchor = the item's foot (<see cref="Decor.X"/>, <see cref="Decor.Y"/>).
     /// <paramref name="time"/> (e.g. <see cref="CatWorld.Time"/>) swings the hanging pom-poms and the grass.
     /// </summary>
-    public static Sprite DecorBack(Decor d, double deviceScale = 1, double time = 0) => DecorShapes.Back(d.Kind, time, d.Shake).ToSprite(d.Pixel * deviceScale);
+    public static Sprite DecorBack(Decor d, double deviceScale = 1, double time = 0)
+    {
+        var s = DecorShapes.Back(d, time).ToSprite(d.Pixel * deviceScale);
+        d.World?.Snow.Fit(d, s, deviceScale, front: false);
+        return s;
+    }
 
     /// <summary>
-    /// The part of the furniture in front of the cat inside (the box's front), or null. Draw it over <see cref="Decor.Occupant"/>
-    /// only, e.g. into that cat's frame with <see cref="CatFrame.Draw"/>. Same anchor as <see cref="DecorBack"/>.
+    /// The part of the furniture in front of the cat inside (the front of the box or present, the lower boughs of the Christmas
+    /// tree), or null. Draw it over <see cref="Decor.Occupant"/> only, e.g. into that cat's frame with <see cref="CatFrame.Draw"/>.
+    /// Same anchor and <paramref name="time"/> as <see cref="DecorBack"/>.
     /// </summary>
-    public static Sprite? DecorFront(Decor d, double deviceScale = 1) => DecorShapes.Front(d.Kind)?.ToSprite(d.Pixel * deviceScale);
+    public static Sprite? DecorFront(Decor d, double deviceScale = 1, double time = 0)
+    {
+        if (DecorShapes.Front(d, time)?.ToSprite(d.Pixel * deviceScale) is not { } s) return null;
+        d.World?.Snow.Fit(d, s, deviceScale, front: true);
+        return s;
+    }
+
+    /// <summary>
+    /// A cable with coloured fairy lights, <paramref name="width"/> world units long and 34 high, to hang along the top of the screen,
+    /// a dock or a widget. Anchor = its top left corner. Each bulb blinks by <paramref name="time"/>; redrawing it 5 times a second is enough.
+    /// </summary>
+    public static Sprite Lights(double width, double deviceScale = 1, double time = 0)
+    {
+        if (!(deviceScale > 0)) deviceScale = 1;
+        double f = 2 * deviceScale;
+        var (src, w, h) = FestiveShapes.Lights(Math.Max(8, (int)Math.Round(width / 2)), time);
+        int dw = Math.Max(1, (int)Math.Round(w * f)), dh = Math.Max(1, (int)Math.Round(h * f));
+        var px = new uint[dw * dh];
+        for (int y = 0; y < dh; y++)
+        {
+            int sy = Math.Min(h - 1, (int)(y / f));
+            for (int x = 0; x < dw; x++) px[y * dw + x] = src[sy * w + Math.Min(w - 1, (int)(x / f))];
+        }
+        return new Sprite { Pixels = px, Width = dw, Height = dh };
+    }
+
+    /// <summary>
+    /// The snow lying on a surface. Anchor = the left end of its line (<see cref="SnowBank.X"/>, <see cref="SnowBank.Y"/>). Draw snow on
+    /// windows and widgets first, then the furniture, bowl and toys, then snow on the ground, then the cats (their paws are covered in
+    /// <see cref="Cat.Render"/>). The same picture comes back until <see cref="SnowBank.Version"/> changes, and its pixels are reused then.
+    /// </summary>
+    public static Sprite Snow(SnowBank bank, double deviceScale = 1) => bank.Sprite(deviceScale > 0 ? deviceScale : 1);
+
+    static readonly Dictionary<(int, int, int, int), Sprite> _flakes = [];
+    static readonly string[] Star = ["..#..", "#.#.#", ".###.", "#####", ".###.", "#.#.#", "..#.."];
+
+    /// <summary>A falling flake at full strength (fade it by <see cref="SnowFlake.Alpha"/>). Anchor = its middle. Reused between flakes.</summary>
+    public static Sprite Flake(SnowFlake f, SnowStyle style = SnowStyle.Pixel, double deviceScale = 1)
+    {
+        if (!(deviceScale > 0)) deviceScale = 1;
+        int size = (int)Math.Round(f.Size * (style == SnowStyle.Pixel ? 1 : 2));
+        var key = ((int)style, size, f.Crystal ? 1 : 0, (int)Math.Round(deviceScale * 100));
+        lock (_flakes)
+        {
+            if (_flakes.TryGetValue(key, out var old)) return old;
+            if (_flakes.Count > 200) _flakes.Clear();
+            Sprite s;
+            if (f.Crystal && style == SnowStyle.Pixel)
+            {
+                double u = 1.6;
+                s = Make(-u * 3, -u * 4, u * 3, u * 4, deviceScale, p =>
+                {
+                    for (int y = 0; y < 7; y++)
+                        for (int x = 0; x < 5; x++)
+                            if (Star[y][x] == '#')
+                            {
+                                double x0 = (x - 2.5) * u, y0 = (y - 3.5) * u;
+                                p.FillPolygon([(x0, y0), (x0 + u, y0), (x0 + u, y0 + u), (x0, y0 + u)], (x + y) % 2 == 0 ? SnowC : FlakeBlue);
+                            }
+                });
+            }
+            else if (f.Crystal)
+            {
+                double r = size * .75;
+                s = Make(-r - 1, -r - 1, r + 1, r + 1, deviceScale, p =>
+                {
+                    p.LineWidth = Math.Max(.7, r * .2);
+                    for (int i = 0; i < 6; i++)
+                    {
+                        double a = i * Math.PI / 3, c = Math.Cos(a), n = Math.Sin(a);
+                        p.StrokeLine(0, 0, c * r, n * r, SnowC);
+                        foreach (int q in new[] { -1, 1 })
+                        {
+                            double b = a + q * .75;
+                            p.StrokeLine(c * r * .55, n * r * .55, c * r * .55 + Math.Cos(b) * r * .34, n * r * .55 + Math.Sin(b) * r * .34, SnowC);
+                        }
+                    }
+                });
+            }
+            else if (style == SnowStyle.Pixel)
+            {
+                double r = Math.Max(1, size) / 2.0;
+                s = Make(-r - 1, -r - 1, r + 1, r + 1, deviceScale, p =>
+                {
+                    p.FillPolygon([(-r, -r), (r, -r), (r, r + .8), (-r, r + .8)], SnowEdge, .75);
+                    p.FillPolygon([(-r, -r), (r, -r), (r, r), (-r, r)], SnowC);
+                });
+            }
+            else
+            {
+                double r = size / 4.0;
+                s = Make(-r * 1.7 - 1, -r * 1.7 - 1, r * 1.7 + 1, r * 1.7 + 1, deviceScale, p =>
+                    p.FillRadial(0, 0, r * 1.7, d => (SnowC, d < .45 ? 1 : 1 - (d - .45) / .55)));
+            }
+            _flakes[key] = s;
+            return s;
+        }
+    }
+
+    static readonly Rgb FlakeBlue = Rgb.Parse("#dbe8fb");
 
     /// <summary>A preview of a kind of furniture for a menu (one decor pixel = <paramref name="pixel"/> device pixels).</summary>
     public static Sprite DecorIcon(DecorKind kind, double pixel = 1) => DecorShapes.Back(kind, 0).ToSprite(pixel);
@@ -198,6 +323,25 @@ public static class Sprites
                 {
                     p.LineWidth = h * .16;
                     p.StrokePolyline([(0, -h), (w, -h), (0, 0), (w, 0)], ZC, a);
+                });
+            }
+            case ParticleKind.Snow:
+            {
+                double r = 3 * q.Size;
+                return Make(-r, -r, r, r, deviceScale, p =>
+                {
+                    p.FillPolygon([(-r * .75, -r * .75), (r * .75, -r * .75), (r * .75, r * .75), (-r * .75, r * .75)], SnowEdge, Math.Min(1, a * 1.6));
+                    p.FillPolygon([(-r * .75, -r * .75), (r * .75, -r * .75), (r * .75, r * .3), (-r * .75, r * .3)], SnowC, Math.Min(1, a * 1.6));
+                });
+            }
+            case ParticleKind.Spark:
+            {
+                double r = 5.5 * q.Size, k = r * .26;
+                var col = q.Tint >= BaubleC.Length ? CapC : BaubleC[Math.Max(0, q.Tint)].Main;
+                return Make(-r, -r, r, r, deviceScale, p =>
+                {
+                    p.FillPolygon([(0, -r), (k, -k), (r, 0), (k, k), (0, r), (-k, k), (-r, 0), (-k, -k)], col, Math.Min(1, a * 1.8));
+                    p.FillCircle(0, 0, k * .9, White, Math.Min(1, a * 1.8));
                 });
             }
             default:

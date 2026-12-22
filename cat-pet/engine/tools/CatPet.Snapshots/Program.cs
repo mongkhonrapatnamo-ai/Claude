@@ -10,6 +10,7 @@ if (args.Length > 0 && args[0] == "--import") { ImportTool.Run(args[1..]); retur
 if (args.Length > 0 && args[0] == "--recolor") { RecolorTool.Run(args[1..]); return; }
 if (args.Length > 0 && args[0] == "--colors") { ColorSheet.Write(args[1], args[2], args.Length > 3 && args[3] == "all"); return; }
 if (args.Length > 0 && args[0] == "--outfits") { OutfitTool.Write(args[1], args[2]); return; }
+if (args.Length > 0 && args[0] == "--xmas-art") { XmasArt.Write(args[1], args[2]); return; }
 if (args.Length > 0 && args[0] == "--reel") { ReelScene.Write(args[1], args[2]); return; }
 if (args.Length > 0 && args[0] == "--eat") { ReelScene.WriteEat(args[1], args[2]); return; }
 if (args.Length > 0 && args[0] == "--grass") { ReelScene.WriteGrass(args[1], args[2]); return; }

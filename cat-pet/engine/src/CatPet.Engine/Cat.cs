@@ -4,13 +4,13 @@ namespace CatPet.Engine;
 public sealed class Cat
 {
     internal readonly CatWorld World;
-    CatProfile _profile;
+    CatProfile _profile, _worn;
 
     internal Cat(CatWorld world, CatProfile profile, int id)
     {
         World = world;
         Id = id;
-        _profile = profile.Sanitized();
+        _profile = _worn = profile.Sanitized();
         Refresh();
     }
 
@@ -54,6 +54,7 @@ public sealed class Cat
         "Meowing", "Kneading", "Stalking", "Jumping up", "Jumping down", "Eating", "Playing with a toy",
         "Chasing the laser", "Following the mouse", "Coming over", "Purring", "Being held", "Falling",
         "Playing with the wand", "Off to a favourite spot", "Scratching", "Nibbling cat grass",
+        "Playing with the Christmas tree", "Hiding in the present", "Playing in the snow",
     ];
 
     static readonly string[] LabelsTh =
@@ -62,6 +63,7 @@ public sealed class Cat
         "ร้องเหมียว", "นวดแป้ง ย่ำเท้าไปมา", "ซุ่มตะครุบ", "กระโดดขึ้น", "กระโดดลง", "กินข้าว", "เล่นของเล่น",
         "ไล่จุดเลเซอร์", "เดินตามเมาส์", "เดินมาหา", "อ้อน ครางครืด ๆ", "ถูกอุ้มอยู่", "ร่วงลงมา",
         "เล่นไม้ตกแมว", "ไปที่โปรด", "ลับเล็บ", "แทะหญ้าแมว",
+        "เล่นต้นคริสต์มาส", "ซ่อนในกล่องของขวัญ", "เล่นหิมะ",
     ];
 
     // ---- internal state (mirrors the prototype's cat object) ----
@@ -73,6 +75,8 @@ public sealed class Cat
     internal double Odo;
     /// <summary>World units per art pixel for movement and size (K) and for drawing (RenderK; differs only for sprite packs).</summary>
     internal double K, RenderK, Half, Hang;
+    /// <summary>How far the mouse has stroked the cat lately, and when it last did.</summary>
+    internal double Stroked, StrokeT = -9;
     internal double Vx, Vy, T, Dur, AirT, LandT, Blink, BlinkT, EarT, Ear, Hover, PetT = -9, Moving;
     internal V2 Look = new(.4, 0);
     internal CatState? After;
@@ -84,16 +88,21 @@ public sealed class Cat
     internal bool KeepState;
     /// <summary>World time before which the cat does not choose a box again.</summary>
     internal double NoBoxUntil = -99;
-    /// <summary>World time the cat was last at the cat grass.</summary>
-    internal double GrassT = -60;
+    /// <summary>World time the cat was last at the cat grass, and last played in the snow.</summary>
+    internal double GrassT = -60, SnowT = -90;
+    /// <summary>Snow that has settled on it (0..1), how deep it has dived in (world units), and where it left its last paw print (<see cref="Odo"/>).</summary>
+    internal double SnowOn, Sunk, PrintAt;
+    /// <summary>Out of sight in a present with the lid shut.</summary>
+    public bool IsHidden => State == CatState.Hide && T > .4 && InBox is { Kind: DecorKind.Gift };
     readonly CatFrame _frame = new();
 
     internal void Refresh()
     {
+        _worn = World.Dressed(this, _profile);
         D = Dims.Of(_profile);
-        Pal = new Palette(_profile);
+        Pal = new Palette(_worn);
         var pack = World.Models.Get(_profile.Model);
-        Skin = pack is { IsSprite: true } ? new SpriteSkin(pack, Pal, _profile) : null;
+        Skin = pack is { IsSprite: true } ? new SpriteSkin(pack, Pal, _worn) : null;
         bool smooth = Skin is { } sk ? sk.Pack.Smooth : _profile.IsAnime;
         int m = Skin is { } sk2 ? sk2.Pack.Scale : _profile.IsAnime ? 4 : 1;
         if (Ras is null || Ras.M != m) Ras = new Raster(m);
@@ -117,6 +126,14 @@ public sealed class Cat
     /// </summary>
     public CatFrame Render(double deviceScale = 1)
     {
+        if (IsHidden && InBox is { } gift)
+        {
+            // Nothing to see but the present; clicking or stroking that finds the cat.
+            Ras.Clear();
+            Renderer.Compose(Ras, RenderK, Facing, X, Y, deviceScale, false, _frame);
+            Box = _frame.Box = new RectD(gift.X - gift.Width / 2, gift.Y - gift.Height, gift.X + gift.Width / 2, gift.Y);
+            return _frame;
+        }
         if (Skin is { } skin)
         {
             var pack = skin.Pack;
@@ -130,13 +147,15 @@ public sealed class Cat
             var (dx, dy) = anim.Offsets is { } off && i < off.Length ? off[i] : (0, 0);
             Ras.Clear();
             Ras.Blit(skin.Frame(anim, i), pack.CellW, pack.CellH, pack.AnchorX - dx, pack.AnchorY - dy);
-            Renderer.Compose(Ras, RenderK, Facing * pack.Faces, X, Y, deviceScale, pack.Smooth, _frame);
+            Renderer.Compose(Ras, RenderK, Facing * pack.Faces, X, Y + Sunk, deviceScale, pack.Smooth, _frame);
+            World.Snow.Cover(this, _frame);
             Box = _frame.Box;
             return _frame;
         }
         var pose = World.PoseOf(this);
-        Renderer.Draw(Ras, _profile, D, Pal, pose);
-        Renderer.Compose(Ras, K, Facing, X, Y, deviceScale, _profile.IsAnime, _frame);
+        Renderer.Draw(Ras, _worn, D, Pal, pose);
+        Renderer.Compose(Ras, K, Facing, X, Y + Sunk, deviceScale, _profile.IsAnime, _frame);
+        World.Snow.Cover(this, _frame);
         Box = _frame.Box;
         return _frame;
     }

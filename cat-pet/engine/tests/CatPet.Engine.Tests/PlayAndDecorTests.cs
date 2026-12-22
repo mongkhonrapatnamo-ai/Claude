@@ -436,11 +436,13 @@ public class PlayAndDecorTests
             var d = w.AddDecor(k)!;
             var back = Sprites.DecorBack(d, 2, 1.3);
             var size = (W: d.Width / d.Pixel, H: d.Height / d.Pixel);
-            Assert.Equal((size.H + 2) * d.Pixel * 2, back.Height, 1);
+            // A present's bow and its flying lid need room beyond the present itself.
+            if (k == DecorKind.Gift) Assert.True(back.Height > (size.H + 2) * d.Pixel * 2);
+            else Assert.Equal((size.H + 2) * d.Pixel * 2, back.Height, 1);
             Assert.True(Opaque(back) > back.Width * back.Height / 6, k.ToString());
             Assert.Equal(back.Height - d.Pixel * 2, back.AnchorY, 6);
             Assert.Equal(back.Width / 2.0, back.AnchorX, 6.1);
-            Assert.Equal(k == DecorKind.Box, Sprites.DecorFront(d) is not null);
+            Assert.Equal(k is DecorKind.Box or DecorKind.Gift or DecorKind.XmasTree, Sprites.DecorFront(d) is not null);
             Assert.True(Opaque(Sprites.DecorIcon(k, 2)) > 0);
         }
         var box = w.Furniture.First(d => d.Kind == DecorKind.Box);

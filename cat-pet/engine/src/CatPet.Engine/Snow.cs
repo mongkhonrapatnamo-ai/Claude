@@ -1,0 +1,692 @@
+namespace CatPet.Engine;
+
+/// <summary>How the snow is drawn: pixel blocks like the pixel cats, or soft and round.</summary>
+public enum SnowStyle { Pixel, Soft }
+
+/// <summary>One falling flake, in world units. Draw it on top of everything, on a layer clicks go through.</summary>
+public sealed class SnowFlake
+{
+    public double X { get; internal set; }
+    public double Y { get; internal set; }
+    /// <summary>Width, 2..7.</summary>
+    public double Size { get; internal set; }
+    /// <summary>0 = far away, small and slow; 2 = near.</summary>
+    public int Layer { get; internal set; }
+    /// <summary>A six-pointed crystal instead of a dot (about one in twelve).</summary>
+    public bool Crystal { get; internal set; }
+    /// <summary>0..1.</summary>
+    public double Alpha { get; internal set; }
+    internal double Fall, Phase, Sway, Fresh;
+    /// <summary>It settles on window tops; the others pass in front of them.</summary>
+    internal bool Settles;
+}
+
+/// <summary>
+/// The snow lying on one surface: a depth for every few units along it. Cats and toys press trails into it, and new snow fills
+/// them again. Draw it with <see cref="Sprites.Snow"/>: first the snow on windows and widgets, then the furniture, bowl and toys, then
+/// the snow on the ground (<see cref="IsGround"/>), then the cats.
+/// </summary>
+public sealed class SnowBank
+{
+    internal SnowBank(string id, SurfaceKind kind) { Id = id; Kind = kind; }
+
+    /// <summary>The surface it lies on (<see cref="Surface.Id"/>, or "ground:N").</summary>
+    public string Id { get; }
+    public SurfaceKind Kind { get; }
+    /// <summary>On the ground: draw it over the furniture, so that stands in the snow. Snow on windows goes behind the furniture.</summary>
+    public bool IsGround => Kind == SurfaceKind.Ground;
+    /// <summary>The left end of the surface, and its line.</summary>
+    public double X { get; internal set; }
+    public double Y { get; internal set; }
+    public double Width { get; internal set; }
+    /// <summary>Goes up when the picture changes.</summary>
+    public int Version { get; internal set; }
+
+    /// <summary>World units per column.</summary>
+    internal double Step = 3;
+    /// <summary>Usual depth.</summary>
+    internal double Deep;
+    /// <summary>The depth of each column now, and the depth it fills up to.</summary>
+    internal float[] H = [], Goal = [];
+    internal double Age;
+    internal SnowStyle Style;
+    int _look;
+
+    /// <summary>How deep the snow is at x (0 outside).</summary>
+    public double DepthAt(double x)
+    {
+        int i = (int)Math.Floor((x - X) / Step);
+        return i >= 0 && i < H.Length ? H[i] : 0;
+    }
+
+    /// <summary>The deepest it is anywhere.</summary>
+    public double MaxDepth => H.Length == 0 ? 0 : H.Max();
+
+    /// <summary>Counts a new version when some column looks different.</summary>
+    internal void Touch()
+    {
+        double q = Style == SnowStyle.Pixel ? Step : .4;
+        int look = H.Length;
+        foreach (float h in H) look = look * 31 + (int)Math.Round(h / q);
+        if (look == _look) return;
+        _look = look;
+        Version++;
+    }
+
+    // ------------------------------------------------------------------ painting
+
+    static uint Hex(string s) { var c = Rgb.Parse(s); return 0xFF000000u | (uint)c.R << 16 | (uint)c.G << 8 | (uint)c.B; }
+    static readonly uint Rim = Hex("#a9c1e4"), Top = Hex("#ffffff"), Bright = Hex("#f3f8ff"), Mid = Hex("#e3edfb"), Low = Hex("#d2e0f5"), Foot = Hex("#bccfeb");
+
+    static uint Hash(int x, int y) => ((uint)(x * 374761393 + y * 668265263) ^ 0x2545F491u) * 1274126177u >> 15;
+
+    /// <summary>Top of the snow above the line, in world units, at a device column (soft look: smoothed between columns).</summary>
+    double SoftTop(double wx)
+    {
+        double u = (wx - X) / Step - .5;
+        int i = (int)Math.Floor(u);
+        double At(int k) => k < 0 || k >= H.Length ? 0 : (H[k] * 2 + (k > 0 ? H[k - 1] : H[k]) + (k + 1 < H.Length ? H[k + 1] : H[k])) / 4;
+        double f = u - i; f = f * f * (3 - 2 * f);
+        return At(i) * (1 - f) + At(i + 1) * f;
+    }
+
+    /// <summary>How <see cref="Paint"/> treats the picture: all of the snow, only over what is there (the paws of a cat standing in it),
+    /// or a hole where the snow is (furniture in front of a cat, drawn after the snow).</summary>
+    internal enum Mode { All, Over, Hole }
+
+    /// <summary>Paints the snow into a picture whose top left pixel is at the device pixel (left, top).</summary>
+    internal void Paint(uint[] px, int w, int h, int left, int top, double ds, Mode mode)
+    {
+        bool onlyOver = mode != Mode.All;
+        if (H.Length == 0) return;
+        int line = M.Round(Y * ds) - top;                      // the row just below the snow
+        int x0 = Math.Max(0, (int)Math.Floor(X * ds) - left - 1), x1 = Math.Min(w - 1, (int)Math.Ceiling((X + Width) * ds) - left + 1);
+        for (int x = x0; x <= x1; x++)
+        {
+            double wx = (left + x + .5) / ds;
+            if (Style == SnowStyle.Pixel)
+            {
+                int col = (int)Math.Floor((wx - X) / Step);
+                if (col < 0 || col >= H.Length) continue;
+                int n = (int)Math.Round(H[col] / Step);
+                if (n <= 0) continue;
+                int nl = col > 0 ? (int)Math.Round(H[col - 1] / Step) : 0, nr = col + 1 < H.Length ? (int)Math.Round(H[col + 1] / Step) : 0;
+                int rows = (int)Math.Ceiling((n + 1) * Step * ds);
+                for (int y = Math.Max(0, line - rows); y < line && y < h; y++)
+                {
+                    int row = (int)Math.Floor((line - y - .5) / ds / Step), q = n - 1 - row;
+                    if (q < -1) continue;
+                    int k = y * w + x;
+                    if (onlyOver && px[k] >> 24 < 40) continue;
+                    if (mode == Mode.Hole) { px[k] = 0; continue; }
+                    uint c;
+                    if (q == -1) c = Rim;
+                    else if (row == 0 && n > 1) c = Foot;
+                    else if (q == 0) c = nl > n + 1 || nr > n + 1 ? Mid : Top;
+                    else
+                    {
+                        uint z = Hash(col, row) % 29;
+                        c = q == 1 ? Bright : q == 2 ? Mid : Low;
+                        if (z == 0) c = Top; else if (z == 1) c = Foot;
+                    }
+                    px[k] = c;
+                }
+                continue;
+            }
+            double t = SoftTop(wx);
+            if (t < .3) continue;
+            double tops = line - t * ds;
+            for (int y = Math.Max(0, (int)Math.Floor(tops)); y < line && y < h; y++)
+            {
+                int k = y * w + x;
+                if (onlyOver && px[k] >> 24 < 40) continue;
+                if (mode == Mode.Hole) { if (y >= tops) px[k] = 0; continue; }
+                double cover = Math.Clamp(y + 1 - tops, 0, 1), d = Math.Clamp((y + .5 - tops) / ds, 0, 30);
+                double g = Math.Clamp(d / 15, 0, 1);
+                double r = M.Lerp(255, 205, g), gg = M.Lerp(255, 220, g), b = M.Lerp(255, 244, g);
+                if (d < 1.1) { r = M.Lerp(214, 255, d / 1.1); gg = M.Lerp(227, 255, d / 1.1); b = 250; }   // a fine edge, so it shows on white too
+                uint a = (uint)Math.Round(255 * cover), ia = 255 - a, o = px[k];
+                uint Ch(double v, int sh) => Math.Min(255u, (uint)(v * cover) + ((o >> sh & 255) * ia + 127) / 255) << sh;
+                px[k] = Math.Min(255u, a + ((o >> 24) * ia + 127) / 255) << 24 | Ch(r, 16) | Ch(gg, 8) | Ch(b, 0);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Clears what lies below the line wherever there is snow: the bottom outline of paws and furniture would show under it.
+    /// </summary>
+    internal void CutBelow(uint[] px, int w, int h, int left, int top, double ds)
+    {
+        int line = Math.Clamp(M.Round(Y * ds) - top, 0, h);
+        for (int x = 0; x < w; x++)
+            if (DepthAt((left + x + .5) / ds) > Step * .5)
+                for (int y = line; y < h; y++) px[y * w + x] = 0;
+    }
+
+    Sprite? _sprite;
+    (int Version, double Ds, double Width, SnowStyle Style, double Frac) _drawn;
+
+    internal Sprite Sprite(double ds)
+    {
+        int room = (int)Math.Ceiling((Deep * 1.7 + 4 * Step) * ds), w = (int)Math.Ceiling(Width * ds) + 2;
+        double frac = X * ds - M.Round(X * ds);
+        var now = (Version, ds, Width, Style, Math.Round(frac, 3));
+        if (_sprite is { } old && old.Width == w && old.Height == room && now == _drawn) return old;
+        var px = _sprite is { } o && o.Pixels.Length == w * room ? o.Pixels : new uint[w * room];
+        Array.Clear(px);
+        // One column of margin; the bottom row is the row just above the line.
+        Paint(px, w, room, M.Round(X * ds) - 1, M.Round(Y * ds) - room, ds, Mode.All);
+        _drawn = now;
+        return _sprite = new Sprite { Pixels = px, Width = w, Height = room, AnchorX = 1, AnchorY = room };
+    }
+}
+
+/// <summary>
+/// Snow on the desktop (<see cref="CatWorld.Snow"/>): flakes fall, snow settles on the ground and on window tops, and cats wade
+/// through it, leaving trails that fill again. Turned off, the flakes fade in a second and the banks melt in about ten.
+/// </summary>
+public sealed class SnowField
+{
+    readonly CatWorld _w;
+    readonly List<SnowFlake> _flakes = [];
+    readonly Dictionary<string, SnowBank> _banks = [];
+    bool _on;
+    int _amount = 120;
+    double _depth = 1, _check;
+    SnowStyle _style;
+
+    internal SnowField(CatWorld world) => _w = world;
+
+    /// <summary>Lets it snow, or stop.</summary>
+    public bool On { get => _on; set => _on = value; }
+
+    /// <summary>How many flakes fall on a 1920 × 1080 screen, 50..400.</summary>
+    public int Amount { get => _amount; set => _amount = Math.Clamp(value, 50, 400); }
+
+    /// <summary>How deep the snow gets, 0.3..1.6 (1 = 18 units on the ground, 10 on windows).</summary>
+    public double Depth
+    {
+        get => _depth;
+        set { _depth = double.IsFinite(value) ? M.Clamp(value, .3, 1.6) : 1; foreach (var b in _banks.Values) Shape(b); }
+    }
+
+    /// <summary>Pixel blocks (for the pixel cats) or a soft look.</summary>
+    public SnowStyle Style { get => _style; set { _style = value; foreach (var b in _banks.Values) { b.Style = value; b.Touch(); } } }
+
+    /// <summary>Whether it settles on windows, widgets, the dock and the island too, not only on the ground.</summary>
+    public bool OnWindows { get; set; } = true;
+
+    /// <summary>How heavily it is falling right now, 0..1.</summary>
+    public double Level { get; private set; }
+
+    public IReadOnlyList<SnowFlake> Flakes => _flakes;
+
+    /// <summary>The snow lying about, one bank per surface.</summary>
+    public IReadOnlyCollection<SnowBank> Banks => _banks.Values;
+
+    /// <summary>True while flakes fall, or snow is growing or melting.</summary>
+    public bool IsMoving => _flakes.Count > 0 || (_banks.Count > 0 && !_on);
+
+    double DeepOn(SurfaceKind k) => _w.Scale * _depth * k switch { SurfaceKind.Ground => 18, SurfaceKind.Window => 10, SurfaceKind.Island => 6, _ => 9 };
+
+    // ------------------------------------------------------------------ banks
+
+    static double Value(int i, int salt) => ((uint)(i * 374761393 + salt * 668265263) * 1274126177u >> 12 & 1023) / 1023.0;
+
+    static double Wave(double x, int salt)
+    {
+        int i = (int)Math.Floor(x);
+        double f = x - i; f = f * f * (3 - 2 * f);
+        return Value(i, salt) * (1 - f) + Value(i + 1, salt) * f;
+    }
+
+    /// <summary>The wavy outline a bank fills up to; it thins out at the ends of windows.</summary>
+    void Shape(SnowBank b)
+    {
+        b.Step = 3 * _w.Scale;
+        b.Deep = DeepOn(b.Kind);
+        b.Style = _style;
+        int n = Math.Max(1, (int)Math.Floor(b.Width / b.Step));
+        if (b.H.Length != n) Array.Resize(ref b.H, n);
+        b.Goal = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            double x = i * 3, v = b.Deep * (.72 + .36 * Wave(x / 52, 3) + .16 * (Wave(x / 15, 8) - .5));
+            if (b.Kind != SurfaceKind.Ground)
+            {
+                double end = (Math.Min(i, n - 1 - i) + .6) * 3 / 12;
+                if (end < 1) v *= Math.Sqrt(end);
+            }
+            b.Goal[i] = (float)v;
+        }
+    }
+
+    internal void Step(double dt)
+    {
+        if (!_on && Level <= 0 && _banks.Count == 0) return;
+        Level = _on ? Math.Min(1, Level + dt / 1.6) : Math.Max(0, Level - dt);
+        StepBanks(dt);
+        foreach (var c in _w.Cats) StepCat(c, dt);
+        foreach (var t in _w.Toys) PressToy(t);
+        StepFlakes(dt);
+        // Several small changes a second are enough for the picture.
+        _check -= dt;
+        if (_check > 0) return;
+        _check = 1 / 30.0;
+        foreach (var b in _banks.Values) b.Touch();
+    }
+
+    void StepBanks(double dt)
+    {
+        var here = new HashSet<string>();
+        if (_on)
+            foreach (var s in _w.Surfs)
+            {
+                if (s.Decor is not null || (!s.IsGround && !OnWindows)) continue;
+                here.Add(s.Id);
+                if (!_banks.TryGetValue(s.Id, out var b))
+                {
+                    b = new SnowBank(s.Id, s.Kind) { X = s.EdgeX0, Y = s.Y, Width = s.Width };
+                    Shape(b);
+                    if (_w.ReducedMotion) Array.Copy(b.Goal, b.H, b.H.Length);
+                    _banks[s.Id] = b;
+                }
+            }
+        foreach (var b in _banks.Values.ToArray())
+        {
+            if (_w.FindSpan(b.Id) is not { } s || (!OnWindows && !s.IsGround))
+            {
+                // The window closed: its snow comes down as powder.
+                Spill(b, 1);
+                _banks.Remove(b.Id);
+                continue;
+            }
+            double dx = s.EdgeX0 - b.X, dy = s.Y - b.Y;
+            bool resized = Math.Abs(s.Width - b.Width) > .5 || Math.Abs(b.Step - 3 * _w.Scale) > 1e-9;
+            if (!s.IsGround && Math.Abs(dx) + Math.Abs(dy) > 14 && b.MaxDepth > 3)
+            {
+                // Shaken off by a window that is dragged quickly.
+                Spill(b, .35);
+                for (int i = 0; i < b.H.Length; i++) b.H[i] *= .72f;
+            }
+            b.X = s.EdgeX0; b.Y = s.Y; b.Width = s.Width;
+            if (resized) Shape(b);
+            b.Age += dt;
+            if (_on)
+            {
+                // Quickly at first; later a trail takes about a minute to fill.
+                double r = b.Deep * dt * (b.Age < 26 ? 1 / 21.0 : 1 / 46.0) * Math.Max(.3, Level);
+                for (int i = 0; i < b.H.Length; i++)
+                {
+                    float h = b.H[i], g = b.Goal[i];
+                    if (h < g) b.H[i] = Math.Min(g, h + (float)(r * (.55 + .9 * Value(i, 21))));
+                    else if (h > g) b.H[i] = Math.Max(g, h - (float)(dt * 1.2));
+                }
+            }
+            else
+            {
+                double r = b.Deep * dt / 10;
+                bool any = false;
+                for (int i = 0; i < b.H.Length; i++)
+                {
+                    b.H[i] = Math.Max(0, b.H[i] - (float)(r * (.7 + .7 * Value(i, 5))));
+                    any |= b.H[i] > 0;
+                }
+                if (!any) _banks.Remove(b.Id);
+            }
+        }
+    }
+
+    void Spill(SnowBank b, double part)
+    {
+        if (_w.ReducedMotion || b.MaxDepth < 1.5) return;
+        int n = (int)Math.Min(26, b.Width / 22 * part + 2);
+        for (int i = 0; i < n; i++)
+            _w.Flurry(b.X + _w.Rng.NextDouble() * b.Width, b.Y - 2, 1, 0, 20, .9);
+    }
+
+    /// <summary>The bank a cat stands in: that of its surface, or for a cat in the air one its paws are passing through.</summary>
+    SnowBank? BankOf(Cat c)
+    {
+        if (_banks.Count == 0) return null;
+        if (!c.IsAirborne && c.State != CatState.Held) return _banks.GetValueOrDefault(_w.SurfOf(c).Id);
+        SnowBank? best = null;
+        foreach (var b in _banks.Values)
+            if (c.X >= b.X && c.X <= b.X + b.Width && c.Y <= b.Y + 1 && c.Y > b.Y - b.Deep * 1.4 && (best is null || b.Y < best.Y)) best = b;
+        return best;
+    }
+
+    /// <summary>Lowers the snow between x0 and x1 toward a share of its usual depth.</summary>
+    static void Press(SnowBank b, double x0, double x1, double keep, double most)
+    {
+        int i0 = Math.Max(0, (int)Math.Floor((x0 - b.X) / b.Step)), i1 = Math.Min(b.H.Length - 1, (int)Math.Floor((x1 - b.X) / b.Step));
+        double mid = (x0 + x1) / 2, half = Math.Max(1, (x1 - x0) / 2);
+        for (int i = i0; i <= i1; i++)
+        {
+            double u = Math.Abs(b.X + (i + .5) * b.Step - mid) / half;      // a trough with rounded sides
+            double to = b.Goal[i] * M.Lerp(keep, Math.Min(1, keep + .35), Math.Max(0, u - .7) / .3);
+            if (b.H[i] > to) b.H[i] = (float)Math.Max(to, b.H[i] - most);
+        }
+    }
+
+    static void Heap(SnowBank b, double x0, double x1, double add, double over)
+    {
+        int i0 = Math.Max(0, (int)Math.Floor((x0 - b.X) / b.Step)), i1 = Math.Min(b.H.Length - 1, (int)Math.Floor((x1 - b.X) / b.Step));
+        for (int i = i0; i <= i1; i++) b.H[i] = (float)Math.Min(Math.Max(b.H[i], b.Goal[i] + over), b.H[i] + add);
+    }
+
+    void StepCat(Cat c, double dt)
+    {
+        bool rests = !c.IsAirborne && c.Moving <= 0 && c.State is CatState.Sit or CatState.Loaf or CatState.Sleep or CatState.Idle or CatState.Knead;
+        if (rests && Level > .5 && !_w.ReducedMotion && c.InBox is not { Kind: DecorKind.Gift }) c.SnowOn = Math.Min(1, c.SnowOn + dt / 34);
+        else if (c.SnowOn > 0 && (c.IsAirborne || c.Moving > 0 || !_on || c.State is CatState.Held or CatState.Pet or CatState.Stretch or CatState.Groom))
+        {
+            if (c.SnowOn > .3)
+            {
+                // Shakes it off.
+                var box = c.BoxOrGuess;
+                _w.Flurry((box.X0 + box.X1) / 2, box.Y0 + 14, (int)(c.SnowOn * 9), 0, 55, .8);
+            }
+            c.SnowOn = 0;
+        }
+        if (c.Sunk > 0) c.Sunk = Math.Max(0, c.Sunk - dt * 60);
+        if (c.IsAirborne || c.InBox is not null || c.State == CatState.Held || BankOf(c) is not { } b) return;
+
+        double half = c.Half * .66;
+        bool lying = c.State is CatState.Loaf or CatState.Sleep;
+        Press(b, c.X - half, c.X + half, lying ? .34 : .5, dt * 110);
+        if (c.Moving <= 0) return;
+        // A little wave in front, paw prints behind, and powder from the paws.
+        double front = c.X + c.Facing * (half + 3);
+        Heap(b, Math.Min(front, front + c.Facing * 9), Math.Max(front, front + c.Facing * 9), dt * 26, 3.5 * _w.Scale);
+        double stride = c.K * (c.Moving > c.K * 25 ? 11 : 6.5);
+        if (Math.Abs(c.Odo - c.PrintAt) < stride) return;
+        c.PrintAt = c.Odo;
+        double px = c.X - c.Facing * half * .55;
+        Press(b, px - 2.5, px + 2.5, .2, 99);
+        if (b.DepthAt(front) > 5)
+            _w.Flurry(c.X + c.Facing * half * .7, b.Y - b.DepthAt(front) * .6, c.Moving > c.K * 25 ? 3 : 1, -c.Facing * (c.Moving > c.K * 25 ? 60 : 22), c.Moving > c.K * 25 ? 95 : 48, .75);
+    }
+
+    void PressToy(Toy t)
+    {
+        if (t.IsHeld || t.On is not { } on || !_banks.TryGetValue(on.Id, out var b)) return;
+        double before = b.DepthAt(t.X);
+        Press(b, t.X - t.R * 1.1, t.X + t.R * 1.1, .3, 99);
+        if (Math.Abs(t.Vx) > 90 && before > 7 && _w.Rng.NextDouble() < .35) _w.Flurry(t.X, b.Y - 6, 1, Math.Sign(t.Vx) * 20, 50, .6);
+    }
+
+    /// <summary>A cat lands in the snow: a crater with a rim, and powder all round.</summary>
+    internal void Land(Cat c, Span s, double speed)
+    {
+        if (!_banks.TryGetValue(s.Id, out var b)) return;
+        double deep = b.DepthAt(c.X), half = c.Half * .8;
+        Press(b, c.X - half, c.X + half, .3, 99);
+        Heap(b, c.X - half - 9, c.X - half, 4, 5 * _w.Scale);
+        Heap(b, c.X + half, c.X + half + 9, 4, 5 * _w.Scale);
+        if (deep < 4) return;
+        int n = (int)Math.Clamp(speed / 70, 3, 12);
+        _w.Flurry(c.X - half * .7, b.Y - deep * .5, n / 2, -34, 95, 1);
+        _w.Flurry(c.X + half * .7, b.Y - deep * .5, n - n / 2, 34, 95, 1);
+    }
+
+    /// <summary>A leap ends head first: the cat sinks in, and comes up again.</summary>
+    internal void Dived(Cat c)
+    {
+        if (_banks.GetValueOrDefault(_w.SurfOf(c).Id) is not { } b || b.DepthAt(c.X) <= 0) return;
+        c.Sunk = 13 * c.K / 3;
+        _w.Flurry(c.X + c.Facing * c.Half * .5, b.Y - 10, 8, c.Facing * 16, 120, 1.1);
+    }
+
+    /// <summary>Deep snow slows a cat down (1 = not at all); its own trail does not.</summary>
+    internal double Drag(Cat c, Span s) =>
+        _banks.Count > 0 && _banks.TryGetValue(s.Id, out var b) ? 1 - .3 * Math.Min(1, b.DepthAt(c.X + c.Facing * c.Half) / 18) : 1;
+
+    /// <summary>Whether there is enough snow around a cat to play in.</summary>
+    internal bool Playable(Cat c) =>
+        _on && Level > .5 && !_w.ReducedMotion && _banks.TryGetValue(_w.SurfOf(c).Id, out var b) && b.Width > 160 && b.DepthAt(c.X + c.Facing * c.Half * 1.2) > b.Deep * .35;
+
+    /// <summary>Digs at a point in front of a cat: the snow there goes down and flies up behind it.</summary>
+    internal void Dig(Cat c)
+    {
+        if (_banks.GetValueOrDefault(_w.SurfOf(c).Id) is not { } b) return;
+        double x = c.X + c.Facing * c.Half * .9;
+        bool any = b.DepthAt(x) > 3;
+        Press(b, x - 11, x + 11, .1, 5);
+        Heap(b, Math.Min(x - c.Facing * 26, x - c.Facing * 14), Math.Max(x - c.Facing * 26, x - c.Facing * 14), 1.4, 7 * _w.Scale);
+        if (any) _w.Flurry(x - c.Facing * 4, b.Y - 8, 3, -c.Facing * 65, 115, .9);
+    }
+
+    /// <summary>Takes the flake nearest to a point out of the air. False = none within reach.</summary>
+    internal bool Catch(double x, double y, double reach)
+    {
+        SnowFlake? best = null;
+        double bd = reach * reach;
+        foreach (var f in _flakes)
+        {
+            double d = (f.X - x) * (f.X - x) + (f.Y - y) * (f.Y - y);
+            if (d < bd) { bd = d; best = f; }
+        }
+        if (best is null) return false;
+        Respawn(best);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ on the cats
+
+    /// <summary>
+    /// Finishes a cat's picture for the snow: covers its paws where it stands in it, and puts what has settled on its back and head.
+    /// </summary>
+    internal void Cover(Cat c, CatFrame f)
+    {
+        if (c.SnowOn > .12) Settle(c, f);
+        if (BankOf(c) is not { } b) return;
+        b.Paint(f.Pixels, f.Width, f.Height, f.DeviceLeft, f.DeviceTop, f.DeviceScale, SnowBank.Mode.Over);
+        if (!c.IsAirborne) b.CutBelow(f.Pixels, f.Width, f.Height, f.DeviceLeft, f.DeviceTop, f.DeviceScale);
+        if (c.Sunk <= 0) return;
+        // Sunk in: nothing of it shows below the floor.
+        int from = Math.Clamp(M.Round(b.Y * f.DeviceScale) - f.DeviceTop, 0, f.Height) * f.Width;
+        Array.Clear(f.Pixels, from, f.Pixels.Length - from);
+    }
+
+    /// <summary>
+    /// Fits a picture of furniture into the snow it stands in. For the part drawn in front of a cat (after the snow) the snow is cut
+    /// out, so the snow in front of the furniture stays in view.
+    /// </summary>
+    internal void Fit(Decor d, Sprite s, double ds, bool front)
+    {
+        if (_banks.GetValueOrDefault(_w.GroundAt(d.X).Id) is not { } b) return;
+        var (x, y) = s.DevicePosition(d.X, d.Y, ds);
+        if (front) b.Paint(s.Pixels, s.Width, s.Height, x, y, ds, SnowBank.Mode.Hole);
+        b.CutBelow(s.Pixels, s.Width, s.Height, x, y, ds);
+    }
+
+    static void Settle(Cat c, CatFrame f)
+    {
+        var (x0, y0, x1, y1) = f.Content;
+        if (x1 < x0) return;
+        double unit = Math.Max(1, c.RenderK * f.DeviceScale);          // one art pixel on the screen
+        int cols = (int)Math.Ceiling((x1 - x0 + 1) / unit);
+        var top = new int[cols];
+        for (int i = 0; i < cols; i++)
+        {
+            int x = Math.Min(x1, x0 + (int)((i + .5) * unit)), y = y0;
+            while (y <= y1 && f.Pixels[y * f.Width + x] >> 24 < 200) y++;
+            // Whiskers and ear tips are too thin to hold any.
+            int run = 0;
+            while (y + run <= y1 && run < unit * 5 && f.Pixels[(y + run) * f.Width + x] >> 24 >= 200) run++;
+            top[i] = y > y1 || run < unit * 5 ? -1 : y;
+        }
+        for (int i = 1; i < cols - 1; i++)
+        {
+            if (top[i] < 0 || top[i - 1] < 0 || top[i + 1] < 0) continue;
+            if (Math.Abs(top[i] - top[i - 1]) > unit * 1.6 || Math.Abs(top[i] - top[i + 1]) > unit * 1.6) continue;
+            double n = c.SnowOn * 2.7 - 1.3 * Value(i, 40 + c.Id);
+            int thick = (int)Math.Round(n);
+            if (thick <= 0) continue;
+            int a = Math.Max(0, (int)Math.Round(top[i] - unit * .6)), b = (int)Math.Round(top[i] + thick * unit);
+            for (int y = a; y < b && y <= y1; y++)
+                for (int x = x0 + (int)(i * unit); x < x0 + (int)((i + 1) * unit) && x < f.Width; x++)
+                    f.Pixels[y * f.Width + x] = y >= b - unit * .6 && thick > 1 ? 0xFFDCE8F9u : 0xFFFFFFFFu;
+        }
+    }
+
+    // ------------------------------------------------------------------ flakes
+
+    void StepFlakes(double dt)
+    {
+        if (_w.ReducedMotion || Level <= 0) { _flakes.Clear(); return; }
+        double w = Math.Max(100, _w.MaxX - _w.MinX), floor = _w.PrimaryGround.Y, h = Math.Max(100, floor - _w.Top);
+        int want = (int)Math.Round(_amount * Math.Clamp(w * h / (1920.0 * 1032), .3, 4));
+        while (_on && _flakes.Count < want)
+        {
+            var f = new SnowFlake();
+            Respawn(f);
+            f.Y = _w.Top + _w.Rng.NextDouble() * h * .96;
+            f.Fresh = 0;
+            _flakes.Add(f);
+        }
+        while (_flakes.Count > want) _flakes.RemoveAt(_flakes.Count - 1);
+        double t = _w.Time, wind = 15 * Math.Sin(t * .13) + 8 * Math.Sin(t * .37 + 1);
+        bool mouse = _w.CursorRecent(4);
+        foreach (var f in _flakes)
+        {
+            f.Fresh = Math.Min(1, f.Fresh + dt * 1.4);
+            double py = f.Y, near = .5 + .35 * f.Layer;
+            f.X += (wind * near + Math.Sin(t * f.Sway + f.Phase) * 13 * near) * dt;
+            f.Y += f.Fall * (.88 + .12 * Math.Sin(t * 1.1 + f.Phase)) * dt;
+            if (mouse)
+            {
+                // It swirls round the mouse a little.
+                double dx = f.X - _w.CurX, dy = f.Y - _w.CurY, d2 = dx * dx + dy * dy;
+                if (d2 < 55 * 55 && d2 > 1) { double d = Math.Sqrt(d2), k = (1 - d / 55) * 95 * dt; f.X += dx / d * k; f.Y += dy / d * k * .5; }
+            }
+            if (f.X < _w.MinX - 12) f.X += w + 24; else if (f.X > _w.MaxX + 12) f.X -= w + 24;
+            f.Alpha = Level * f.Fresh * (f.Layer == 0 ? .6 : f.Layer == 1 ? .85 : 1);
+            foreach (var b in _banks.Values)
+            {
+                if (f.X < b.X || f.X > b.X + b.Width || (!f.Settles && b.Kind != SurfaceKind.Ground)) continue;
+                double top = b.Y - b.DepthAt(f.X);
+                if (py > top || f.Y < top) continue;
+                int i = (int)((f.X - b.X) / b.Step);
+                if (i >= 0 && i < b.H.Length && b.H[i] < b.Goal[i]) b.H[i] += (float)(.25 * f.Size);
+                Respawn(f);
+                break;
+            }
+            if (f.Y > _w.GroundAt(f.X).Y) Respawn(f);
+        }
+    }
+
+    void Respawn(SnowFlake f)
+    {
+        var r = _w.Rng;
+        double u = r.NextDouble();
+        f.Layer = u < .42 ? 0 : u < .8 ? 1 : 2;
+        f.Size = f.Layer switch { 0 => _w.Range(2, 3), 1 => _w.Range(3, 4.4), _ => _w.Range(4.4, 6.6) };
+        f.Fall = f.Layer switch { 0 => _w.Range(24, 38), 1 => _w.Range(42, 62), _ => _w.Range(70, 98) };
+        f.Crystal = f.Layer == 2 && r.NextDouble() < .4;
+        f.Settles = r.NextDouble() < .55;
+        f.Phase = r.NextDouble() * 6.3; f.Sway = _w.Range(.6, 1.5);
+        f.X = _w.Range(_w.MinX, _w.MaxX); f.Y = _w.Top - _w.Range(4, 40);
+        f.Fresh = 1;
+    }
+
+    /// <summary>
+    /// Draws every falling flake into a premultiplied 0xAARRGGBB picture whose top left corner is at the world point (left, top).
+    /// For hosts that compose pictures themselves; others can draw <see cref="Flakes"/> with their own circles.
+    /// </summary>
+    public void DrawFlakes(uint[] pixels, int width, int height, double left, double top, double deviceScale)
+    {
+        foreach (var f in _flakes)
+        {
+            var s = Sprites.Flake(f, _style, deviceScale);
+            var (sx, sy) = s.DevicePosition(f.X - left, f.Y - top, deviceScale);
+            uint al = (uint)Math.Round(255 * Math.Clamp(f.Alpha, 0, 1));
+            if (al == 0) continue;
+            for (int j = Math.Max(0, -sy); j < s.Height && sy + j < height; j++)
+                for (int i = Math.Max(0, -sx); i < s.Width && sx + i < width; i++)
+                {
+                    uint c = s.Pixels[j * s.Width + i];
+                    if (c >> 24 == 0) continue;
+                    uint a = ((c >> 24) * al + 127) / 255, ia = 255 - a;
+                    int k = (sy + j) * width + sx + i;
+                    uint d = pixels[k];
+                    uint Ch(int sh) => Math.Min(255u, ((c >> sh & 255) * al + (d >> sh & 255) * ia + 127) / 255) << sh;
+                    pixels[k] = Math.Min(255u, a + ((d >> 24) * ia + 127) / 255) << 24 | Ch(16) | Ch(8) | Ch(0);
+                }
+        }
+    }
+}
+
+/// <summary>Playing in the snow.</summary>
+public sealed partial class CatWorld
+{
+    SnowField? _snow;
+
+    /// <summary>Snow: falling, lying on the ground and window tops, with cats wading through it. Off by default.</summary>
+    public SnowField Snow => _snow ??= new SnowField(this);
+
+    /// <summary>Clumps of snow flying from a point: sideways push and upward speed in units per second.</summary>
+    internal void Flurry(double x, double y, int n, double push, double up, double size)
+    {
+        if (ReducedMotion) return;
+        for (int i = 0; i < n && _parts.Count < MaxParticles; i++)
+            _parts.Add(new Particle
+            {
+                Kind = ParticleKind.Snow, X = x + Range(-5, 5), Y = y + Range(-3, 3), Vx = push + Range(-22, 22), Vy = -up * Range(.5, 1.15), G = 420,
+                MaxLife = Range(.4, .75), Size = size * Range(.55, 1.15),
+            });
+    }
+
+    const int Catching = 0, Diving = 1, Digging = 2;
+
+    /// <summary>In the snow: swats at falling flakes, dives in head first, digs a hole, then shakes itself.</summary>
+    bool UpdSnow(Cat c, double dt)
+    {
+        var d = c.Data; var n = c.Needs;
+        c.SnowT = Time;
+        n.Fun = Math.Min(100, n.Fun + dt * 3); n.Energy = Math.Max(0, n.Energy - dt * .4);
+        if (!Snow.Playable(c) && d.N < 0) return true;
+        d.Bat = Math.Max(0, d.Bat - dt); d.Wait -= dt; d.Cool = Math.Max(0, d.Cool - dt);
+        if (d.N == Diving && d.Jumped && c.T > .7) { d.Wait = 0; d.Jumped = false; }
+        if (d.Wait <= 0 && d.Bat <= 0)
+        {
+            if (d.Max-- <= 0)
+            {
+                c.After = Pick(CatState.Groom, CatState.Sit, n.Energy > 45 ? CatState.Run : CatState.Sit);
+                return true;
+            }
+            d.N = d.N < 0 ? Pick(Catching, Diving) : (d.N + 1 + Rng.Next(2)) % 3;
+            d.Wait = d.N switch { Catching => Range(2.2, 3.4), Diving => 9, _ => Range(1.6, 2.6) };
+            d.Cr = 0; d.Jumped = false; d.At = false; d.LookUp = d.N == Catching; d.Side = d.N == Diving ? 1 : 0;
+            c.T = 0;
+        }
+        switch (d.N)
+        {
+            case Catching:
+                // Watches the flakes, then a paw goes up.
+                if (d.Bat <= 0 && d.Cool <= 0 && c.T > .7)
+                {
+                    d.Bat = .3; d.Cool = Range(.6, 1.1);
+                    if (Snow.Catch(c.X + c.Facing * c.Half, c.Y - c.Hang * .8, 70)) Flurry(c.X + c.Facing * c.Half, c.Y - c.Hang * .8, 3, 0, 30, .6);
+                    if (Rng.NextDouble() < .3) c.Facing = -c.Facing;
+                }
+                return false;
+            case Diving:
+                if (d.Jumped) return false;
+                d.Cr += dt;
+                if (d.Cr > .75)
+                {
+                    var s = SurfOf(c);
+                    d.Jumped = true; c.T = 0;
+                    double far = Range(60, 105), tx = c.X + c.Facing * far;
+                    if (tx < s.X0 + 20 || tx > s.X1 - 20) tx = c.X - c.Facing * far;
+                    JumpTo(c, M.Clamp(tx, s.X0 + 12, s.X1 - 12), s.Y, .5);
+                }
+                return false;
+            default:
+                if (d.Bat <= 0 && d.Cool <= 0) { d.Bat = .22; d.Cool = .3; Snow.Dig(c); }
+                return false;
+        }
+    }
+}

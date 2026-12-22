@@ -75,10 +75,10 @@ public sealed partial class CatWorld
     {
         get
         {
-            if (_toys.Count > 0 || Wand.On || Laser.On || _parts.Count > 0) return 60;
+            if (_toys.Any(t => t.Home is null || t.IsHeld || Math.Abs(t.Vx) + Math.Abs(t.Vy) > 3) || Wand.On || Laser.On || _parts.Count > 0) return 60;
             foreach (var c in _cats)
                 if (c.IsAirborne || c.State is not (CatState.Sleep or CatState.Loaf or CatState.Sit) || c.Bubble is not null) return 60;
-            return 20;
+            return Snow.IsMoving ? 30 : 20;
         }
     }
 
@@ -243,7 +243,13 @@ public sealed partial class CatWorld
 
     // ------------------------------------------------------------------ cursor and pointer
 
-    double _curX = -9999, _curY = -9999, _curT = -9;
+    /// <summary>
+    /// What counts as petting with the mouse: how far it strokes the cat (world units), the smallest movement that counts (a
+    /// trembling hand or a rounded position is less), how long it stays on the cat, and how long a pause may last.
+    /// </summary>
+    const double StrokeLength = 26, StrokeStep = 4, StrokeTime = .3, StrokePause = .9;
+
+    double _curX = -9999, _curY = -9999, _curT = -9, _strokeX, _strokeY;
     bool _curIn;
     bool _curTouch;
 
@@ -261,9 +267,25 @@ public sealed partial class CatWorld
     public void SetCursor(double x, double y, bool present = true)
     {
         bool moved = Math.Abs(x - _curX) > .5 || Math.Abs(y - _curY) > .5;
+        if (moved && present) Stroke(x, y);
         _curX = x; _curY = y; _curIn = present;
         if (moved) { _curT = Time; _curTouch = false; }
         if (Laser.On && present && _drag is null) { Laser.Visible = true; Laser.X = x; Laser.Y = y; }
+    }
+
+    /// <summary>
+    /// The mouse moved to (x, y). Moving over a cat strokes it. Only that counts as petting: a cat that walks under a mouse
+    /// lying still is not being petted, and goes on with what it was doing.
+    /// </summary>
+    void Stroke(double x, double y)
+    {
+        double dx = x - _strokeX, dy = y - _strokeY, way = Math.Sqrt(dx * dx + dy * dy);
+        if (way < StrokeStep) return;
+        _strokeX = x; _strokeY = y;
+        if (!_curIn || _drag is not null || HitTest(x, y) is not { } c) return;
+        if (Time - c.StrokeT > StrokePause) c.Stroked = 0;
+        c.Stroked += Math.Min(40, way);        // one jump across the screen is not a stroke
+        c.StrokeT = Time;
     }
 
     /// <summary>The cat under a world point (topmost first), using last frame's boxes.</summary>
@@ -283,6 +305,7 @@ public sealed partial class CatWorld
     {
         double t = time ?? Stopwatch.GetTimestamp() * TickToSec;
         bool moved = Math.Abs(x - _curX) > .5 || Math.Abs(y - _curY) > .5;
+        if (moved && action == PointerAction.Move) Stroke(x, y);
         _curX = x; _curY = y; _curIn = true; _curTouch = isTouch;
         if (moved || action == PointerAction.Down) _curT = Time;
         switch (action)
@@ -431,6 +454,9 @@ public sealed partial class CatWorld
 
     // ------------------------------------------------------------------ helpers
 
+    /// <summary>Most effects alive at once.</summary>
+    const int MaxParticles = 160;
+
     internal double Range(double a, double b) => a + Rng.NextDouble() * (b - a);
     internal T Pick<T>(params T[] a) => a[Rng.Next(a.Length)];
     internal bool CursorRecent(double s) => _curIn && Time - _curT < s;
@@ -519,19 +545,24 @@ public sealed partial class CatWorld
         StepWand(dt);
         UpdateMeals(dt);
         UpdateGrass(dt);
+        UpdateFestive(dt);
         UpdateOccupants();
+        Snow.Step(dt);
+        UpdateSeason();
 
         var hov = _curIn && _drag is null && !_curTouch ? HitTest(_curX, _curY) : null;
         foreach (var c in _cats)
         {
-            if (c == hov) { c.Hover += dt; if (c.Hover > .5) PetCat(c); }
-            else c.Hover = 0;
+            if (c != hov) { c.Hover = 0; continue; }
+            c.Hover += dt;
+            if (c.Hover > StrokeTime && c.Stroked >= StrokeLength && Time - c.StrokeT < StrokePause) PetCat(c);
         }
         if (_drag is { Holding: false } dr && Time - dr.T0 > .45) PetCat(dr.Cat);
 
         for (int i = _parts.Count - 1; i >= 0; i--)
         {
             var p = _parts[i];
+            p.Vy += p.G * dt;
             p.Life += dt; p.X += p.Vx * dt; p.Y += p.Vy * dt;
             if (p.Life >= p.MaxLife) _parts.RemoveAt(i);
         }
@@ -545,7 +576,7 @@ public sealed partial class CatWorld
         var n = c.Needs;
         bool active = c.State is CatState.Walk or CatState.Run or CatState.Play or CatState.Laser or CatState.Hunt
             or CatState.JumpUp or CatState.JumpDown or CatState.Follow or CatState.Come or CatState.Wand or CatState.GoTo
-            or CatState.Scratch;
+            or CatState.Scratch or CatState.Tree or CatState.Snow;
         n.Energy = M.Clamp(n.Energy - (active ? .5 : .1) * dt * (_night ? 1.25 : 1), 0, 100);
         n.Food = M.Clamp(n.Food - .09 * dt, 0, 100);
         n.Fun = M.Clamp(n.Fun - .2 * dt, 0, 100);
@@ -578,7 +609,7 @@ public sealed partial class CatWorld
             if (c.IntoBox is { } ib && c.Vy > 0)
             {
                 if (!_decor.Contains(ib) || (ib.Occupant is not null && ib.Occupant != c)) c.IntoBox = null;
-                else if (c.Y >= ib.Y - BoxFloor(ib) && Math.Abs(c.X - ib.X) < ib.Width / 2) { EnterBox(c, ib); return; }
+                else if (c.Y >= ib.Y - BoxFloor(ib, c) && Math.Abs(c.X - ib.X) < ib.Width / 2) { EnterBox(c, ib); return; }
             }
             if (c.Vy > 0)
             {
@@ -598,7 +629,12 @@ public sealed partial class CatWorld
         if (c.LandT > 0) c.LandT -= dt;
         if (c.InBox is { } box)
         {
-            if (_decor.Contains(box)) { c.PlatformId = null; c.X = box.X; c.Y = box.Y - BoxFloor(box); }
+            if (_decor.Contains(box))
+            {
+                double y = box.Y - BoxFloor(box, c);
+                c.PlatformId = null; c.X = box.X;
+                c.Y = box.Kind == DecorKind.XmasTree ? c.Y + M.Clamp(y - c.Y, -70 * dt, 70 * dt) : y;   // shuffles up or down among the boughs
+            }
             else c.InBox = null;
         }
         if (c.InBox is null && c.PlatformId is not null)
@@ -631,6 +667,7 @@ public sealed partial class CatWorld
     void Land(Cat c, Span s)
     {
         c.IsAirborne = false; c.Y = s.Y; c.PlatformId = s.IsGround ? null : s.Id;
+        Snow.Land(c, s, c.Vy);
         c.Vx = 0; c.Vy = 0; c.LandT = .16; c.Ignore = null; c.IntoBox = null;
         bool keep = c.KeepState;
         c.KeepState = false;
@@ -638,21 +675,31 @@ public sealed partial class CatWorld
         if (!HasLand(c.State) || OnLand(c)) Next(c);
     }
 
-    /// <summary>How high above the floor a cat sits inside a box (on the folded flaps), so its head shows over the front.</summary>
-    static double BoxFloor(Decor box) => 4 * box.Pixel;
+    /// <summary>
+    /// How high above the floor a cat sits inside a box (on the folded flaps) or in the Christmas tree, so its face shows over the front.
+    /// </summary>
+    static double BoxFloor(Decor box, Cat c) => box.Kind != DecorKind.XmasTree ? 4 * box.Pixel
+        : FestiveShapes.BoughLine * box.Pixel - (c.State is CatState.Loaf or CatState.Sleep or CatState.Knead ? 5.5 : 10) * c.K;
 
     void EnterBox(Cat c, Decor box)
     {
         c.IntoBox = null; c.IsAirborne = false; c.Vx = c.Vy = 0; c.Ignore = null; c.PlatformId = null;
         c.InBox = box; box.Occupant = c;
-        c.X = box.X; c.Y = box.Y - BoxFloor(box); c.LandT = .16;
+        c.X = box.X; c.Y = box.Y - BoxFloor(box, c); c.LandT = .16;
+        if (box.Kind == DecorKind.XmasTree)
+        {
+            // It crashes in among the boughs; now and then that costs a glass ball.
+            box.Shake = 1;
+            Shed(box, 9);
+            if (Rng.NextDouble() < .3) DropBall(box, LowBall(box, -c.Facing), -c.Facing);
+        }
         if (c.State == CatState.GoTo) c.After = c.Data.Then ?? CatState.Sit;
         Next(c);
     }
 
     /// <summary>States a cat may do sitting in a box; any other makes it hop out first.</summary>
     static bool InBoxOk(CatState s) => s is CatState.Idle or CatState.Sit or CatState.Loaf or CatState.Sleep or CatState.Groom
-        or CatState.Stretch or CatState.Yawn or CatState.Meow or CatState.Knead or CatState.Pet;
+        or CatState.Stretch or CatState.Yawn or CatState.Meow or CatState.Knead or CatState.Pet or CatState.Hide;
 
     void LeaveBox(Cat c, Decor box, bool hop)
     {
@@ -663,8 +710,9 @@ public sealed partial class CatWorld
         int side = Rng.NextDouble() < .5 ? -1 : 1;
         var g = GroundAt(box.X);
         double tx = M.Clamp(box.X + side * (box.Width / 2 + c.Half * .8), g.X0 + 10, g.X1 - 10);
-        JumpTo(c, tx, g.Y, .42);
+        JumpTo(c, tx, g.Y, box.Kind == DecorKind.XmasTree ? .5 : .42);
         c.KeepState = true;
+        if (box.Kind == DecorKind.XmasTree) { box.Shake = Math.Max(box.Shake, .7); Shed(box, 5); }
     }
 
     /// <summary>Walk toward tx on the current surface; true when there.</summary>
@@ -677,6 +725,7 @@ public sealed partial class CatWorld
         double d = tx - c.X;
         if (Math.Abs(d) < 2) return true;
         c.Facing = d > 0 ? 1 : -1;
+        sp *= Snow.Drag(c, s);
         c.X += Math.Sign(d) * Math.Min(Math.Abs(d), sp * dt);
         c.Moving = sp;
         c.Odo += Math.Min(Math.Abs(d), sp * dt);

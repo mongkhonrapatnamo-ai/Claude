@@ -13,6 +13,12 @@ public enum CatState
     Scratch,
     /// <summary>Nibbling the cat grass.</summary>
     Nibble,
+    /// <summary>Swatting the glass balls on the Christmas tree until one falls off.</summary>
+    Tree,
+    /// <summary>Hiding in a present with the lid shut; then it pops out.</summary>
+    Hide,
+    /// <summary>Playing in the snow: catching flakes, diving in, digging.</summary>
+    Snow,
 }
 
 /// <summary>Kinds of walkable surface the host reports.</summary>
@@ -50,9 +56,16 @@ public sealed class CatNeeds
     public double Love { get; set; }
 }
 
-public enum ParticleKind { Z, Heart, Note, Dust }
+public enum ParticleKind
+{
+    Z, Heart, Note, Dust,
+    /// <summary>A clump of snow thrown up by a paw or falling off a bough.</summary>
+    Snow,
+    /// <summary>A coloured twinkle (a present popping open, a glass ball back on the tree).</summary>
+    Spark,
+}
 
-/// <summary>A short-lived effect (sleep Z, heart, music note, dust puff), in world units.</summary>
+/// <summary>A short-lived effect (sleep Z, heart, music note, dust puff, snow, twinkle), in world units.</summary>
 public sealed class Particle
 {
     public ParticleKind Kind { get; internal set; }
@@ -60,7 +73,9 @@ public sealed class Particle
     public Cat? Owner { get; internal set; }
     public double X { get; internal set; }
     public double Y { get; internal set; }
-    internal double Vx, Vy;
+    internal double Vx, Vy, G;
+    /// <summary>Which colour a twinkle has (0..5).</summary>
+    public int Tint { get; internal set; }
     public double Life { get; internal set; }
     public double MaxLife { get; internal set; }
     /// <summary>Size multiplier (about 0.6..1.2).</summary>
@@ -109,6 +124,8 @@ public enum ToyKind
     Ball,
     /// <summary>Toy mouse (หนูของเล่น): slides along and sometimes scurries off by itself.</summary>
     Mouse,
+    /// <summary>A glass ball off the Christmas tree (ลูกบอลประดับต้นคริสต์มาส). It hangs itself back on the tree after a while.</summary>
+    Bauble,
 }
 
 /// <summary>A toy on the desktop: centre (X, Y), radius R, rolling angle. Cats bat it; the user can pick it up and throw it.</summary>
@@ -127,8 +144,14 @@ public class Toy
     public bool IsHeld { get; internal set; }
     /// <summary>+1 or -1: which way a toy mouse faces.</summary>
     public int Facing { get; internal set; } = 1;
+    /// <summary>Which colour a glass ball has (0..4).</summary>
+    public int Look { get; internal set; }
     internal Span? On;
     internal double Scurry, Rest;
+    /// <summary>The tree a glass ball belongs to, its place there, and the seconds until it goes back.</summary>
+    internal Decor? Home;
+    internal int HomeIndex;
+    internal double Left;
 }
 
 /// <summary>The ball of yarn from <see cref="CatWorld.ToggleYarn"/> (one of <see cref="CatWorld.Toys"/>).</summary>
@@ -166,6 +189,12 @@ public enum DecorKind
     Scratcher,
     /// <summary>Pot of cat grass (หญ้าแมว) to nibble.</summary>
     CatGrass,
+    /// <summary>Christmas tree (ต้นคริสต์มาส): cats swat the glass balls off it and climb in among the boughs.</summary>
+    XmasTree,
+    /// <summary>Present (กล่องของขวัญ): a cat hides in it with the lid shut, then pops out.</summary>
+    Gift,
+    /// <summary>Snowman (ตุ๊กตาหิมะ) to sit with.</summary>
+    Snowman,
 }
 
 /// <summary>
@@ -175,7 +204,8 @@ public enum DecorKind
 /// </summary>
 public sealed class Decor
 {
-    internal Decor(string id, DecorKind kind) { Id = id; Kind = kind; }
+    internal Decor(string id, DecorKind kind, CatWorld? world = null) { Id = id; Kind = kind; World = world; }
+    internal readonly CatWorld? World;
     public string Id { get; }
     public DecorKind Kind { get; }
     public double X { get; internal set; }
@@ -186,8 +216,14 @@ public sealed class Decor
     public double Height => DecorShapes.Size(Kind).H * Pixel;
     /// <summary>The cat inside (box) or on the cushion (bed), if any.</summary>
     public Cat? Occupant { get; internal set; }
-    /// <summary>1 right after a cat swats the grass, fading to 0. <see cref="Sprites.DecorBack"/> draws it.</summary>
+    /// <summary>1 right after a cat swats the grass or the tree, fading to 0. <see cref="Sprites.DecorBack"/> draws it.</summary>
     public double Shake { get; internal set; }
+    /// <summary>The lid of a present: 0 shut, 1 open. <see cref="Sprites.DecorBack"/> draws it.</summary>
+    public double Open { get; internal set; }
+    /// <summary>Seconds the lid stays off after a cat has left.</summary>
+    internal double Ajar;
+    /// <summary>One bit for each glass ball that has fallen off the Christmas tree (see <see cref="FestiveShapes.Baubles"/>).</summary>
+    internal int Fallen;
     internal readonly List<Span> Spans = [];
     internal int Monitor;
 }

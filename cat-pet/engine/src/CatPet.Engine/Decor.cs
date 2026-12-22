@@ -16,6 +16,9 @@ internal static class DecorShapes
         DecorKind.Bed => (44, 9),
         DecorKind.Box => (40, 22),
         DecorKind.Scratcher => (22, 40),
+        DecorKind.XmasTree => (66, 101),
+        DecorKind.Gift => (40, 27),
+        DecorKind.Snowman => (38, 60),
         _ => (16, 21),
     };
 
@@ -27,7 +30,7 @@ internal static class DecorShapes
         _ => [],
     };
 
-    static readonly uint Outline = Hex("#3a2a22");
+    internal static readonly uint Outline = Hex("#3a2a22");
 
     static uint Hex(string hex)
     {
@@ -56,6 +59,13 @@ internal static class DecorShapes
         {
             int px = Cx(x), py = Cy(y);
             if (px >= 0 && py >= 0 && px < W && py < H) Pixels[py * W + px] = c;
+        }
+
+        /// <summary>The colour at (x, y); 0 = nothing there, or outside.</summary>
+        public uint Get(int x, int y)
+        {
+            int px = Cx(x), py = Cy(y);
+            return px >= 0 && py >= 0 && px < W && py < H ? Pixels[py * W + px] : 0;
         }
 
         /// <summary>A dark one-pixel outline around everything drawn so far.</summary>
@@ -102,6 +112,9 @@ internal static class DecorShapes
     /// <summary>The furniture behind the cats. <paramref name="time"/> swings the hanging toys, <paramref name="shake"/> (0..1) the grass.</summary>
     public static Canvas Back(DecorKind k, double time, double shake = 0)
     {
+        if (k == DecorKind.XmasTree) return FestiveShapes.Tree(time, shake, 0, front: false);
+        if (k == DecorKind.Gift) return FestiveShapes.Gift(time, shake, 0, front: false);
+        if (k == DecorKind.Snowman) return FestiveShapes.Snowman(time, shake);
         var (w, h) = Size(k);
         var c = new Canvas(w, h);
         switch (k)
@@ -157,7 +170,23 @@ internal static class DecorShapes
         return c;
     }
 
-    /// <summary>The part drawn in front of the cats (only the box has one).</summary>
+    /// <summary>A piece of furniture as it is now: the balls left on the tree, the lid of the present.</summary>
+    public static Canvas Back(Decor d, double time) => d.Kind switch
+    {
+        DecorKind.XmasTree => FestiveShapes.Tree(time, d.Shake, d.Fallen, front: false),
+        DecorKind.Gift => FestiveShapes.Gift(time, d.Shake, d.Open, front: false),
+        _ => Back(d.Kind, time, d.Shake),
+    };
+
+    /// <summary>The part of it in front of a cat inside.</summary>
+    public static Canvas? Front(Decor d, double time) => d.Kind switch
+    {
+        DecorKind.XmasTree => FestiveShapes.Tree(time, d.Shake, d.Fallen, front: true),
+        DecorKind.Gift => FestiveShapes.Gift(time, d.Shake, d.Open, front: true),
+        _ => Front(d.Kind),
+    };
+
+    /// <summary>The part drawn in front of the cats (the box has one that never changes).</summary>
     public static Canvas? Front(DecorKind k)
     {
         if (k != DecorKind.Box) return null;
@@ -205,12 +234,12 @@ public sealed partial class CatWorld
     /// </summary>
     public Decor? AddDecor(DecorKind kind, double? x = null, string? id = null)
     {
-        if (_decor.Count >= MaxDecor || !Enum.IsDefined(kind)) return null;
+        if (_decor.Count(d => !IsSeasonal(d.Id)) >= MaxDecor && !(id is not null && IsSeasonal(id)) || !Enum.IsDefined(kind)) return null;
         if (id is null || !DecorId.IsMatch(id) || _decor.Any(d => d.Id == id))
         {
             do id = "d" + _nextDecor++; while (_decor.Any(d => d.Id == id));
         }
-        var dec = new Decor(id, kind) { X = x is double v && double.IsFinite(v) ? v : FreeDecorX(kind) };
+        var dec = new Decor(id, kind, this) { X = x is double v && double.IsFinite(v) ? v : FreeDecorX(kind) };
         _decor.Add(dec);
         LayoutDecor(dec);
         RebuildAll();
@@ -264,6 +293,12 @@ public sealed partial class CatWorld
         foreach (var it in items ?? [])
         {
             if (it is null || !Enum.IsDefined(it.Kind) || !double.IsFinite(it.X)) continue;
+            if (IsSeasonal(it.Id))
+            {
+                // The theme's own pieces: remember the place, and put them out only while the theme is on.
+                _seasonPlaces[it.Id] = it.X;
+                if (_season == Season.None) continue;
+            }
             if (AddDecor(it.Kind, it.X, it.Id) is null) break;
         }
     }
@@ -385,7 +420,7 @@ public sealed partial class CatWorld
         c.Data.Dec = dec; c.Data.Target = spanId; c.Data.Then = then;
     }
 
-    bool Busy(Decor dec, Cat c) => _cats.Any(o => o != c && (o.Data.Dec == dec && o.State == CatState.GoTo
+    bool Busy(Decor dec, Cat c) => _cats.Any(o => o != c && (o.Data.Dec == dec && o.State is CatState.GoTo or CatState.Tree
         || o.State is CatState.Scratch or CatState.Nibble && Math.Abs(o.X - dec.X) < dec.Width * 1.5));
 
     bool SpanFree(string id, Cat c) => !_cats.Any(o => o != c && (o.PlatformId == id || o.State == CatState.GoTo && o.Data.Target == id));
@@ -410,6 +445,19 @@ public sealed partial class CatWorld
             var then = Pick(CatState.Sit, CatState.Loaf, CatState.Sit, n.Energy < 50 ? CatState.Sleep : CatState.Loaf);
             add(CatState.GoTo, .5 * (.4 + P.Curious), () => GoToSpot(c, box, null, then));
         }
+        if (Time >= c.NoBoxUntil && DecorNear(c, DecorKind.Gift).FirstOrDefault(b => b.Occupant is null && !Busy(b, c)) is { } gift)
+        {
+            var then = Pick(CatState.Hide, CatState.Hide, CatState.Sit, CatState.Loaf);
+            add(CatState.GoTo, .6 * (.4 + P.Curious), () => GoToSpot(c, gift, null, then));
+        }
+        if (DecorNear(c, DecorKind.XmasTree).FirstOrDefault(t => !Busy(t, c)) is { } xmas)
+        {
+            add(CatState.GoTo, .7 * (.35 + P.Play) * (n.Energy > 25 ? 1 : .3) * calm, () => GoToSpot(c, xmas, null, CatState.Tree));
+            if (Time >= c.NoBoxUntil && xmas.Occupant is null)
+                add(CatState.GoTo, .45 * (.3 + P.Curious) * (n.Energy > 30 ? 1 : .3) * calm, () => GoToSpot(c, xmas, null, Pick(CatState.Sit, CatState.Sit, CatState.Loaf)));
+        }
+        if (DecorNear(c, DecorKind.Snowman).FirstOrDefault(d => !Busy(d, c)) is { } man)
+            add(CatState.GoTo, .2 * (.4 + P.Curious), () => GoToSpot(c, man, null, Pick(CatState.Sit, CatState.Idle, CatState.Loaf)));
         if (DecorNear(c, DecorKind.Scratcher).FirstOrDefault(d => !Busy(d, c)) is { } post)
             add(CatState.GoTo, .35 * (.4 + P.Play) * calm, () => GoToSpot(c, post, null, CatState.Scratch));
         if (DecorNear(c, DecorKind.CatGrass).FirstOrDefault(d => !Busy(d, c)) is { } grass)
@@ -421,7 +469,8 @@ public sealed partial class CatWorld
     {
         var list = new List<(Decor, string?)>();
         foreach (var b in DecorNear(c, DecorKind.Bed)) if (b.Spans.Count > 0 && SpanFree(b.Spans[0].Id, c)) list.Add((b, b.Spans[0].Id));
-        if (Time >= c.NoBoxUntil) foreach (var b in DecorNear(c, DecorKind.Box)) if (b.Occupant is null && !Busy(b, c)) list.Add((b, null));
+        if (Time >= c.NoBoxUntil)
+            foreach (var b in DecorNear(c, DecorKind.Box).Concat(DecorNear(c, DecorKind.Gift))) if (b.Occupant is null && !Busy(b, c)) list.Add((b, null));
         foreach (var t in DecorNear(c, DecorKind.CatTree)) if (t.Spans.Count > 0 && SpanFree(t.Spans[^1].Id, c)) list.Add((t, t.Spans[^1].Id));
         return list.Count == 0 ? null : list[Rng.Next(list.Count)];
     }
@@ -437,25 +486,54 @@ public sealed partial class CatWorld
         double far(double tx) => c.K * (Math.Abs(tx - c.X) > 150 ? 40 : 14);
         switch (dec.Kind)
         {
+            case DecorKind.XmasTree when d.Then == CatState.Tree:
+            {
+                if (c.PlatformId is not null) return true;
+                if (d.Side == 0)
+                {
+                    // The near side, or the other one when its low glass balls are gone.
+                    d.Side = c.X < dec.X ? -1 : 1;
+                    if (LowBall(dec, d.Side) < 0 && LowBall(dec, -d.Side) >= 0) d.Side = -d.Side;
+                }
+                int ball = LowBall(dec, d.Side);
+                double tx = dec.X + d.Side * ((ball < 0 ? 24 : Math.Abs(FestiveShapes.Baubles[ball].X)) * dec.Pixel + (c.D.Bl + c.D.Rh * .7) * c.K);
+                if (!Go(c, tx, far(tx), dt)) return false;
+                c.Facing = -d.Side;
+                c.After = d.Then;
+                return true;
+            }
             case DecorKind.Box:
+            case DecorKind.Gift:
+            case DecorKind.XmasTree:
             {
                 if (c.InBox == dec) { c.After = d.Then; return true; }
                 if ((dec.Occupant is not null && dec.Occupant != c) || c.PlatformId is not null) return true;
+                bool tree = dec.Kind == DecorKind.XmasTree;
                 int side = c.X < dec.X ? -1 : 1;
-                double lx = dec.X + side * (dec.Width / 2 + c.Half * .7);
+                double lx = dec.X + side * (dec.Width / 2 + c.Half * (tree ? .3 : .7));
                 if (!d.At)
                 {
                     if (Go(c, lx, far(lx), dt)) { d.At = true; c.T = 0; }
                     return false;
                 }
                 c.Facing = -side;
-                if (c.T > .35)
+                if (c.T > (dec.Kind == DecorKind.Gift ? .55 : .35))
                 {
                     d.Jumped = true;
-                    JumpTo(c, dec.X, dec.Y - BoxFloor(dec), .42);
+                    JumpTo(c, dec.X, dec.Y - BoxFloor(dec, c), tree ? .55 : .42);
                     c.IntoBox = dec;
                 }
                 return false;
+            }
+            case DecorKind.Snowman:
+            {
+                if (c.PlatformId is not null) return true;
+                int side = c.X < dec.X ? -1 : 1;
+                double tx = dec.X + side * (dec.Width / 2 + c.Half * .8);
+                if (!Go(c, tx, far(tx), dt)) return false;
+                c.Facing = -side;
+                c.After = d.Then;
+                return true;
             }
             case DecorKind.Scratcher:
             case DecorKind.CatGrass:
@@ -506,7 +584,7 @@ public sealed partial class CatWorld
     {
         foreach (var d in _decor)
         {
-            if (d.Kind == DecorKind.Box)
+            if (d.Kind is DecorKind.Box or DecorKind.Gift or DecorKind.XmasTree)
             {
                 if (d.Occupant is { } o && (o.InBox != d || !_cats.Contains(o))) d.Occupant = null;
             }

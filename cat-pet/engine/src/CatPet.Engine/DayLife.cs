@@ -95,6 +95,7 @@ public sealed partial class CatWorld
             CatState.Play => (1.0, .8, 1.4, .9, .4),
             CatState.Follow => (1.2, .8, 1.3, .8, .2),
             CatState.Eat => (1.3, 1.0, 1.0, .9, .4),
+            CatState.Snow => (1.5, .8, 1.5, .8, .1),
             _ => (1.0, 1.0, 1.0, 1.0, 1.0),
         };
         w *= part switch { DayPart.Morning => morning, DayPart.Midday => midday, DayPart.Evening => evening, DayPart.Night => night, _ => late };

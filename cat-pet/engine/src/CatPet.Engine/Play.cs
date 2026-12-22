@@ -24,9 +24,11 @@ public sealed partial class CatWorld
     /// </summary>
     public Toy? AddToy(ToyKind kind, double? x = null)
     {
-        if (_toys.Count >= MaxToys || !Enum.IsDefined(kind)) return null;
+        // Glass balls off the Christmas tree do not take up a place.
+        if (_toys.Count(o => o.Home is null) >= MaxToys || !Enum.IsDefined(kind)) return null;
         Toy t = kind == ToyKind.Yarn ? new Yarn(_nextToy++) : new Toy(kind, _nextToy++);
-        t.R = kind switch { ToyKind.Ball => 8, ToyKind.Mouse => 7, _ => 9 };
+        t.R = kind switch { ToyKind.Ball => 8, ToyKind.Mouse => 7, ToyKind.Bauble => 7.5, _ => 9 };
+        if (kind == ToyKind.Bauble) t.Look = Rng.Next(FestiveShapes.BaubleColors.Length);
         var g = PrimaryGround;
         t.X = x is double v && double.IsFinite(v) ? M.Clamp(v, MinX + t.R, MaxX - t.R) : Range(g.X0 + g.Width * .3, g.X0 + g.Width * .7);
         t.Y = Top + 30;
@@ -54,7 +56,7 @@ public sealed partial class CatWorld
     public void ToggleYarn()
     {
         if (Yarn is { } y) { RemoveToy(y); return; }
-        if (_toys.Count >= MaxToys) RemoveToy(_toys[0]);
+        if (_toys.Count(o => o.Home is null) >= MaxToys) RemoveToy(_toys.First(o => o.Home is null));
         AddToy(ToyKind.Yarn);
     }
 
@@ -148,6 +150,7 @@ public sealed partial class CatWorld
                 t.Vy = t.Kind switch
                 {
                     ToyKind.Ball => t.Vy > 60 ? -t.Vy * .72 : 0,
+                    ToyKind.Bauble => t.Vy > 90 ? -t.Vy * .45 : 0,
                     ToyKind.Mouse => t.Vy > 200 ? -t.Vy * .15 : 0,
                     _ => t.Vy > 120 ? -t.Vy * .35 : 0,
                 };

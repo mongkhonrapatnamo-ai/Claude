@@ -111,6 +111,27 @@ public class ChristmasTests
         Assert.Single(w.Snow.Banks);
     }
 
+    [Theory]
+    [InlineData(SnowStyle.Pixel, 1)]
+    [InlineData(SnowStyle.Soft, .8)]
+    public void The_food_bowl_and_a_bed_are_not_lost_in_the_snow(SnowStyle style, double scale)
+    {
+        var w = new CatWorld(4, () => new DateTime(2026, 12, 24, 14, 0, 0)) { Scale = scale, SeasonFurniture = false };
+        w.SetScreens([new ScreenArea(0, new RectD(0, 0, 1920, 1080), new RectD(0, 0, 1920, 1032))]);
+        w.Season = Season.Christmas; w.Snow.Style = style; w.Snow.Lay();
+        w.AddDecor(DecorKind.Bed, 500, "bed");
+        w.Feed(1200);
+        for (int i = 0; i < 90 * 30; i++)
+        {
+            w.Step(1 / 30.0);
+            if (i < 30) continue;
+            // Snow keeps falling, but not there.
+            var ground = w.Snow.Banks.First(b => b.IsGround);
+            foreach (double x in new[] { 470.0, 500, 530, w.Bowl!.X - 18, w.Bowl.X, w.Bowl.X + 18 }) Assert.InRange(ground.DepthAt(x), 0, 7);
+            Assert.True(ground.DepthAt(850) > 9 * scale, "deep elsewhere");
+        }
+    }
+
     [Fact]
     public void A_cat_leaves_a_trail_that_fills_again()
     {

@@ -414,6 +414,7 @@ public sealed class SnowField
         }
         foreach (var c in _w.Cats) StepCat(c, dt);
         foreach (var t in _w.Toys) PressToy(t);
+        Sweep(dt);
         StepFlakes(dt);
         // Several small changes a second are enough for the picture.
         _check -= dt;
@@ -611,6 +612,15 @@ public sealed class SnowField
         Press(b, px - 2.5, px + 2.5, .2, 99);
         if (b.DepthAt(front) > 5)
             _w.Flurry(c.X + c.Facing * half * .7, b.Y - b.DepthAt(front) * .6, c.Moving > c.K * 25 ? 3 : 1, -c.Facing * (c.Moving > c.K * 25 ? 60 : 22), c.Moving > c.K * 25 ? 95 : 48, .75);
+    }
+
+    /// <summary>The food bowl and a bed are too low to be seen in deep snow. Somebody has swept it away there.</summary>
+    void Sweep(double dt)
+    {
+        if (_w.Bowl is { } bowl && _banks.TryGetValue(bowl.SpanId, out var at)) Press(at, bowl.X - 34, bowl.X + 34, .12, dt * 60);
+        foreach (var d in _w.Furniture)
+            if (d.Kind == DecorKind.Bed && _banks.TryGetValue(_w.GroundAt(d.X).Id, out var b) && Math.Abs(b.Y - d.Y) < 1)
+                Press(b, d.X - d.Width * .5 - 7, d.X + d.Width * .5 + 7, .2, dt * 60);
     }
 
     void PressToy(Toy t)

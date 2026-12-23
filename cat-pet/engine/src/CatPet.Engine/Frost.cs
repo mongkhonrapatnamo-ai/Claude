@@ -14,6 +14,8 @@ public sealed class Frost
 
     /// <summary>When each block freezes (0 = at the very edge, from 1 on never), and how frozen it is: 0..1, below 0 for the seconds until it starts again.</summary>
     float[] _at = [], _ice = [];
+    /// <summary>How thick each row of blocks may be, 0..1.</summary>
+    float[] _thin = [];
     byte[] _seen = [];
     double _level, _check;
 
@@ -30,18 +32,18 @@ public sealed class Frost
     public bool Any => Array.Exists(_ice, i => i > 0);
 
     /// <summary>
-    /// The screen, in world units. It starts below <paramref name="top"/> (a status bar, whose clock stays readable) and leaves out what lies
-    /// below <paramref name="bottom"/>, where the snow lies.
+    /// The screen, in world units. As far down as <paramref name="top"/> (a status bar) the ice is thin, so that the clock there stays
+    /// readable; what lies below <paramref name="bottom"/>, where the snow lies, is left out.
     /// </summary>
     public void SetScreen(double width, double bottom, double top = 0)
     {
         int cols = Math.Max(1, (int)Math.Ceiling(width / Block)), rows = Math.Max(1, (int)Math.Ceiling(bottom / Block));
         Columns = cols; Rows = rows;
-        _at = new float[cols * rows]; _ice = new float[cols * rows]; _seen = new byte[cols * rows]; Pixels = new uint[cols * rows];
+        _at = new float[cols * rows]; _ice = new float[cols * rows]; _seen = new byte[cols * rows]; Pixels = new uint[cols * rows]; _thin = new float[rows];
         for (int j = 0; j < rows; j++)
         {
-            double y = (j + .5) * Block - top;
-            if (y < 0) { Array.Fill(_at, 9f, j * cols, cols); continue; }
+            double y = (j + .5) * Block, u = top <= 0 ? 1 : M.Clamp((y - top * .6) / 52, 0, 1);
+            _thin[j] = (float)(.3 + .7 * u * u * (3 - 2 * u));
             for (int i = 0; i < cols; i++)
             {
                 double x = (i + .5) * Block, side = Math.Min(x, width - x);
@@ -102,6 +104,7 @@ public sealed class Frost
         return any;
     }
 
+    static uint Ink(int r, int g, int b, float strength) => Ink(r, g, b, (int)strength);
     static uint Ink(int r, int g, int b, int a) => (uint)a << 24 | (uint)(r * a / 255) << 16 | (uint)(g * a / 255) << 8 | (uint)(b * a / 255);
 
     void Draw(bool force = false)
@@ -112,10 +115,12 @@ public sealed class Frost
             byte step = (byte)Math.Round(Math.Clamp(_ice[k], 0, 1) * 3);
             if (step == _seen[k] && !force) continue;
             _seen[k] = step;
-            float at = _at[k];
+            // Cloudy, not like paint: every few blocks it lets a little more or less through.
+            int col = k % Columns, row = k / Columns;
+            float at = _at[k], ice = step * _thin[row] * (float)(.62 + .28 * SnowField.Wave(col / 5.0 + row / 9.0, 16) + .18 * SnowField.Wave(row / 4.0 - col / 11.0, 17));
             // Snow at the edge, then ice that becomes thinner, with loose crystals at the end of it.
             Pixels[k] = step == 0 || at > .74 && SnowField.Value(k, 15) < .42 ? 0
-                : at < .4 ? Ink(255, 255, 255, 80 * step) : at < .62 ? Ink(231, 241, 255, 72 * step) : at < .82 ? Ink(200, 221, 248, 58 * step) : Ink(190, 214, 246, 38 * step);
+                : at < .4 ? Ink(255, 255, 255, 80 * ice) : at < .62 ? Ink(231, 241, 255, 72 * ice) : at < .82 ? Ink(200, 221, 248, 58 * ice) : Ink(190, 214, 246, 38 * ice);
             any = true;
         }
         if (any) Version++;

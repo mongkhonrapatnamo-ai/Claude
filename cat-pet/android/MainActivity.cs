@@ -47,6 +47,7 @@ public sealed class MainActivity : Activity
         InFront = true;
         _stage.Go(true);
         ShowState();
+        ShowHome();                 // the wallpaper may have been set meanwhile, or the icons marked
         // Back from the system's settings with the permission: go on with what the user wanted.
         if (_waiting && CatService.Allowed(this)) { _waiting = false; LetOut(); }
     }
@@ -123,11 +124,11 @@ public sealed class MainActivity : Activity
         _page.AddView(_help, _ui.Wide());
         // In the season (or with the theme on) its switch comes first, where one finds it.
         bool first = _o.Christmas || Options.InSeason;
-        if (first) Christmas();
+        if (first) { Christmas(); HomeScreen(); }
         _cats = _ui.Section(_page, Lang.T("My cats", "แมวของฉัน"));
         ShowCats();
         Settings();
-        if (!first) Christmas();
+        if (!first) { Christmas(); HomeScreen(); }
         About();
         SetContentView(root);
         ShowState();
@@ -136,14 +137,14 @@ public sealed class MainActivity : Activity
     }
 
     /// <summary>Keeps the page clear of the status bar, the camera hole, the phone's buttons and the keyboard.</summary>
-    sealed class Edges(int side) : Java.Lang.Object, View.IOnApplyWindowInsetsListener
+    internal sealed class Edges(int side, int more = 0) : Java.Lang.Object, View.IOnApplyWindowInsetsListener
     {
         public WindowInsets OnApplyWindowInsets(View v, WindowInsets insets)
         {
             if (OperatingSystem.IsAndroidVersionAtLeast(30))
             {
                 var e = insets.GetInsets(WindowInsets.Type.SystemBars() | WindowInsets.Type.DisplayCutout() | WindowInsets.Type.Ime());
-                v.SetPadding(side + e.Left, e.Top, side + e.Right, e.Bottom);
+                v.SetPadding(side + e.Left, more + e.Top, side + e.Right, more + e.Bottom);
             }
             return insets;
         }
@@ -256,8 +257,99 @@ public sealed class MainActivity : Activity
         var s = _ui.Section(_page, Lang.T("Christmas and snow", "คริสต์มาสและหิมะ"));
         _ui.Toggle(s, Lang.T("Christmas theme", "ธีมคริสต์มาส"), Lang.T("Snow to wade through, a tree, a present and warm hats", "หิมะให้เดินลุย ต้นคริสต์มาส ของขวัญ และหมวกอุ่น ๆ"),
             _o.Christmas, v => { _o.Christmas = v; Save(); ShowCats(); });
+        _ui.Toggle(s, Lang.T("Snow", "หิมะ"), Lang.T("Stays when the theme is off, if you like", "เปิดไว้อย่างเดียวได้ แม้ปิดธีมคริสต์มาส"), _o.Snow, v => { _o.Snow = v; Save(); });
         _ui.Toggle(s, Lang.T("Falling snow", "หิมะตก"), Lang.T("Over the whole screen", "ตกทั่วทั้งจอ"), _o.FallingSnow, v => { _o.FallingSnow = v; Save(); });
+        _ui.Toggle(s, Lang.T("Play with the snow", "เล่นหิมะด้วยนิ้ว"), Lang.T("Push it slowly to roll a ball, stack three for a snowman. Try it in the room above.", "ถูช้า ๆ ให้เป็นก้อน วางซ้อนกันสามก้อนได้ตุ๊กตาหิมะ ลองเล่นในห้องข้างบนได้เลย"), _o.PlaySnow, v => { _o.PlaySnow = v; Save(); });
         _ui.Toggle(s, Lang.T("Fairy lights", "ไฟประดับ"), Lang.T("Along the top of the screen", "ที่ขอบบนของจอ"), _o.Lights, v => { _o.Lights = v; Save(); });
+        _ui.Label(s, Lang.T("Look of the snow", "แบบของหิมะ"));
+        var looks = _ui.Strip(s);
+        void Looks()
+        {
+            looks.RemoveAllViews();
+            _ui.Chip(looks, Lang.T("Soft", "นุ่มฟู"), _o.SoftSnow, () => { _o.SoftSnow = true; Save(); Looks(); });
+            _ui.Chip(looks, Lang.T("Pixel blocks", "บล็อกพิกเซล"), !_o.SoftSnow, () => { _o.SoftSnow = false; Save(); Looks(); });
+        }
+        Looks();
+    }
+
+    // ------------------------------------------------------------------ the home screen and the lock screen
+
+    const int AskPicture = 11, AskScreenshot = 12;
+    LinearLayout? _home;
+    int _askedPage;
+
+    void HomeScreen()
+    {
+        _home = _ui.Section(_page, Lang.T("Home and lock screen", "หน้าจอหลักและหน้าล็อก"));
+        ShowHome();
+    }
+
+    void ShowHome()
+    {
+        if (_home is not { } s) return;
+        s.RemoveAllViews();
+        void Step(string n, string title, string about)
+        {
+            s.AddView(_ui.Text($"{n}  {title}", 16, _ui.Ink, bold: true), _ui.Wide(14));
+            s.AddView(_ui.Text(about, 13, _ui.Faint), _ui.Wide(2));
+        }
+
+        Step("1", Lang.T("Mark your icons", "บอกตำแหน่งไอคอน"),
+            Lang.T("Take a screenshot of your home screen, then choose it here. The app finds the icons, so that snow lies on them and the cats can sit there.",
+                "แคปหน้าจอหลักไว้หนึ่งภาพ แล้วเลือกภาพนั้นที่นี่ แอปจะหาไอคอนให้เอง หิมะจะได้เกาะบนไอคอนและแมวขึ้นไปนั่งได้"));
+        var pages = _ui.Strip(s);
+        for (int i = 0; i < _o.Pages.Count; i++)
+        {
+            int k = i, n = _o.Pages[i].Count;
+            string page = _o.Pages.Count > 1 ? Lang.T($"Page {i + 1}", $"หน้า {i + 1}") : Lang.T("Choose the screenshot", "เลือกภาพแคปหน้าจอ");
+            _ui.Chip(pages, n > 0 ? Lang.T($"{(_o.Pages.Count > 1 ? page : "Icons")}: {n} ✓", $"{(_o.Pages.Count > 1 ? page : "ไอคอน")}: {n} จุด ✓") : page, n > 0, () => { _askedPage = k; Ask(AskScreenshot); });
+        }
+        if (_o.Pages.Any(p => p.Count > 0))
+        {
+            if (_o.Pages.Count < Options.MaxPages) _ui.Chip(pages, Lang.T("+ another page", "+ เพิ่มหน้า"), false, () => { _o.Pages.Add([]); Save(); ShowHome(); });
+            if (_o.Pages.Count > 1) _ui.Chip(pages, Lang.T("− last page", "− ลบหน้าสุดท้าย"), false, () => { _o.Pages.RemoveAt(_o.Pages.Count - 1); Save(); ShowHome(); });
+            _ui.Label(s, Lang.T("Has your home screen more pages? Add one for each and choose its screenshot, so that the snow goes along when you swipe.",
+                "ถ้าหน้าจอหลักมีหลายหน้า ให้เพิ่มหน้าให้ครบแล้วเลือกภาพแคปของแต่ละหน้า เวลาปัดหน้า หิมะจะได้เลื่อนตามถูก"), 6);
+        }
+
+        bool set = SnowWallpaper.IsSet(this);
+        Step("2", Lang.T("Set the snowy wallpaper", "ตั้งวอลเปเปอร์หิมะ"), set ? Lang.T("✓ In use now", "✓ ใช้อยู่ตอนนี้")
+            : Lang.T("On the page that opens, tap “Set as wallpaper”, then “Home and lock screens”.", "ในหน้าที่เปิดขึ้นมา กดตั้งเป็นวอลเปเปอร์ แล้วเลือก “หน้าจอหลักและหน้าจอล็อก”"));
+        var back = _ui.Strip(s);
+        _ui.Chip(back, Lang.T("Winter night", "คืนหิมะตก"), !_o.OwnPicture, () => { _o.OwnPicture = false; Save(); ShowHome(); });
+        _ui.Chip(back, Lang.T("My own picture", "รูปของฉันเอง"), _o.OwnPicture, () => Ask(AskPicture));
+        s.AddView(_ui.Button(set ? Lang.T("Open the wallpaper page again", "เปิดหน้าตั้งวอลเปเปอร์อีกครั้ง") : Lang.T("Set as wallpaper", "ตั้งเป็นวอลเปเปอร์"), !set, () =>
+        {
+            if (!SnowWallpaper.Offer(this)) Toast.MakeText(this, Lang.T("This phone has no live wallpapers", "เครื่องนี้ไม่รองรับวอลเปเปอร์เคลื่อนไหว"), ToastLength.Long)!.Show();
+        }), _ui.Wide(10));
+
+        _ui.Toggle(s, Lang.T("Snow and cats on the icons", "หิมะและแมวบนไอคอน"), null, _o.OnIcons, v => { _o.OnIcons = v; Save(); });
+        _ui.Toggle(s, Lang.T("Ice at the edges of the screen", "น้ำแข็งเกาะขอบจอ"), Lang.T("On the home screen and the lock screen", "ทั้งหน้าจอหลักและหน้าล็อก"), _o.Ice, v => { _o.Ice = v; Save(); });
+        _ui.Label(s, Lang.T("On the lock screen the cats play by themselves. To stroke, carry or feed them, unlock the phone and let them out.",
+            "บนหน้าล็อก แมวจะเล่นกันเองให้ดู ถ้าจะลูบ อุ้ม หรือให้อาหาร ให้ปลดล็อกแล้วปล่อยแมวออกมา"), 10);
+    }
+
+    void Ask(int what)
+    {
+        try { StartActivityForResult(Backdrop.Pick(this), what); }
+        catch (ActivityNotFoundException) { Toast.MakeText(this, Lang.T("No app to choose pictures with", "ไม่มีแอปสำหรับเลือกรูป"), ToastLength.Long)!.Show(); }
+    }
+
+    protected override async void OnActivityResult(int what, Result result, Intent? data)
+    {
+        base.OnActivityResult(what, result, data);
+        if (result != Result.Ok || data?.Data is not { } picture) return;
+        if (what == AskScreenshot)
+        {
+            StartActivity(new Intent(this, typeof(IconsActivity)).SetData(picture)!.AddFlags(ActivityFlags.GrantReadUriPermission)!.PutExtra(IconsActivity.PageExtra, _askedPage));
+            return;
+        }
+        if (what != AskPicture) return;
+        var size = ScreenSize.Of(this, WindowManager!);
+        bool ok = await Task.Run(() => Backdrop.Take(this, picture, size.Width, size.Height));
+        if (!ok) { Toast.MakeText(this, Lang.T("This picture cannot be opened", "เปิดรูปนี้ไม่ได้"), ToastLength.Long)!.Show(); return; }
+        _o.OwnPicture = true;
+        Save(); ShowHome();
     }
 
     void Settings()

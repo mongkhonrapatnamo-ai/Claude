@@ -37,6 +37,10 @@ static unsafe class Pixels
     public static Bitmap New(int w, int h) => Bitmap.CreateBitmap(Math.Max(1, w), Math.Max(1, h), Bitmap.Config.Argb8888!);
 }
 
+/// <summary>What <see cref="Scene.Back"/> draws: on the home screen the wallpaper and the window over it share the work.</summary>
+[Flags]
+enum Layers { Flakes = 1, Furniture = 2, Rolled = 4, Bowl = 8, Ground = 16, Caps = 32, Still = Furniture | Rolled | Bowl | Ground | Caps }
+
 /// <summary>
 /// Draws what a <see cref="CatWorld"/> shows on an Android canvas whose units are screen pixels: everything behind the cats, speech and
 /// name tags, and (for the page) the cats themselves. The order follows the engine's own guide.
@@ -50,7 +54,12 @@ sealed class Scene(float density) : IDisposable
     readonly Dictionary<Cat, (int Version, Bitmap Bmp)> _cats = [];
     readonly Dictionary<Sprite, Bitmap> _flakes = [];
     readonly List<Bitmap> _pool = [];
+    readonly Paint _body = new();
+    (float From, float To, bool Soft) _bodyFor;
     int _used;
+
+    /// <summary>Flakes on a bright picture are pale blue: white ones would not be seen.</summary>
+    public bool Bright { set => _flake.SetColorFilter(value ? new PorterDuffColorFilter(Color.Rgb(158, 194, 240), PorterDuff.Mode.Multiply!) : null); }
 
     static readonly Color Ink = Color.Rgb(59, 38, 30), Paper = Color.Rgb(255, 252, 246);
 
@@ -132,16 +141,48 @@ sealed class Scene(float density) : IDisposable
         PutKept(c, "lights", (blink, width), s => Sprites.Lights(width / Size, s * Size, blink / 5.0), 0, y, 2 * Size);
     }
 
-    /// <summary>Snow, furniture and the bowl; falling flakes behind it all when wanted.</summary>
-    public void Back(Canvas c, CatWorld w, bool flakes)
+    /// <summary>Falling flakes, furniture, the bowl, and the snow lying about, as far as wanted.</summary>
+    public void Back(Canvas c, CatWorld w, Layers what)
     {
-        if (flakes) Flakes(c, w);
+        if (what.HasFlag(Layers.Flakes)) Flakes(c, w);
         int tick = (int)(w.Time * 8);
-        foreach (var d in w.Furniture)
+        foreach (var d in w.Furniture.Where(d => what.HasFlag(d.IsRolled ? Layers.Rolled : Layers.Furniture)))
             PutKept(c, "d:" + d.Id, d.Shake > 0 || d.Open > 0 ? w.Time : tick, s => Sprites.DecorBack(d, s, w.Time), d.X, d.Y, d.Pixel);
-        if (w.Bowl is { } bowl) PutKept(c, "bowl", (int)Math.Ceiling(bowl.Food * 40), s => Sprites.Bowl(bowl.Food, s), bowl.X, bowl.Y);
-        foreach (var bank in w.Snow.Banks)
+        if (what.HasFlag(Layers.Bowl) && w.Bowl is { } bowl) PutKept(c, "bowl", (int)Math.Ceiling(bowl.Food * 40), s => Sprites.Bowl(bowl.Food, s), bowl.X, bowl.Y);
+        foreach (var bank in w.Snow.Banks.Where(b => what.HasFlag(b.IsGround ? Layers.Ground : Layers.Caps)))
             PutKept(c, "s:" + bank.Id, (bank.Version, bank.X, bank.Width), s => Sprites.Snow(bank, s), bank.X, bank.Y, w.Snow.Style == SnowStyle.Pixel ? 3 * w.Scale : 0);
+    }
+
+    /// <summary>The snow on icons and bars, each bank moved sideways as wanted; those outside the screen are left out.</summary>
+    public void Caps(Canvas c, CatWorld w, Func<SnowBank, double> shift, double width)
+    {
+        foreach (var bank in w.Snow.Banks)
+        {
+            if (bank.IsGround) continue;
+            double x = bank.X + shift(bank);
+            if (x > width || x + bank.Width < 0) continue;
+            PutKept(c, "s:" + bank.Id, (bank.Version, bank.X, bank.Width), s => Sprites.Snow(bank, s), x, bank.Y);
+        }
+    }
+
+    /// <summary>
+    /// The snow under the ground line, down to the edge of the screen (world units). It gets darker, so that the phone's buttons on it can be
+    /// seen, white ones as well as black ones.
+    /// </summary>
+    public void Body(Canvas c, CatWorld w, double width, double from, double to)
+    {
+        if (to - from < 1 || w.Snow.Banks.FirstOrDefault(b => b.IsGround) is not { MaxDepth: > 1 } bank) return;
+        float y0 = MathF.Round((float)from * density), y1 = (float)to * density, x1 = (float)width * density;
+        if (_bodyFor != (y0, y1, w.Snow.Style == SnowStyle.Soft))
+        {
+            _bodyFor = (y0, y1, w.Snow.Style == SnowStyle.Soft);
+            int[] colours = _bodyFor.Soft ? [Color.Rgb(205, 220, 244).ToArgb(), Color.Rgb(158, 182, 222).ToArgb(), Color.Rgb(126, 153, 204).ToArgb()]
+                : [Color.Rgb(188, 207, 235).ToArgb(), Color.Rgb(143, 169, 214).ToArgb(), Color.Rgb(122, 150, 201).ToArgb()];
+            _body.SetShader(new LinearGradient(0, y0, 0, y1, colours, [0, .4f, 1], Shader.TileMode.Clamp!));
+        }
+        // It melts and grows with the snow above it.
+        _body.Alpha = (int)(255 * Math.Clamp(bank.MaxDepth / 8, 0, 1));
+        c.DrawRect(0, y0, x1, y1, _body);
     }
 
     public void Toys(Canvas c, CatWorld w) { foreach (var t in w.Toys) Put(c, Sprites.Toy(t, density), t.X, t.Y); }

@@ -7,10 +7,22 @@
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.VIBRATE" />
   <uses-permission android:name="android.permission.INTERNET" xmlns:tools="http://schemas.android.com/tools" tools:node="remove" />
+  <uses-feature android:name="android.software.live_wallpaper" android:required="false" />
+  <!-- Only to find the system's own pages for wallpapers and for choosing a picture. -->
+  <queries>
+    <intent><action android:name="android.service.wallpaper.CHANGE_LIVE_WALLPAPER" /></intent>
+    <intent><action android:name="android.provider.action.PICK_IMAGES" /></intent>
+  </queries>
   <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:theme="@style/Mewander" android:allowBackup="true" android:supportsRtl="true">
     <!-- Written out here, so the attribute on the class adds nothing to it. -->
     <service android:name="app.mewander.cat.CatService" android:exported="false" android:foregroundServiceType="specialUse">
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Pet cats that walk over other apps until the user puts them away" />
+    </service>
+    <service android:name="app.mewander.cat.SnowWallpaper" android:exported="true" android:permission="android.permission.BIND_WALLPAPER" android:label="@string/wallpaper_name">
+      <intent-filter>
+        <action android:name="android.service.wallpaper.WallpaperService" />
+      </intent-filter>
+      <meta-data android:name="android.service.wallpaper" android:resource="@xml/snow_wallpaper" />
     </service>
   </application>
 </manifest>

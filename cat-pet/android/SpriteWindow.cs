@@ -79,6 +79,13 @@ sealed class SpriteWindow : View
         if (Visibility != ViewStates.Visible) Visibility = ViewStates.Visible;
     }
 
+    /// <summary>Draws it where it is on the screen (for checking).</summary>
+    public void Paint(Canvas c)
+    {
+        if (!_added || Visibility != ViewStates.Visible) return;
+        c.Save(); c.Translate(_at.X, _at.Y); Draw(c); c.Restore();
+    }
+
     public void Hide()
     {
         // Not while a finger holds it: the window that got the touch must stay for the rest of it.
@@ -92,15 +99,16 @@ sealed class SpriteWindow : View
         canvas.DrawBitmap(_bmp, 0, 0, _paint);
     }
 
+    public static PointerAction? Action(MotionEvent e) => e.ActionMasked switch
+    {
+        MotionEventActions.Down => PointerAction.Down, MotionEventActions.Move => PointerAction.Move,
+        MotionEventActions.Up => PointerAction.Up, MotionEventActions.Cancel => PointerAction.Cancel, _ => null,
+    };
+
     public override bool OnTouchEvent(MotionEvent? e)
     {
         if (e is null) return false;
-        PointerAction? action = e.ActionMasked switch
-        {
-            MotionEventActions.Down => PointerAction.Down, MotionEventActions.Move => PointerAction.Move,
-            MotionEventActions.Up => PointerAction.Up, MotionEventActions.Cancel => PointerAction.Cancel, _ => null,
-        };
-        if (action is not { } a) return true;
+        if (Action(e) is not { } a) return true;
         _finger = a is PointerAction.Down or PointerAction.Move;
         _touch(a, e.RawX / _density, e.RawY / _density, e.EventTime / 1000.0);
         return true;

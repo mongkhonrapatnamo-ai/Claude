@@ -51,6 +51,8 @@ sealed class Voice
     {
         foreach (var e in events)
         {
+            // Snow is felt: a tick for each bit that sticks to the ball, a firmer one when a snowman stands.
+            if (e.Kind == CatEventKind.Snow && o.Purr && !_purring && e.Pitch > 0) Tick(e.Pitch);
             if (e.Kind != CatEventKind.Meow || !o.Sounds || _audio?.RingerMode != RingerMode.Normal) continue;
             int i = Enumerable.Range(0, Pitches.Length).MinBy(k => Math.Abs(Pitches[k] - e.Pitch));
             if (_meows[i] != 0) _pool?.Play(_meows[i], .45f, .45f, 1, 0, (float)Math.Clamp(e.Pitch / Pitches[i], .5, 2));
@@ -60,6 +62,16 @@ sealed class Voice
         _purring = purr;
         if (purr) StartPurr(); else _vibrator?.Cancel();
     }
+
+    void Tick(double strength)
+    {
+        if (_vibrator is not { HasVibrator: true } v) return;
+        long now = Android.OS.SystemClock.UptimeMillis();
+        if (now < _nextTick) return;
+        _nextTick = now + 60;
+        v.Vibrate(VibrationEffect.CreateOneShot((long)(8 + 26 * strength), (int)Math.Clamp(50 + 160 * strength, 1, 255)));
+    }
+    long _nextTick;
 
     void StartPurr()
     {

@@ -37,7 +37,7 @@ public sealed class CatService : Service
         {
             _roam = new Roam(this, Home.Options(this));
             _roam.Start();
-            var on = new IntentFilter(Intent.ActionScreenOff); on.AddAction(Intent.ActionScreenOn);
+            var on = new IntentFilter(Intent.ActionScreenOff); on.AddAction(Intent.ActionScreenOn); on.AddAction(Intent.ActionUserPresent);
             RegisterReceiver(_screen = new Screen(_roam), on);
             Home.Changed += OptionsChanged;
             Home.SetOut(true);

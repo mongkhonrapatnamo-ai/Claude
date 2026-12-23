@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="app_name">Mewander</string>
+  <string name="wallpaper_name">Mewander snow</string>
+  <string name="wallpaper_about">Falling snow on your icons, ice at the edges, and your cats</string>
 </resources>

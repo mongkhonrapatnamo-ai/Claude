@@ -202,7 +202,9 @@ public class SnowPlayTests
         int cols = f.Columns;
         bool Ice(double x, double y) => f.Pixels[(int)(y / Frost.Block) * cols + (int)(x / Frost.Block)] != 0;
         Assert.True(Ice(2, 36) && Ice(408, 36) && Ice(1, 600));
-        Assert.False(Ice(205, 420)); Assert.False(Ice(205, 15));
+        Assert.False(Ice(205, 420)); Assert.False(Ice(205, 80));
+        // Over a status bar it is thin enough to read the clock through it.
+        Assert.All(Enumerable.Range(0, 7 * cols), k => Assert.True(f.Pixels[k] >> 24 < 90));
         // Most of the screen stays free.
         Assert.InRange(f.Pixels.Count(p => p != 0) / (double)f.Pixels.Length, .03, .22);
         int v = f.Version;

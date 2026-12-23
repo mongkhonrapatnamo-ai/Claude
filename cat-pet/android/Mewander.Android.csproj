@@ -10,13 +10,16 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>Mewander</RootNamespace>
     <ApplicationId>app.mewander.cat</ApplicationId>
-    <ApplicationVersion>2</ApplicationVersion>
-    <ApplicationDisplayVersion>0.2</ApplicationDisplayVersion>
+    <ApplicationVersion>3</ApplicationVersion>
+    <ApplicationDisplayVersion>0.3</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <!-- The engine reads and writes cats with reflection. -->
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
     <!-- Works without the network; no debugging parts in the file people install. -->
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The trimmer drops the names of parameters, and it is by the name of one that the build knows that the class which draws the
+         wallpaper belongs inside its service. -->
+    <_ExtraTrimmerArgs>--keep-metadata parametername $(_ExtraTrimmerArgs)</_ExtraTrimmerArgs>
   </PropertyGroup>
 
   <!-- Phones of the last years are arm64; some cheaper ones still run 32-bit Android. -->

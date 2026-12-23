@@ -41,6 +41,21 @@ sealed class Options
     public static bool InSeason => CatWorld.SeasonAt(DateTime.Now) == Season.Christmas;
     /// <summary>Parts of the theme: flakes over the whole screen, and fairy lights along its top.</summary>
     public bool FallingSnow = true, Lights = true;
+    bool? _snow;
+    /// <summary>Snow on the ground, on icons and falling. It comes and goes with the theme unless the user has set it by itself.</summary>
+    public bool Snow { get => _snow ?? Christmas; set => _snow = value; }
+    /// <summary>Smooth snow, as in a photo, or blocks like the pixel cats; and whether a finger can push it, roll it and build with it.</summary>
+    public bool SoftSnow = true, PlaySnow = true;
+    /// <summary>Snow and cats on the icons of the home screen, and ice at the edges of the screen (both with <see cref="SnowWallpaper"/>).</summary>
+    public bool OnIcons = true, Ice = true;
+    /// <summary>The wallpaper shows a picture of the user's (<see cref="Backdrop.File"/>) instead of the winter night.</summary>
+    public bool OwnPicture;
+    /// <summary>
+    /// Where the icons and bars are, for each page of the home screen (never empty), in dp on a screen <see cref="PagesFor"/> wide.
+    /// </summary>
+    public readonly List<List<RectD>> Pages = [[]];
+    public double PagesFor = 360;
+    public const int MaxPages = 9;
     /// <summary>Out of sight while an app fills the whole screen (games, films).</summary>
     public bool HideInFullScreen = true;
     /// <summary>Up on the keyboard while it is open, instead of behind it.</summary>
@@ -74,6 +89,21 @@ sealed class Options
         _christmas = j["theme"] is JsonValue t && t.TryGetValue(out bool theme) ? theme : B("christmas", false) ? true : null;
         HideInFullScreen = B("hideInFullScreen", HideInFullScreen); OnKeyboard = B("onKeyboard", OnKeyboard);
         Smooth = B("smooth", Smooth); Sounds = B("sounds", Sounds); Purr = B("purr", Purr);
+        _snow = j["snow"] is JsonValue sn && sn.TryGetValue(out bool snow) ? snow : null;
+        SoftSnow = B("softSnow", SoftSnow); PlaySnow = B("playSnow", PlaySnow); OnIcons = B("onIcons", OnIcons); Ice = B("ice", Ice); OwnPicture = B("ownPicture", OwnPicture);
+        PagesFor = D("pagesFor", PagesFor, 200, 2000);
+        if (j["pages"] is JsonArray pages && pages.Count > 0)
+        {
+            Pages.Clear();
+            foreach (var page in pages.Take(MaxPages))
+            {
+                var list = new List<RectD>();
+                foreach (var r in (page as JsonArray ?? []).Take(60))
+                    if (r is JsonArray { Count: 4 } box && box.All(v => v is JsonValue n && n.TryGetValue(out double x) && double.IsFinite(x) && Math.Abs(x) < 4000))
+                        list.Add(new RectD(box[0]!.GetValue<double>(), box[1]!.GetValue<double>(), box[2]!.GetValue<double>(), box[3]!.GetValue<double>()));
+                Pages.Add(list);
+            }
+        }
         if (j["cats"] is JsonArray a)
             foreach (var n in a.Take(MaxCats))
                 if (n?["look"] is JsonObject look)
@@ -86,8 +116,18 @@ sealed class Options
         ["theme"] = _christmas is { } theme ? JsonValue.Create(theme) : null, ["fallingSnow"] = FallingSnow, ["lights"] = Lights,
         ["hideInFullScreen"] = HideInFullScreen, ["onKeyboard"] = OnKeyboard,
         ["smooth"] = Smooth, ["sounds"] = Sounds, ["purr"] = Purr,
+        ["snow"] = _snow is { } snow ? JsonValue.Create(snow) : null, ["softSnow"] = SoftSnow, ["playSnow"] = PlaySnow, ["onIcons"] = OnIcons, ["ice"] = Ice, ["ownPicture"] = OwnPicture,
+        ["pagesFor"] = Math.Round(PagesFor, 1),
+        ["pages"] = new JsonArray([.. Pages.Select(p => new JsonArray([.. p.Select(r => new JsonArray(Math.Round(r.X0, 1), Math.Round(r.Y0, 1), Math.Round(r.X1, 1), Math.Round(r.Y1, 1)))]))]),
         ["cats"] = new JsonArray([.. Cats.Select(p => new JsonObject { ["own"] = p.Own, ["look"] = JsonNode.Parse(p.Look.ToJson()) })]),
     };
+
+    /// <summary>The icons of a page on a screen this wide (dp).</summary>
+    public IEnumerable<RectD> Spots(int page, double width)
+    {
+        double k = width / PagesFor;
+        return page < 0 || page >= Pages.Count ? [] : Pages[page].Select(r => new RectD(r.X0 * k, r.Y0 * k, r.X1 * k, r.Y1 * k));
+    }
 
     /// <summary>Width of the world the furniture is spread over (dp).</summary>
     public double Width = 360;
@@ -101,6 +141,10 @@ sealed class Options
         w.Scale = Math.Clamp(Size, .5, 2);
         w.KeepBall = Ball; w.BallLook = BallLook;
         w.Season = Christmas ? Season.Christmas : Season.None;
+        w.Snow.On = Snow;
+        w.Snow.Style = SoftSnow ? SnowStyle.Soft : SnowStyle.Pixel;
+        w.Snow.Caps = SnowCaps.Front; w.Snow.Settled = true;
+        w.SnowPlay = PlaySnow;
         // The cats come out into the snow; switched on while they walk, one sees it fall and grow.
         if (first) w.Snow.Lay();
         Furnish(w, "grass", DecorKind.CatGrass, Grass, .3);

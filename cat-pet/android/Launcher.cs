@@ -1,0 +1,163 @@
+using Android.App;
+using Android.OS;
+using Android.Views;
+using CatPet.Engine;
+using Surface = CatPet.Engine.Surface;
+
+namespace Mewander;
+
+/// <summary>
+/// What the cats on the screen (<see cref="Roam"/>) and the live wallpaper (<see cref="SnowWallpaper.SnowPaper"/>) tell each other about the phone's home
+/// screen. Both run in one process, on its main thread. A phone does not say which page of the home screen is shown or whether its list of
+/// apps is open, but it lets a wallpaper feel the fingers on the home screen, and from these it can be told well enough.
+/// </summary>
+static class Launcher
+{
+    /// <summary>The cats out on the screen, and our wallpaper while it is the phone's.</summary>
+    public static Roam? Cats;
+    public static SnowWallpaper.SnowPaper? Paper;
+
+    /// <summary>The page in front (0 = the first), and how far the pages are from their place while they move (dp, more = to the right).</summary>
+    public static int Page { get; private set; }
+    public static double Slide { get; private set; }
+
+    /// <summary>Raised when a finger has moved over the home screen: from, to, in dp.</summary>
+    public static event Action<double, double, double, double>? Stroked;
+
+    public static double Now => SystemClock.UptimeMillis() / 1000.0;
+
+    enum Way { Unknown, Across, Along, Many }
+    static Way _way;
+    static bool _down;
+    static double _x0, _y0, _x, _y, _t0, _from, _back, _covered, _rest, _v, _vt;
+
+    /// <summary>Something is over the icons: the list of apps, a folder, a menu. Forgotten after a while, in case it was a mistake.</summary>
+    public static bool Covered => Now < _covered;
+
+    /// <summary>Whether the icons of <see cref="Page"/> are in their places with nothing over them.</summary>
+    public static bool AtRest => !Covered && Slide == 0 && !(_down && _way is Way.Across or Way.Many) && Now > _rest;
+
+    /// <summary>The home button was pressed, or the home screen came back: its first page is there again when the button did it.</summary>
+    public static void Shown(bool homeKey)
+    {
+        double now = Now;
+        // Only when something was in front of it: the cats need not leave the icons otherwise.
+        if (Covered || Slide != 0 || (homeKey && Page != 0)) _rest = now + .35;
+        _covered = 0; _down = false; Slide = 0;
+        if (homeKey) Page = 0;
+    }
+
+    public static void Cover(double seconds) => _covered = Now + seconds;
+
+    /// <summary>The wallpaper is told how far it is from the icons: 0 = the home screen as it is.</summary>
+    public static void Zoom(double z) { if (z > .3) Cover(600); else if (z < .02 && Covered) { _covered = 0; _rest = Now + .1; } }
+
+    /// <summary>Takes in a touch on the home screen (dp). True = it was a tap on none of the icons.</summary>
+    public static bool Touch(MotionEventActions action, double x, double y, double t, double width, Options o)
+    {
+        int pages = o.Pages.Count;
+        switch (action)
+        {
+            case MotionEventActions.Down:
+                (_x0, _y0, _x, _y, _t0, _from) = (x, y, x, y, t, Slide);
+                (_way, _down, _v, _vt) = (Way.Unknown, true, 0, t);
+                return false;
+            case MotionEventActions.PointerDown:
+                // Two fingers: the home screen is being arranged.
+                _way = Way.Many; Slide = 0; Cover(12);
+                return false;
+            case MotionEventActions.Move:
+            {
+                if (!_down) return false;
+                double dx = x - _x0, dy = y - _y0;
+                if (_way == Way.Unknown && Math.Max(Math.Abs(dx), Math.Abs(dy)) > 9) _way = Math.Abs(dx) > Math.Abs(dy) ? Way.Across : Way.Along;
+                if (t > _vt) { _v += ((x - _x) / (t - _vt) - _v) * .5; _vt = t; }
+                if (_way == Way.Across && pages > 1 && !Covered)
+                {
+                    double to = _from + dx - Math.Sign(dx) * 9;
+                    // Past the last page they only give a little.
+                    if ((Page == 0 && to > 0) || (Page == pages - 1 && to < 0)) to *= .3;
+                    Slide = Math.Clamp(to, -width, width);
+                }
+                if (!Covered && _way != Way.Many) Stroked?.Invoke(_x, _y, x, y);
+                (_x, _y) = (x, y);
+                return false;
+            }
+            case MotionEventActions.Up:
+            case MotionEventActions.Cancel:
+            {
+                if (!_down) return false;
+                _down = false;
+                double dy = y - _y0;
+                bool up = action == MotionEventActions.Up, was = Covered;
+                if (_way == Way.Across && pages > 1 && !was)
+                {
+                    int turn = !up ? 0 : _v < -480 || Slide < -width * .4 ? 1 : _v > 480 || Slide > width * .4 ? -1 : 0;
+                    int to = Math.Clamp(Page + turn, 0, pages - 1);
+                    Slide += (to - Page) * width;
+                    Page = to; _back = Slide; _t0 = Now; _way = Way.Unknown;
+                }
+                else if (_way == Way.Along && up)
+                {
+                    if (dy < -50) Cover(25);                                    // the list of apps
+                    else if (dy > 50 && was) { _covered = 0; _rest = Now + .4; }
+                }
+                else if (_way == Way.Unknown && up)
+                {
+                    if (t - _t0 > .45) Cover(8);                                // a menu, or the home screen being arranged
+                    else if (was) { _covered = 0; _rest = Now + .5; }           // closes what was open
+                    else if (o.Spots(Page, width).Any(s => x > s.X0 - 6 && x < s.X1 + 6 && y > s.Y0 - 4 && y < s.Y1 + 22)) Cover(20);  // opens an app or a folder
+                    else return true;
+                }
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Lets the pages glide to their place. Call for each picture.</summary>
+    public static void Step()
+    {
+        if (_down || Slide == 0) return;
+        double u = Math.Clamp((Now - _t0) / .38, 0, 1), left = Math.Pow(1 - u, 3);
+        Slide = u >= 1 ? 0 : _back * left;
+        if (Slide == 0) _rest = Now + .06;
+    }
+
+    // ------------------------------------------------------------------ the icons as places for snow and cats
+
+    /// <summary>Icons this far down (a part of the screen's height) belong to the lowest row, which stays when the pages move.</summary>
+    const double DockFrom = .81;
+
+    public static bool IsDock(RectD r, double height) => r.Y0 > height * DockFrom;
+
+    /// <summary>The icons of a page as surfaces, each <paramref name="wider"/> dp wider to both sides than it is.</summary>
+    public static List<Surface> Surfaces(Options o, int page, double width, double height, double wider, double shift = 0, bool dock = true)
+    {
+        var list = new List<Surface>();
+        int d = 0, i = 0;
+        foreach (var r in o.Spots(page, width).OrderBy(r => r.X0))
+        {
+            bool low = IsDock(r, height);
+            string id = low ? $"dock:{d++}" : $"p{page}:{i++}";
+            if (dock || !low) list.Add(new Surface(id, SurfaceKind.Widget, r.X0 - wider + (low ? 0 : shift), r.X1 + wider + (low ? 0 : shift), r.Y0));
+        }
+        return list;
+    }
+
+    /// <summary>Whether the phone shows its home screen, as far as it tells other apps: null = it does not say.</summary>
+    public static bool? InFront(ActivityManager? tasks, string us)
+    {
+        if (tasks is null || !OperatingSystem.IsAndroidVersionAtLeast(32)) return null;
+        try
+        {
+            // Other apps are told only about their own pages and the home screen.
+#pragma warning disable CA1422, CS0618
+            foreach (var t in tasks.GetRunningTasks(12) ?? [])
+                if ((t.BaseActivity ?? t.TopActivity)?.PackageName is { } p && p != us) return t.IsVisible;
+#pragma warning restore CA1422, CS0618
+        }
+        catch (Java.Lang.Exception) { }
+        return null;
+    }
+}

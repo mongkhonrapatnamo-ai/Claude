@@ -40,7 +40,7 @@ sealed class Stage : View, Choreographer.IFrameCallback
         ClipToOutline = true;
     }
 
-    float Far => _o.Christmas || _o.Tree ? _screen * .72f : _screen;
+    float Far => _o.Christmas || _o.Snow || _o.Tree ? _screen * .72f : _screen;
     double WorldW => Width / (double)_density;
     double WorldH => Height / (double)_density;
     double Floor => WorldH - 26 * _screen / _density;
@@ -97,7 +97,7 @@ sealed class Stage : View, Choreographer.IFrameCallback
 
     protected override void OnDraw(Canvas canvas)
     {
-        if (_o.Christmas) Night(canvas);
+        if (_o.Christmas || _o.Snow) Night(canvas);
         else
         {
             canvas.DrawRect(0, 0, Width, Height, _sky);
@@ -106,7 +106,7 @@ sealed class Stage : View, Choreographer.IFrameCallback
         if (!_ready) return;
         _scene.Begin();
         if (_o is { Christmas: true, Lights: true }) _scene.Lights(canvas, _w, WorldW, 0);
-        _scene.Back(canvas, _w, _o.FallingSnow);
+        _scene.Back(canvas, _w, Layers.Still | (_o.FallingSnow ? Layers.Flakes : 0));
         _scene.Toys(canvas, _w);
         _scene.Cats(canvas, _w);
         _scene.Front(canvas, _w, WorldW);

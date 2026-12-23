@@ -267,7 +267,7 @@ public sealed class MainActivity : Activity
         foreach (var o in CatProfile.Outfits) _ui.Chip(outfits, o.Name, look.Wearing == o.Key, () => Again(() => look.Wear(o.Key)));
 
         if (_o.Cats.Count > 1)
-            _cats.AddView(_ui.Button(Lang.T($"Say goodbye to {look.Name}", $"เอา{look.Name}ออก"), false, () => Again(() => _o.Cats.RemoveAt(_cat))), _ui.Wide(16));
+            _cats.AddView(_ui.Button(Lang.T($"Say goodbye to {look.Name}", $"เอา {look.Name} ออก"), false, () => Again(() => _o.Cats.RemoveAt(_cat))), _ui.Wide(16));
     }
 
     static Models.Entry Model(Pet p) => Models.All.FirstOrDefault(m => m.Id == p.Look.Model) ?? Models.All[0];

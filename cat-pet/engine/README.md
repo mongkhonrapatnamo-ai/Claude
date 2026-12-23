@@ -10,7 +10,7 @@
 engine/
 ├─ CatPet.Engine.slnx
 ├─ src/CatPet.Engine/        ← ไลบรารี (ให้ Aura Desk อ้างถึงโปรเจกต์นี้)
-├─ tests/CatPet.Engine.Tests ← xUnit 302 ข้อ
+├─ tests/CatPet.Engine.Tests ← xUnit 325 ข้อ
 ├─ tools/CatPet.Snapshots    ← วาดภาพรวมทุกท่าออกมาเป็น PNG และสร้างไฟล์เสียง WAV
 └─ docs/                     ← ภาพรวมที่วาดไว้แล้ว: poses, breeds, hats-patterns, world
 ```
@@ -39,7 +39,8 @@ dotnet run -c Release --project tools/CatPet.Snapshots -- --bench
 
 แมว 3D ทำด้วย Blender: [tools/cat3d/README.md](tools/cat3d/README.md) แอปมือถือที่ใช้เครื่องยนต์นี้: [../android/README.md](../android/README.md)
 
-ความเร็ว (วัดบนเครื่อง cloud 4 คอร์ ที่สเกล 125%): แมวพิกเซล 4 ตัวใช้ ~1.2 ms/เฟรม แมวอนิเมะ 4 ตัวใช้ ~4.8 ms/เฟรม แมว 3D ตัวละ ~0.7 ms/เฟรม รวมทั้งคิดและวาด
+ความเร็ว (วัดบนเครื่อง cloud 4 คอร์ ที่สเกล 125%): แมวพิกเซล 4 ตัวใช้ ~1.2 ms/เฟรม แมวอนิเมะ 4 ตัวใช้ ~4.8 ms/เฟรม รวมทั้งคิดและวาด
+แมววาดใหม่เฉพาะตอนที่ภาพเปลี่ยน แมว 3D จึงใช้เฉลี่ยไม่ถึง 0.1 ms/เฟรมต่อตัว (สเกล 150%)
 
 ---
 
@@ -68,6 +69,7 @@ foreach (var cat in world.Cats)
     foreach (var p in world.Particles)
         if (p.Owner == cat) f.Draw(Sprites.Particle(p, primaryScale), p.X, p.Y);
     catWindows[cat.Id].Update(f);                    // UpdateLayeredWindow ไปที่ (DeviceLeft, DeviceTop)
+                                                     // f.Version เท่าเดิม = ภาพเดิม แค่ย้ายหน้าต่างพอ
 }
 foreach (var e in world.DrainEvents()) HandleSound(e);
 ```
@@ -90,6 +92,10 @@ foreach (var e in world.DrainEvents()) HandleSound(e);
   - `cat.Bubble` (มี `Text` และ `Alpha`)
   - `cat.ShowName` + `cat.Profile.Name`
   - ใช้ `cat.Box` (กรอบของตัวแมวใน world) เป็นตำแหน่งอ้างอิง
+
+- เขียนลง `f.Pixels` เองได้ แต่ต้องเรียก `f.Touch()` หลังเขียน ไม่อย่างนั้นรอยเขียนจะค้างอยู่ในเฟรมต่อไป (`f.Draw` เรียกให้แล้ว)
+- จอแคบอย่างมือถือ: `world.KeepInView = true` แมวจะไม่ยืนล้ำออกนอกขอบจอ และใช้ `f.AnchorX/AnchorY` (จุดระหว่างอุ้งเท้าในภาพ) กับ `f.WorldX/WorldY`
+  เมื่อต้องการวาดภาพขนาดเดิมแล้วให้การ์ดจอขยาย (ดู `Scene.cs` ใน [../android](../android/README.md))
 
 ## พื้นผิวที่แมวเดินได้ (`SetSurfaces`)
 

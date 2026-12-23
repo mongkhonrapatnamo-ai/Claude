@@ -26,12 +26,17 @@
    - รวมแบบสามทางด้วย `git merge-file <ของคอม> <ฐาน> <ของใหม่>`
    - ฐานคือไฟล์จาก commit ที่คอมรวมครั้งล่าสุด (น่าจะเป็น `2daf828` ให้ดูในสมุดจดก่อน) ดึงด้วย `git -C D:\catpet-src show 2daf828:cat-pet/engine/src/CatPet.Engine/<ไฟล์>`
    - ไฟล์ใหม่: `DayLife.cs`, `Festive.cs`, `Mischief.cs`, `Outfit.cs`, `OutfitSmooth.cs`, `Season.cs`, `Snow.cs`, `Model\FrameList.cs`, เทสต์ `Cat3dTests.cs`, `ChristmasTests.cs`, `DayLifeTests.cs`, `MischiefTests.cs`, `OutfitTests.cs`, โฟลเดอร์ `tools\packfix`, `tools\cat3d`, `tools\CatPet.Snapshots`
-   - ไฟล์ที่แก้: `Brain.cs`, `Cat.cs`, `CatProfile.cs`, `CatWorld.cs`, `Decor.cs`, `Meals.cs`, `Play.cs`, `Raster.cs`, `Renderer.cs`, `Sprites.cs`, `Types.cs`, `Model\ModelPack.cs`, `Model\SpriteSkin.cs`, เทสต์ `PlayAndDecorTests.cs`, `WorldTests.cs`
-3. โค้ดปีนที่เขียนไว้บนคอมต้องปรับสามจุด
+   - ไฟล์ที่แก้: `Brain.cs`, `Cat.cs`, `CatProfile.cs`, `CatWorld.cs`, `Decor.cs`, `Meals.cs`, `Play.cs`, `Raster.cs`, `Renderer.cs`, `Sprites.cs`, `Types.cs`, `Model\ModelPack.cs`, `Model\PngReader.cs`, `Model\SpriteSkin.cs`, เทสต์ `PlayAndDecorTests.cs`, `WorldTests.cs`
+3. โค้ดปีนที่เขียนไว้บนคอมต้องปรับห้าจุด
    - `SpriteAnimation.Frames` เป็น `FrameList` แล้ว (ประหยัดแรมประมาณ 7 เท่า) อ่านหนึ่งเฟรมได้สำเนา อย่าอ่านซ้ำทุกพิกเซลในลูป
    - `skin.Frame(...)` คืนภาพสูง `pack.CellH + skin.Room` แถว (ที่ว่างด้านบนไว้ให้หมวก) โค้ดที่วาดท่าปีนเองต้องใช้ความสูงนี้ และจุดยึด `pack.AnchorY + skin.Room`
+   - `Raster.Blit` เปลี่ยนเป็น `Raster.Show(px, w, h, ax, ay, bounds)` (`bounds` จาก `skin.Frame(..., out bounds)` หรือ `Raster.BoundsOf`)
+   - เครื่องยนต์ไม่วาดซ้ำเมื่อภาพเหมือนเดิม โค้ดที่เขียนลง `frame.Pixels` เองต้องเรียก `frame.Touch()` หลังเขียน (`frame.Draw` เรียกให้แล้ว)
    - เพิ่มสถานะปีนใน `DayWish` (เช้า 1.2 กลางวัน .8 เย็น 1.4 ค่ำ .8 ดึก .2) และห้ามใส่ใน `FreeForMischief`
-4. รันเทสต์ทั้งหมด ชุดใน repo มี 302 ข้อ บวกเทสต์ของคอมเอง ต้องผ่านหมดก่อนไปต่อ
+4. ให้โฮสต์ใช้ความเร็วที่เพิ่มขึ้น
+   - `frame.Version` เท่าเดิม = ภาพเดิม แค่ย้ายหน้าต่างแมว ไม่ต้องส่งภาพใหม่
+   - โหลดแพ็กในเธรดเบื้องหลัง แล้วเรียก `pack.Prepare()` ในเธรดนั้นก่อนส่งให้ `world.Models`
+5. รันเทสต์ทั้งหมด ชุดใน repo มี 325 ข้อ บวกเทสต์ของคอมเอง ต้องผ่านหมดก่อนไปต่อ
 
 ## ข. บั๊กแมวค้างท่าลูบหัว
 

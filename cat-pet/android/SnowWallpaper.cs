@@ -64,6 +64,8 @@ public sealed class SnowWallpaper : WallpaperService
 
         /// <summary>It can be seen now, as the phone's wallpaper (not in the system's page that offers it).</summary>
         public bool Showing => _running && !IsPreview;
+        /// <summary>It is there for the home screen, not only for the lock screen.</summary>
+        public bool ForHome => !OperatingSystem.IsAndroidVersionAtLeast(34) || ((int)WallpaperFlags & 1) != 0;
 
         public SnowPaper(SnowWallpaper of) : base(of)
         {
@@ -151,6 +153,12 @@ public sealed class SnowWallpaper : WallpaperService
         [System.Runtime.Versioning.SupportedOSPlatform("android30.0")]
         public override void OnZoomChanged(float zoom) { base.OnZoomChanged(zoom); if (!IsPreview && !_locked) Launcher.Zoom(zoom); }
 
+        public override void OnOffsetsChanged(float x, float y, float stepX, float stepY, int pixelsX, int pixelsY)
+        {
+            base.OnOffsetsChanged(x, y, stepX, stepY, pixelsX, pixelsY);
+            if (!IsPreview && _density > 0) Launcher.Scrolled(x, stepX, _width / (double)_density, _o.Pages.Count);
+        }
+
         public override WallpaperColors? OnComputeColors()
         {
             if (!OperatingSystem.IsAndroidVersionAtLeast(27)) return null;
@@ -220,7 +228,7 @@ public sealed class SnowWallpaper : WallpaperService
                 _caps.Step(1 / 60.0);
                 Load();
                 // The cats start anew with what has been changed, their models read first.
-                if (_ownReady) { _own = null; _ownReady = false; }
+                _own = null; _ownReady = false;
             }
         }
 
@@ -292,28 +300,20 @@ public sealed class SnowWallpaper : WallpaperService
             // Ice and wiped snow grow slowly.
             if ((_capsAt += dt) > .1) { _caps.Step(Math.Min(_capsAt, .1)); _frost.Step(_capsAt); _capsAt = 0; }
             Draw();
-            if (_picture) Picture(now);
+            if (Check.On) Picture(now);
             bool quick = Launcher.Slide != 0 || (Launcher.Cats is null && _own is { SuggestedFps: >= 60 });
             if (quick && Launcher.Slide != 0) Choreographer.Instance!.PostFrameCallback(this);
             else Choreographer.Instance!.PostFrameCallbackDelayed(this, quick ? 24 : 32);
         }
 
-        /// <summary>
-        /// For checking on a phone: with "adb shell setprop log.tag.Mewander VERBOSE" it writes what is to be seen, without the icons, to
-        /// Android/data/app.mewander.cat/files/screen.png every few seconds.
-        /// </summary>
-        readonly bool _picture = Log.IsLoggable("Mewander", LogPriority.Verbose);
+        /// <summary>For <see cref="Check"/>: what is to be seen on the screen, without the icons, every few seconds.</summary>
         double _pictured;
         void Picture(double now)
         {
-            if (now - _pictured < 4 || _ctx.GetExternalFilesDir(null)?.AbsolutePath is not { } dir) return;
+            if (now - _pictured < 4) return;
             _pictured = now;
-            using var b = Bitmap.CreateBitmap(_width, _height, Bitmap.Config.Argb8888!);
-            using (var c = new Canvas(b)) { Paint(c); if (!_locked && !IsPreview) Launcher.Cats?.Paint(c); }
             string name = IsPreview ? "preview" : _locked ? "locked" : "screen";
-            try { using var f = System.IO.File.Create(System.IO.Path.Combine(dir, name + ".png")); b.Compress(Bitmap.CompressFormat.Png!, 100, f); }
-            catch (System.IO.IOException) { }
-            b.Recycle();
+            Check.Save(_ctx, name, _width, _height, c => { Paint(c); if (!_locked && !IsPreview) Launcher.Cats?.Paint(c); });
             Log.Verbose("Mewander", FormattableString.Invariant($"{name} {_width}x{_height} floor {_floor:0} page {Launcher.Page} slide {Launcher.Slide:0} covered {Launcher.Covered} caps {_caps.Snow.Banks.Count} ice {_frost.Any} own cats {_own?.Cats.Count} flags {(OperatingSystem.IsAndroidVersionAtLeast(34) ? WallpaperFlags : 0)}"));
         }
 

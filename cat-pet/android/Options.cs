@@ -46,6 +46,8 @@ sealed class Options
     public bool Snow { get => _snow ?? Christmas; set => _snow = value; }
     /// <summary>Smooth snow, as in a photo, or blocks like the pixel cats; and whether a finger can push it, roll it and build with it.</summary>
     public bool SoftSnow = true, PlaySnow = true;
+    /// <summary>A tap on a cat brings up the row with its food and toys.</summary>
+    public bool ToyButtons = true;
     /// <summary>Snow and cats on the icons of the home screen, and ice at the edges of the screen (both with <see cref="SnowWallpaper"/>).</summary>
     public bool OnIcons = true, Ice = true;
     /// <summary>The wallpaper shows a picture of the user's (<see cref="Backdrop.File"/>) instead of the winter night.</summary>
@@ -90,7 +92,7 @@ sealed class Options
         HideInFullScreen = B("hideInFullScreen", HideInFullScreen); OnKeyboard = B("onKeyboard", OnKeyboard);
         Smooth = B("smooth", Smooth); Sounds = B("sounds", Sounds); Purr = B("purr", Purr);
         _snow = j["snow"] is JsonValue sn && sn.TryGetValue(out bool snow) ? snow : null;
-        SoftSnow = B("softSnow", SoftSnow); PlaySnow = B("playSnow", PlaySnow); OnIcons = B("onIcons", OnIcons); Ice = B("ice", Ice); OwnPicture = B("ownPicture", OwnPicture);
+        ToyButtons = B("toyButtons", ToyButtons); SoftSnow = B("softSnow", SoftSnow); PlaySnow = B("playSnow", PlaySnow); OnIcons = B("onIcons", OnIcons); Ice = B("ice", Ice); OwnPicture = B("ownPicture", OwnPicture);
         PagesFor = D("pagesFor", PagesFor, 200, 2000);
         if (j["pages"] is JsonArray pages && pages.Count > 0)
         {
@@ -116,7 +118,7 @@ sealed class Options
         ["theme"] = _christmas is { } theme ? JsonValue.Create(theme) : null, ["fallingSnow"] = FallingSnow, ["lights"] = Lights,
         ["hideInFullScreen"] = HideInFullScreen, ["onKeyboard"] = OnKeyboard,
         ["smooth"] = Smooth, ["sounds"] = Sounds, ["purr"] = Purr,
-        ["snow"] = _snow is { } snow ? JsonValue.Create(snow) : null, ["softSnow"] = SoftSnow, ["playSnow"] = PlaySnow, ["onIcons"] = OnIcons, ["ice"] = Ice, ["ownPicture"] = OwnPicture,
+        ["snow"] = _snow is { } snow ? JsonValue.Create(snow) : null, ["toyButtons"] = ToyButtons, ["softSnow"] = SoftSnow, ["playSnow"] = PlaySnow, ["onIcons"] = OnIcons, ["ice"] = Ice, ["ownPicture"] = OwnPicture,
         ["pagesFor"] = Math.Round(PagesFor, 1),
         ["pages"] = new JsonArray([.. Pages.Select(p => new JsonArray([.. p.Select(r => new JsonArray(Math.Round(r.X0, 1), Math.Round(r.Y0, 1), Math.Round(r.X1, 1), Math.Round(r.Y1, 1)))]))]),
         ["cats"] = new JsonArray([.. Cats.Select(p => new JsonObject { ["own"] = p.Own, ["look"] = JsonNode.Parse(p.Look.ToJson()) })]),

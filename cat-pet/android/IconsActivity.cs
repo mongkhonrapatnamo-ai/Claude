@@ -115,6 +115,7 @@ public sealed class IconsActivity : Activity
         Finish();
     }
 
+    protected override void OnPause() { Check.Save(Window!.DecorView, "icons"); base.OnPause(); }
     protected override void OnDestroy() { _marks?.Picture.Recycle(); base.OnDestroy(); }
 
     /// <summary>The screenshot with a frame, and some snow, on every place marked.</summary>

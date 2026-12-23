@@ -64,7 +64,7 @@ sealed class Ui(Context c)
 
     public void Label(LinearLayout to, string s, int top = 12) => to.AddView(Text(s, 14, Faint), Wide(top));
 
-    public void Toggle(LinearLayout to, string label, string? about, bool on, Action<bool> changed)
+    public Switch Toggle(LinearLayout to, string label, string? about, bool on, Action<bool> changed)
     {
         var row = new LinearLayout(c) { Orientation = Orientation.Horizontal };
         row.SetGravity(GravityFlags.CenterVertical);
@@ -82,6 +82,7 @@ sealed class Ui(Context c)
         row.AddView(sw);
         row.Click += (_, _) => sw.Toggle();
         to.AddView(row, Wide(4));
+        return sw;
     }
 
     public void Slider(LinearLayout to, string label, int min, int max, int value, Func<int, string> show, Action<int> changed)

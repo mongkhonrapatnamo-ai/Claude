@@ -65,6 +65,8 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         _strip = new Strip(_ctx, this) { Visibility = ViewStates.Gone };
         _stripAt = OnTop.Params(1, 1, WindowManagerFlags.NotFocusable | WindowManagerFlags.NotTouchModal);
         _stripAt.Title = "Mewander snow";
+        _barAt = OnTop.Params(1, 1, WindowManagerFlags.NotFocusable | WindowManagerFlags.NotTouchModal);
+        _barAt.Title = "Mewander toys";
         _guard = c.GetSystemService(Context.KeyguardService).JavaCast<KeyguardManager>();
         _tasks = c.GetSystemService(Context.ActivityService).JavaCast<ActivityManager>();
         Launcher.Cats = this;
@@ -101,6 +103,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         try { await Models.Ready(_ctx, _w, _o.Cats); }
         catch (Exception e) when (e is ModelPack.LoadException or System.IO.IOException or Java.IO.IOException) { Log.Warn("Mewander", e.Message); }
         if (_closed) return;
+        StopPlay();                     // the buttons' language may have changed
         _o.Width = _screenW / _density;
         _o.Apply(_w);
         _page = -2;                     // the icons may have been marked anew
@@ -149,6 +152,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         Measure();
         if (was != (_screenW, _screenH, _left, _right, _nav, _density))
         {
+            StopPlay();
             foreach (var s in _sprites.Values) s.Close();
             _sprites.Clear();
             _o.Width = _screenW / _density;
@@ -211,7 +215,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
             _seesHome = _o.Snow || _o.OnIcons ? Launcher.InFront(_tasks, _ctx.PackageName!) : null;
         }
         // Our own wallpaper knows at once when it is seen; without it the phone is asked now and then.
-        _home = !_locked && !MainActivity.InFront && _screenH > _screenW && (Launcher.Paper is not null ? Paper && _seesHome != false : _seesHome == true);
+        _home = !_locked && !MainActivity.InFront && _screenH > _screenW && (Launcher.Paper is { ForHome: true } ? Paper && _seesHome != false : _seesHome == true);
         int page = _home && _o.OnIcons && Launcher.AtRest ? Launcher.Page : -1;
         if (page == _page) return;
         _page = page;
@@ -231,7 +235,10 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         bool on = _stripOn && _home && _o.PlaySnow && _w.Snow.On && Launcher.AtRest;
         if (on)
         {
-            int y = (int)((_floor - High) * _density), h = (int)(High * _density);
+            // Not over the lowest icons.
+            double top = _floor - High;
+            foreach (var r in _o.Spots(Launcher.Page, _screenW / (double)_density)) if (r.Y1 > top && r.Y1 < _floor - 8) top = r.Y1;
+            int y = (int)(top * _density), h = (int)((_floor - top) * _density);
             if (_stripAt.Y != y || _stripAt.Height != h || _stripAt.Width != _screenW)
             {
                 (_stripAt.Y, _stripAt.Width, _stripAt.Height) = (y, _screenW, h);
@@ -306,6 +313,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         _report?.Lap(1);
         ShowBackground(now);
         ShowStrip();
+        WatchToys();
         _report?.Lap(2);
         _report?.Write(this, now);
         int want = _w.SuggestedFps, fps = want >= 60 ? (_o.Smooth ? 60 : 30) : _o.Smooth ? 20 : 12;
@@ -367,8 +375,116 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
     void Touch(PointerAction action, double x, double y, double time)
     {
         _voice.Finger = action is PointerAction.Down or PointerAction.Move;
+        if (action == PointerAction.Down) (_tapped, _tapX, _tapY, _tapT) = (_w.HitTest(x, y), x, y, time);
         _w.Pointer(action, x, y, isTouch: true, time);
+        if (action == PointerAction.Up && _tapped is { } cat && time - _tapT < .45 && Math.Abs(x - _tapX) + Math.Abs(y - _tapY) < 8 && _mat is null && _o.ToyButtons) ShowToys(cat);
+        _matUntil = Launcher.Now + 15;
         Resume();
+    }
+
+    // ------------------------------------------------------------------ food and toys
+
+    ToyBar? _bar;
+    readonly WindowManagerLayoutParams _barAt;
+    Mat? _mat;
+    Cat? _tapped;
+    double _tapX, _tapY, _tapT, _barUntil, _matUntil;
+
+    /// <summary>The row of toys, over a cat, or at the top of the screen while the user plays with the wand or the laser.</summary>
+    void ShowToys(Cat? over)
+    {
+        double wide = _screenW / (double)_density;
+        if (_bar is null)
+        {
+            _bar = new ToyBar(_ctx, wide);
+            _bar.Chosen += Choose;
+            _bar.Measure(View.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified), View.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified));
+        }
+        int w = _bar.MeasuredWidth, h = _bar.MeasuredHeight, low = _back.Lights0 + (int)(8 * _density);
+        // Above what the cat says.
+        (_barAt.X, _barAt.Y) = over?.Box is { } b
+            ? (Math.Clamp((int)(b.CenterX * _density) - w / 2, 0, Math.Max(0, _screenW - w)), Math.Max(low, (int)((b.Y0 - 44) * _density) - h)) : ((_screenW - w) / 2, low);
+        (_barAt.Width, _barAt.Height) = (w, h);
+        if (!_bar.IsAttachedToWindow) { if (!OnTop.Add(_wm, _bar, _barAt)) return; }
+        else _wm.UpdateViewLayout(_bar, _barAt);
+        _barUntil = _mat is null ? Launcher.Now + 4.5 : double.MaxValue;
+    }
+
+    void HideToys()
+    {
+        if (_bar is { IsAttachedToWindow: true }) _wm.RemoveViewImmediate(_bar);
+        _bar = null;
+    }
+
+    void Choose(CatCommand what)
+    {
+        _barUntil = Launcher.Now + 3;
+        switch (what)
+        {
+            case CatCommand.ToggleWand or CatCommand.ToggleLaser:
+                _w.Command(what);
+                if (_w.Wand.On || _w.Laser.On) Play(); else StopPlay();
+                break;
+            case CatCommand.ClearToys:
+                if (_mat is not null) { StopPlay(); break; }
+                _w.ClearToys(); _w.RemoveBowl();
+                HideToys();
+                break;
+            case CatCommand.Feed: _w.Feed(_tapped?.X); break;
+            default: _w.Command(what); break;
+        }
+        Resume();
+    }
+
+    /// <summary>A sheet over the whole screen takes the finger that leads the wand or the laser dot. It goes by itself after a while.</summary>
+    void Play()
+    {
+        _matUntil = Launcher.Now + 15;
+        if (_mat is null)
+        {
+            _mat = new Mat(_ctx, this);
+            var p = OnTop.Params(_screenW, _screenH, WindowManagerFlags.NotFocusable | WindowManagerFlags.NotTouchModal);
+            p.Title = "Mewander play";
+            if (!OnTop.Add(_wm, _mat, p)) { _mat = null; StopPlay(); return; }
+            HideToys();                     // to come again in front of the sheet
+        }
+        ShowToys(null);
+        if (_bar is not null) _bar.Playing = _w.Wand.On ? CatCommand.ToggleWand : CatCommand.ToggleLaser;
+    }
+
+    /// <summary>Puts the wand or the laser away. The home button and the list of open apps do it too.</summary>
+    public void StopPlay()
+    {
+        if (_w.Wand.On) _w.ToggleWand();
+        if (_w.Laser.On) _w.ToggleLaser();
+        if (_mat is { } m) { _mat = null; _wm.RemoveViewImmediate(m); m.Close(); }
+        HideToys();
+    }
+
+    void WatchToys()
+    {
+        double now = Launcher.Now;
+        if (_mat is not null && !_mat.Held && now > _matUntil) StopPlay();
+        if (_bar is not null && now > _barUntil) HideToys();
+        _mat?.Invalidate();
+    }
+
+    sealed class Mat(Context c, Roam roam) : View(c)
+    {
+        readonly Scene _scene = new(roam._density);
+        public bool Held;
+
+        protected override void OnDraw(Canvas canvas) { _scene.Begin(); _scene.Hand(canvas, roam._w); }
+
+        public override bool OnTouchEvent(MotionEvent? e)
+        {
+            if (e is null || SpriteWindow.Action(e) is not { } a) return true;
+            Held = a is PointerAction.Down or PointerAction.Move;
+            roam.Touch(a, e.RawX / roam._density, e.RawY / roam._density, e.EventTime / 1000.0);
+            return true;
+        }
+
+        public void Close() => _scene.Dispose();
     }
 
     void ShowBackground(double now)
@@ -411,10 +527,13 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
             c.Restore();
         }
         foreach (var s in _sprites.Values) s.Paint(c);
+        _mat?.Draw(c);
+        if (_bar is { Width: > 0 }) { c.Save(); c.Translate(_barAt.X, _barAt.Y); _bar.Draw(c); c.Restore(); }
     }
 
     void HideAll()
     {
+        StopPlay();
         foreach (var s in _sprites.Values) s.Hide();
         _back.Visibility = ViewStates.Gone;
         if (!_strip.Held) _strip.Visibility = ViewStates.Gone;
@@ -424,6 +543,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
     public void Close()
     {
         _closed = true;
+        StopPlay();
         if (Launcher.Cats == this) Launcher.Cats = null;
         Launcher.Stroked -= Stroked;
         foreach (var s in _sprites.Values) s.Close();

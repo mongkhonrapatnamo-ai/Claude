@@ -28,29 +28,58 @@ static class Launcher
 
     enum Way { Unknown, Across, Along, Many }
     static Way _way;
-    static bool _down;
-    static double _x0, _y0, _x, _y, _t0, _from, _back, _covered, _rest, _v, _vt;
+    /// <summary>A finger is down; the feed to the left of the first page may be open; the phone tells where its pages are; its zoom tells nothing.</summary>
+    static bool _down, _aside, _tells, _noZoom;
+    static double _x0, _y0, _x, _y, _t0, _from, _back, _covered, _rest, _v, _vt, _asideAt, _homeAt, _zoom, _zoomAt;
+    static float _offset = float.NaN;
 
     /// <summary>Something is over the icons: the list of apps, a folder, a menu. Forgotten after a while, in case it was a mistake.</summary>
     public static bool Covered => Now < _covered;
 
     /// <summary>Whether the icons of <see cref="Page"/> are in their places with nothing over them.</summary>
-    public static bool AtRest => !Covered && Slide == 0 && !(_down && _way is Way.Across or Way.Many) && Now > _rest;
+    public static bool AtRest => !Covered && !(_aside && Now - _asideAt < 60) && Slide == 0 && !(_down && _way is Way.Across or Way.Many) && Now > _rest;
 
-    /// <summary>The home button was pressed, or the home screen came back: its first page is there again when the button did it.</summary>
+    /// <summary>The home button was pressed, or the home screen came back.</summary>
     public static void Shown(bool homeKey)
     {
         double now = Now;
+        // From an app, the list of apps or a folder the button leads back to the page one was on. Only on the page itself it leads to the first.
+        bool first = homeKey && Page != 0 && Paper is { Showing: true } && !Covered && !_tells;
         // Only when something was in front of it: the cats need not leave the icons otherwise.
-        if (Covered || Slide != 0 || (homeKey && Page != 0)) _rest = now + .35;
-        _covered = 0; _down = false; Slide = 0;
-        if (homeKey) Page = 0;
+        if (Covered || _aside || Slide != 0 || first) _rest = now + .35;
+        _covered = 0; _down = _aside = false; Slide = 0;
+        if (homeKey) _homeAt = now;
+        if (first) Page = 0;
     }
 
     public static void Cover(double seconds) => _covered = Now + seconds;
 
-    /// <summary>The wallpaper is told how far it is from the icons: 0 = the home screen as it is.</summary>
-    public static void Zoom(double z) { if (z > .3) Cover(600); else if (z < .02 && Covered) { _covered = 0; _rest = Now + .1; } }
+    /// <summary>
+    /// The wallpaper is told how far it is from the icons: 0 = the home screen as it is, 1 = something is open over it. A phone that says
+    /// something else right after its home button was pressed means something else by it, and is not listened to.
+    /// </summary>
+    public static void Zoom(double z)
+    {
+        _zoom = z; _zoomAt = Now;
+        if (_noZoom) return;
+        if (z > .3) Cover(600); else if (z < .02 && Covered) { _covered = 0; _rest = Now + .1; }
+    }
+
+    /// <summary>Some home screens tell the wallpaper where their pages are (most do not, and give the same number all the time).</summary>
+    public static void Scrolled(float offset, float step, double width, int pages)
+    {
+        bool moved = !float.IsNaN(_offset) && offset != _offset;
+        _offset = offset;
+        if (step is not (> .02f and < .98f)) { _tells = false; return; }
+        _tells |= moved;
+        if (!_tells) return;
+        double at = offset / step;
+        Page = Math.Clamp((int)Math.Round(at), 0, Math.Max(0, pages - 1));
+        double slide = (Page - at) * width;
+        if (Math.Abs(slide) < 1) slide = 0;
+        if (slide == 0 && Slide != 0) _rest = Now + .06;
+        Slide = slide;
+    }
 
     /// <summary>Takes in a touch on the home screen (dp). True = it was a tap on none of the icons.</summary>
     public static bool Touch(MotionEventActions action, double x, double y, double t, double width, Options o)
@@ -61,6 +90,7 @@ static class Launcher
             case MotionEventActions.Down:
                 (_x0, _y0, _x, _y, _t0, _from) = (x, y, x, y, t, Slide);
                 (_way, _down, _v, _vt) = (Way.Unknown, true, 0, t);
+                if (_aside) { _aside = false; _rest = Now + .3; }              // the feed keeps its touches to itself, so it is not open
                 return false;
             case MotionEventActions.PointerDown:
                 // Two fingers: the home screen is being arranged.
@@ -72,7 +102,7 @@ static class Launcher
                 double dx = x - _x0, dy = y - _y0;
                 if (_way == Way.Unknown && Math.Max(Math.Abs(dx), Math.Abs(dy)) > 9) _way = Math.Abs(dx) > Math.Abs(dy) ? Way.Across : Way.Along;
                 if (t > _vt) { _v += ((x - _x) / (t - _vt) - _v) * .5; _vt = t; }
-                if (_way == Way.Across && pages > 1 && !Covered)
+                if (_way == Way.Across && pages > 1 && !Covered && !_tells)
                 {
                     double to = _from + dx - Math.Sign(dx) * 9;
                     // Past the last page they only give a little.
@@ -90,7 +120,8 @@ static class Launcher
                 _down = false;
                 double dy = y - _y0;
                 bool up = action == MotionEventActions.Up, was = Covered;
-                if (_way == Way.Across && pages > 1 && !was)
+                if (_way == Way.Across && up && !was && Page == 0 && x - _x0 > width * .3) (_aside, _asideAt) = (true, Now);
+                if (_way == Way.Across && pages > 1 && !was && !_tells)
                 {
                     int turn = !up ? 0 : _v < -480 || Slide < -width * .4 ? 1 : _v > 480 || Slide > width * .4 ? -1 : 0;
                     int to = Math.Clamp(Page + turn, 0, pages - 1);
@@ -118,7 +149,8 @@ static class Launcher
     /// <summary>Lets the pages glide to their place. Call for each picture.</summary>
     public static void Step()
     {
-        if (_down || Slide == 0) return;
+        if (!_noZoom && _zoom > .3 && Now - _zoomAt > 1.5 && _zoomAt > _homeAt && _zoomAt - _homeAt < 1.5) { _noZoom = true; _covered = 0; }
+        if (_down || Slide == 0 || _tells) return;
         double u = Math.Clamp((Now - _t0) / .38, 0, 1), left = Math.Pow(1 - u, 3);
         Slide = u >= 1 ? 0 : _back * left;
         if (Slide == 0) _rest = Now + .06;

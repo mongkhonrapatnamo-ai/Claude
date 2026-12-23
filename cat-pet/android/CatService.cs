@@ -38,7 +38,10 @@ public sealed class CatService : Service
             _roam = new Roam(this, Home.Options(this));
             _roam.Start();
             var on = new IntentFilter(Intent.ActionScreenOff); on.AddAction(Intent.ActionScreenOn); on.AddAction(Intent.ActionUserPresent);
-            RegisterReceiver(_screen = new Screen(_roam), on);
+#pragma warning disable CA1422                          // no longer for apps to send; the system still does
+            on.AddAction(Intent.ActionCloseSystemDialogs);
+#pragma warning restore CA1422
+            if (OperatingSystem.IsAndroidVersionAtLeast(33)) RegisterReceiver(_screen = new Screen(_roam), on, ReceiverFlags.Exported); else RegisterReceiver(_screen = new Screen(_roam), on);
             Home.Changed += OptionsChanged;
             Home.SetOut(true);
         }
@@ -93,9 +96,13 @@ public sealed class CatService : Service
         else StartForeground(1, b.Build()!);
     }
 
-    /// <summary>Nothing is drawn while the screen is off.</summary>
+    /// <summary>Nothing is drawn while the screen is off. The home button ends a game that has the whole screen.</summary>
     sealed class Screen(Roam roam) : BroadcastReceiver
     {
-        public override void OnReceive(Context? context, Intent? intent) => roam.Awake(intent?.Action != Intent.ActionScreenOff);
+        public override void OnReceive(Context? context, Intent? intent)
+        {
+            if (intent?.Action is Intent.ActionScreenOff or Intent.ActionScreenOn or Intent.ActionUserPresent) roam.Awake(intent.Action != Intent.ActionScreenOff);
+            else if (intent?.GetStringExtra("reason") is "homekey" or "recentapps") roam.StopPlay();
+        }
     }
 }

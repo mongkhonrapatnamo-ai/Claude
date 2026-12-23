@@ -185,6 +185,13 @@ sealed class Scene(float density) : IDisposable
         c.DrawRect(0, y0, x1, y1, _body);
     }
 
+    /// <summary>What hangs from the finger: the feather wand, or the laser dot.</summary>
+    public void Hand(Canvas c, CatWorld w)
+    {
+        if (w.Wand is { On: true, Visible: true } wand) Put(c, Sprites.Wand(wand, density), wand.AnchorX, wand.AnchorY);
+        if (w.Laser is { On: true, Visible: true } dot) Put(c, Sprites.LaserDot(density), dot.X, dot.Y);
+    }
+
     public void Toys(Canvas c, CatWorld w) { foreach (var t in w.Toys) Put(c, Sprites.Toy(t, density), t.X, t.Y); }
 
     /// <summary>The cats with what stands in front of them (the page draws them here; on the screen each has its own window).</summary>

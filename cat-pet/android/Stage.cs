@@ -27,6 +27,8 @@ sealed class Stage : View, Choreographer.IFrameCallback
     /// <summary>The cat being dressed, and a tap on another one.</summary>
     public int Dressed;
     public event Action<int>? Picked;
+    /// <summary>A cat was tapped: time to offer its toys.</summary>
+    public event Action? Tapped;
 
     public Stage(Context c, Options o, Voice voice, bool dark) : base(c)
     {
@@ -75,6 +77,21 @@ sealed class Stage : View, Choreographer.IFrameCallback
         Run();
     }
 
+    Cat? _tap;
+    double _tapX, _tapY, _tapT;
+
+    /// <summary>A button of the <see cref="ToyBar"/>. Returns the wand or the laser when one of them is on now.</summary>
+    public CatCommand? Toy(CatCommand what)
+    {
+        if (what == CatCommand.ClearToys)
+        {
+            if (_w.Wand.On) _w.ToggleWand(); else if (_w.Laser.On) _w.ToggleLaser(); else { _w.ClearToys(); _w.RemoveBowl(); }
+        }
+        else if (what == CatCommand.Feed) _w.Feed(_tap?.X);
+        else _w.Command(what);
+        return _w.Wand.On ? CatCommand.ToggleWand : _w.Laser.On ? CatCommand.ToggleLaser : null;
+    }
+
     public void Go(bool on) { _on = on; if (on) Run(); else _voice.Quiet(); }
 
     void Run()
@@ -110,6 +127,7 @@ sealed class Stage : View, Choreographer.IFrameCallback
         _scene.Toys(canvas, _w);
         _scene.Cats(canvas, _w);
         _scene.Front(canvas, _w, WorldW);
+        _scene.Hand(canvas, _w);
         // A dot under the cat being dressed.
         if (_w.Cats.Count > 1 && Dressed < _w.Cats.Count)
             canvas.DrawCircle((float)_w.Cats[Dressed].X * _density, Height - 13 * _screen, 4 * _screen, _mark);
@@ -132,13 +150,18 @@ sealed class Stage : View, Choreographer.IFrameCallback
         switch (e.ActionMasked)
         {
             case MotionEventActions.Down:
-                if (_w.HitTest(x, y) is { } c) Picked?.Invoke(_w.Cats.ToList().IndexOf(c));
-                if (!_w.Pointer(PointerAction.Down, x, y, true, t)) return false;
+                _tap = _w.HitTest(x, y);
+                (_tapX, _tapY, _tapT) = (x, y, t);
+                if (_tap is { } c) Picked?.Invoke(_w.Cats.ToList().IndexOf(c));
+                if (!_w.Pointer(PointerAction.Down, x, y, true, t) && !_w.Wand.On && !_w.Laser.On) return false;
                 Parent?.RequestDisallowInterceptTouchEvent(true);      // the page must not scroll while a cat is carried
                 _voice.Finger = true;
                 return true;
             case MotionEventActions.Move: _w.Pointer(PointerAction.Move, x, y, true, t); return true;
-            case MotionEventActions.Up: _w.Pointer(PointerAction.Up, x, y, true, t); _voice.Finger = false; return true;
+            case MotionEventActions.Up:
+                _w.Pointer(PointerAction.Up, x, y, true, t); _voice.Finger = false;
+                if (_tap is not null && t - _tapT < .45 && Math.Abs(x - _tapX) + Math.Abs(y - _tapY) < 8) Tapped?.Invoke();
+                return true;
             case MotionEventActions.Cancel: _w.Pointer(PointerAction.Cancel, x, y, true, t); _voice.Finger = false; return true;
         }
         return true;

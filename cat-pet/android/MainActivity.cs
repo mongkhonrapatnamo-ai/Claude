@@ -52,7 +52,12 @@ public sealed class MainActivity : Activity
         if (_waiting && CatService.Allowed(this)) { _waiting = false; LetOut(); }
     }
 
-    protected override void OnPause() { InFront = false; _stage.Go(false); base.OnPause(); }
+    protected override void OnPause()
+    {
+        InFront = false; _stage.Go(false);
+        if (Check.On) { Check.Save(Window!.DecorView, "app"); Check.Save(_page, "settings"); }
+        base.OnPause();
+    }
 
     protected override void OnDestroy()
     {
@@ -111,6 +116,19 @@ public sealed class MainActivity : Activity
         _stage.Picked += i => { if (i == _cat) return; _cat = i; _stage.Dressed = i; ShowCats(); };
         bar.AddView(_stage, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, _ui.Dp(210)));
         root.AddView(bar, _ui.Wide(6));
+        // A tap on a cat brings up its food and toys, as it does outside.
+        var toys = new ToyBar(this, Resources!.DisplayMetrics!.WidthPixels / (double)Resources.DisplayMetrics.Density - 32) { Visibility = ViewStates.Gone };
+        bar.AddView(toys, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Top | GravityFlags.CenterHorizontal) { TopMargin = _ui.Dp(8) });
+        int turn = 0;
+        void Toys(bool stay)
+        {
+            toys.Visibility = ViewStates.Visible;
+            int now = ++turn;
+            if (!stay) toys.PostDelayed(() => { if (now == turn) toys.Visibility = ViewStates.Gone; }, 4500);
+        }
+        CatCommand? playing = null;
+        _stage.Tapped += () => Toys(playing is not null);
+        toys.Chosen += what => { toys.Playing = playing = _stage.Toy(what); Toys(playing is not null); };
         _go = _ui.Button("", true, () => { if (Home.IsOut) CatService.Stop(this); else LetOut(); });
         root.AddView(_go, _ui.Wide(12, _ui.Dp(54)));
 
@@ -255,9 +273,11 @@ public sealed class MainActivity : Activity
     void Christmas()
     {
         var s = _ui.Section(_page, Lang.T("Christmas and snow", "คริสต์มาสและหิมะ"));
+        Switch snow = null!;
         _ui.Toggle(s, Lang.T("Christmas theme", "ธีมคริสต์มาส"), Lang.T("Snow to wade through, a tree, a present and warm hats", "หิมะให้เดินลุย ต้นคริสต์มาส ของขวัญ และหมวกอุ่น ๆ"),
-            _o.Christmas, v => { _o.Christmas = v; Save(); ShowCats(); });
-        _ui.Toggle(s, Lang.T("Snow", "หิมะ"), Lang.T("Stays when the theme is off, if you like", "เปิดไว้อย่างเดียวได้ แม้ปิดธีมคริสต์มาส"), _o.Snow, v => { _o.Snow = v; Save(); });
+            _o.Christmas, v => { _o.Christmas = v; Save(); ShowCats(); snow.Checked = _o.Snow; });
+        // It goes along with the theme until it is set by itself.
+        snow = _ui.Toggle(s, Lang.T("Snow", "หิมะ"), Lang.T("Stays when the theme is off, if you like", "เปิดไว้อย่างเดียวได้ แม้ปิดธีมคริสต์มาส"), _o.Snow, v => { if (v == _o.Snow) return; _o.Snow = v; Save(); });
         _ui.Toggle(s, Lang.T("Falling snow", "หิมะตก"), Lang.T("Over the whole screen", "ตกทั่วทั้งจอ"), _o.FallingSnow, v => { _o.FallingSnow = v; Save(); });
         _ui.Toggle(s, Lang.T("Play with the snow", "เล่นหิมะด้วยนิ้ว"), Lang.T("Push it slowly to roll a ball, stack three for a snowman. Try it in the room above.", "ถูช้า ๆ ให้เป็นก้อน วางซ้อนกันสามก้อนได้ตุ๊กตาหิมะ ลองเล่นในห้องข้างบนได้เลย"), _o.PlaySnow, v => { _o.PlaySnow = v; Save(); });
         _ui.Toggle(s, Lang.T("Fairy lights", "ไฟประดับ"), Lang.T("Along the top of the screen", "ที่ขอบบนของจอ"), _o.Lights, v => { _o.Lights = v; Save(); });
@@ -363,6 +383,7 @@ public sealed class MainActivity : Activity
             for (int i = 0; i < Sprites.BallLooks; i++) { int k = i; _ui.Chip(balls, Sprites.BallNames[i], _o.BallLook == i, () => { _o.BallLook = k; Save(); Balls(); }); }
         }
         Balls();
+        _ui.Toggle(s, Lang.T("Toy buttons", "ปุ่มของเล่น"), Lang.T("Tap a cat: food, yarn, mouse, feather and laser come up", "แตะแมวแล้วขึ้นมาให้เลือก: อาหาร ไหมพรม หนู ไม้ตกแมว เลเซอร์"), _o.ToyButtons, v => { _o.ToyButtons = v; Save(); });
         _ui.Toggle(s, Lang.T("Cat tree", "คอนโดแมว"), null, _o.Tree, v => { _o.Tree = v; Save(); });
         _ui.Toggle(s, Lang.T("Cat grass", "หญ้าแมว"), null, _o.Grass, v => { _o.Grass = v; Save(); });
 
@@ -388,7 +409,7 @@ public sealed class MainActivity : Activity
         var s = _ui.Section(_page, Lang.T("Good to know", "ควรรู้"));
         foreach (var line in new[]
                  {
-                     Lang.T("Tap a cat and it answers. Hold to stroke it. Drag to pick it up; let go and it lands on its feet.", "แตะแมวแล้วมันจะร้องตอบ แตะค้างคือลูบ ลากคืออุ้ม ปล่อยแล้วมันลงยืนเอง"),
+                     Lang.T("Tap a cat: it answers, and its food and toys come up. Hold to stroke it. Drag to pick it up; let go and it lands on its feet.", "แตะแมว มันจะร้องตอบ แล้วมีอาหารกับของเล่นขึ้นมาให้เลือก แตะค้างคือลูบ ลากคืออุ้ม ปล่อยแล้วมันลงยืนเอง"),
                      Lang.T("Feed, call or put them away from the notification at the top of the phone.", "ให้อาหาร เรียก หรือเก็บแมวได้จากการแจ้งเตือนด้านบนของมือถือ"),
                      Lang.T("Some bank apps do not work while anything is shown on top of them. Put the cats away first.", "แอปธนาคารบางแอปไม่ให้ใช้ขณะมีอะไรแสดงทับอยู่ ให้เก็บแมวก่อน"),
                      Lang.T("If the phone sends the cats home by itself, set Mewander's battery use to Unrestricted in App info.", "ถ้ามือถือเก็บแมวเองบ่อย ๆ ให้เข้าข้อมูลแอป แล้วตั้งแบตเตอรี่ของ Mewander เป็น “ไม่จำกัด”"),

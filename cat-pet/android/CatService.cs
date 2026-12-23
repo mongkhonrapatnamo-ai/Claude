@@ -83,7 +83,7 @@ public sealed class CatService : Service
         int n = Home.Options(this).Cats.Count;
         var b = new Notification.Builder(this, Channel)
             .SetSmallIcon(Resource.Drawable.ic_cat)!
-            .SetContentTitle(n == 1 ? Lang.T($"{Home.Options(this).Cats[0].Look.Name} is out for a walk", $"{Home.Options(this).Cats[0].Look.Name}ออกมาเดินเล่นอยู่")
+            .SetContentTitle(n == 1 ? Lang.T($"{Home.Options(this).Cats[0].Look.Name} is out for a walk", $"{Home.Options(this).Cats[0].Look.Name} ออกมาเดินเล่นอยู่")
                 : Lang.T($"{n} cats are out for a walk", $"แมว {n} ตัวออกมาเดินเล่นอยู่"))!
             .SetContentText(Lang.T("Tap to dress them up or change settings", "แตะเพื่อแต่งตัวแมวหรือตั้งค่า"))!
             .SetOngoing(true)!.SetShowWhen(false)!.SetColor(unchecked((int)0xFF1E6E76))!

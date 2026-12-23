@@ -1,7 +1,9 @@
 """Makes the app's pictures from the design folder: the launcher icon's layers, the logo, and a small picture of each cat model.
 Needs Pillow. From cat-pet/engine, first draw the cats, then run this from cat-pet/android:
   dotnet run --project tools/CatPet.Snapshots -c Release -- --thumbs <folder> ../../design/cat/packs/{saimai-smooth,bualoy-smooth,kalamae-smooth,bualoy-3d,moji-ai}.auracat
-  python3 -I tools/make_art.py <folder>"""
+  python3 -I tools/make_art.py <folder>
+The room of the Christmas theme comes from the Christmas clip's own scene:
+  python3 -I ../engine/tools/reel/make_wallpaper.py Resources/drawable-nodpi/room_night.png 240 156 1 24"""
 import os, sys
 from PIL import Image
 

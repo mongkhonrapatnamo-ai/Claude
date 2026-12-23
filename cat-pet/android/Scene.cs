@@ -43,11 +43,12 @@ static unsafe class Pixels
 /// </summary>
 sealed class Scene(float density) : IDisposable
 {
-    readonly Paint _plain = new() { FilterBitmap = false }, _soft = new(PaintFlags.FilterBitmap), _flake = new(PaintFlags.AntiAlias) { Color = Color.White };
+    readonly Paint _plain = new() { FilterBitmap = false }, _soft = new(PaintFlags.FilterBitmap), _flake = new() { FilterBitmap = false };
     readonly Paint _fill = new(PaintFlags.AntiAlias), _line = new(PaintFlags.AntiAlias) { StrokeWidth = 1.5f * density };
     readonly Paint _text = new(PaintFlags.AntiAlias | PaintFlags.SubpixelText) { TextAlign = Paint.Align.Center };
     readonly Dictionary<string, (object Key, Bitmap Bmp, Sprite At)> _kept = [];
     readonly Dictionary<Cat, (int Version, Bitmap Bmp)> _cats = [];
+    readonly Dictionary<Sprite, Bitmap> _flakes = [];
     readonly List<Bitmap> _pool = [];
     int _used;
 
@@ -103,17 +104,38 @@ sealed class Scene(float density) : IDisposable
         c.Restore();
     }
 
+    /// <summary>The falling flakes, crystals among them. There are only about ten different pictures, so each is made once.</summary>
+    void Flakes(Canvas c, CatWorld w)
+    {
+        foreach (var f in w.Snow.Flakes)
+        {
+            int alpha = (int)(255 * Math.Clamp(f.Alpha, 0, 1));
+            if (alpha == 0) continue;
+            var s = Sprites.Flake(f, w.Snow.Style, density);
+            if (!_flakes.TryGetValue(s, out var b))
+            {
+                if (_flakes.Count > 60) { foreach (var old in _flakes.Values) old.Recycle(); _flakes.Clear(); }
+                _flakes[s] = b = Pixels.New(s.Width, s.Height);
+                Pixels.Copy(s.Pixels, s.Width, s.Height, 0, 0, b);
+            }
+            var (x, y) = s.DevicePosition(f.X, f.Y, density);
+            _flake.Alpha = alpha;
+            c.DrawBitmap(b, x, y, _flake);
+        }
+    }
+
+    /// <summary>Fairy lights on a cable, hanging from the line y (world units).</summary>
+    public void Lights(Canvas c, CatWorld w, double width, double y)
+    {
+        const double Size = .7;                                        // a little smaller than on a computer
+        int blink = (int)(w.Time * 5);
+        PutKept(c, "lights", (blink, width), s => Sprites.Lights(width / Size, s * Size, blink / 5.0), 0, y, 2 * Size);
+    }
+
     /// <summary>Snow, furniture and the bowl; falling flakes behind it all when wanted.</summary>
     public void Back(Canvas c, CatWorld w, bool flakes)
     {
-        if (flakes)
-            foreach (var f in w.Snow.Flakes)
-            {
-                _flake.Alpha = (int)(255 * Math.Clamp(f.Alpha, 0, 1));
-                float x = (float)f.X * density, y = (float)f.Y * density, r = (float)f.Size * density * (w.Snow.Style == SnowStyle.Pixel ? .5f : .55f);
-                if (w.Snow.Style == SnowStyle.Pixel) c.DrawRect(x - r, y - r, x + r, y + r, _flake);
-                else c.DrawCircle(x, y, r, _flake);
-            }
+        if (flakes) Flakes(c, w);
         int tick = (int)(w.Time * 8);
         foreach (var d in w.Furniture)
             PutKept(c, "d:" + d.Id, d.Shake > 0 || d.Open > 0 ? w.Time : tick, s => Sprites.DecorBack(d, s, w.Time), d.X, d.Y, d.Pixel);
@@ -209,7 +231,7 @@ sealed class Scene(float density) : IDisposable
 
     public void Dispose()
     {
-        foreach (var b in _pool.Concat(_kept.Values.Select(k => k.Bmp)).Concat(_cats.Values.Select(k => k.Bmp))) { b.Recycle(); b.Dispose(); }
-        _pool.Clear(); _kept.Clear(); _cats.Clear();
+        foreach (var b in _pool.Concat(_kept.Values.Select(k => k.Bmp)).Concat(_cats.Values.Select(k => k.Bmp)).Concat(_flakes.Values)) { b.Recycle(); b.Dispose(); }
+        _pool.Clear(); _kept.Clear(); _cats.Clear(); _flakes.Clear();
     }
 }

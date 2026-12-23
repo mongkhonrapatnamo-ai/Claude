@@ -16,7 +16,10 @@ sealed class Stage : View, Choreographer.IFrameCallback
     readonly float _screen;
     /// <summary>Screen pixels for each world unit. The room is seen from further away while tall furniture is in it.</summary>
     float _density;
-    readonly Paint _sky = new(), _ground = new(PaintFlags.AntiAlias), _mark = new(PaintFlags.AntiAlias);
+    readonly Paint _sky = new(), _ground = new(PaintFlags.AntiAlias), _mark = new(PaintFlags.AntiAlias), _blocks = new() { FilterBitmap = false };
+    /// <summary>The winter night of the theme (tools/make_art.py): one pixel for each block, and the ground line this many blocks above its lower edge.</summary>
+    Bitmap? _night;
+    const int NightGround = 24;
     readonly Color _top, _bottom;
     bool _on, _ready, _running;
     double _last;
@@ -94,10 +97,15 @@ sealed class Stage : View, Choreographer.IFrameCallback
 
     protected override void OnDraw(Canvas canvas)
     {
-        canvas.DrawRect(0, 0, Width, Height, _sky);
-        canvas.DrawRect(0, (float)Floor * _density, Width, Height, _ground);
+        if (_o.Christmas) Night(canvas);
+        else
+        {
+            canvas.DrawRect(0, 0, Width, Height, _sky);
+            canvas.DrawRect(0, (float)Floor * _density, Width, Height, _ground);
+        }
         if (!_ready) return;
         _scene.Begin();
+        if (_o is { Christmas: true, Lights: true }) _scene.Lights(canvas, _w, WorldW, 0);
         _scene.Back(canvas, _w, _o.FallingSnow);
         _scene.Toys(canvas, _w);
         _scene.Cats(canvas, _w);
@@ -105,6 +113,16 @@ sealed class Stage : View, Choreographer.IFrameCallback
         // A dot under the cat being dressed.
         if (_w.Cats.Count > 1 && Dressed < _w.Cats.Count)
             canvas.DrawCircle((float)_w.Cats[Dressed].X * _density, Height - 13 * _screen, 4 * _screen, _mark);
+    }
+
+    /// <summary>The winter night, in whole screen pixels for each block, with its ground line on the floor.</summary>
+    void Night(Canvas canvas)
+    {
+        _night ??= BitmapFactory.DecodeResource(Resources, Resource.Drawable.room_night, new BitmapFactory.Options { InScaled = false })!;
+        int floor = (int)(Floor * _density), above = _night.Height - NightGround;
+        int k = (int)Math.Ceiling(Math.Max(Width / (double)_night.Width, floor / (double)above));
+        int x = (Width - _night.Width * k) / 2, y = floor - above * k;
+        canvas.DrawBitmap(_night, null, new Rect(x, y, x + _night.Width * k, y + _night.Height * k), _blocks);
     }
 
     public override bool OnTouchEvent(MotionEvent? e)

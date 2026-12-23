@@ -121,9 +121,14 @@ public sealed class MainActivity : Activity
 
         _help = _ui.Column();
         _page.AddView(_help, _ui.Wide());
+        // In the season (or with the theme on) its switch comes first, where one finds it.
+        bool first = _o.Christmas || Options.InSeason;
+        if (first) Christmas();
         _cats = _ui.Section(_page, Lang.T("My cats", "แมวของฉัน"));
         ShowCats();
         Settings();
+        if (!first) Christmas();
+        About();
         SetContentView(root);
         ShowState();
         _stage.Go(true);
@@ -246,6 +251,15 @@ public sealed class MainActivity : Activity
 
     static Models.Entry Model(Pet p) => Models.All.FirstOrDefault(m => m.Id == p.Look.Model) ?? Models.All[0];
 
+    void Christmas()
+    {
+        var s = _ui.Section(_page, Lang.T("Christmas and snow", "คริสต์มาสและหิมะ"));
+        _ui.Toggle(s, Lang.T("Christmas theme", "ธีมคริสต์มาส"), Lang.T("Snow to wade through, a tree, a present and warm hats", "หิมะให้เดินลุย ต้นคริสต์มาส ของขวัญ และหมวกอุ่น ๆ"),
+            _o.Christmas, v => { _o.Christmas = v; Save(); ShowCats(); });
+        _ui.Toggle(s, Lang.T("Falling snow", "หิมะตก"), Lang.T("Over the whole screen", "ตกทั่วทั้งจอ"), _o.FallingSnow, v => { _o.FallingSnow = v; Save(); });
+        _ui.Toggle(s, Lang.T("Fairy lights", "ไฟประดับ"), Lang.T("Along the top of the screen", "ที่ขอบบนของจอ"), _o.Lights, v => { _o.Lights = v; Save(); });
+    }
+
     void Settings()
     {
         var s = _ui.Section(_page, Lang.T("Toys and home", "ของเล่นและบ้าน"));
@@ -259,11 +273,6 @@ public sealed class MainActivity : Activity
         Balls();
         _ui.Toggle(s, Lang.T("Cat tree", "คอนโดแมว"), null, _o.Tree, v => { _o.Tree = v; Save(); });
         _ui.Toggle(s, Lang.T("Cat grass", "หญ้าแมว"), null, _o.Grass, v => { _o.Grass = v; Save(); });
-
-        s = _ui.Section(_page, Lang.T("Christmas", "คริสต์มาส"));
-        _ui.Toggle(s, Lang.T("Christmas theme", "ธีมคริสต์มาส"), Lang.T("Snow to wade through, a tree, a present and warm hats", "หิมะให้เดินลุย ต้นคริสต์มาส ของขวัญ และหมวกอุ่น ๆ"),
-            _o.Christmas, v => { _o.Christmas = v; Save(); ShowCats(); });
-        _ui.Toggle(s, Lang.T("Falling snow", "หิมะตก"), Lang.T("Over the whole screen", "ตกทั่วทั้งจอ"), _o.FallingSnow, v => { _o.FallingSnow = v; Save(); });
 
         s = _ui.Section(_page, Lang.T("On the screen", "บนหน้าจอ"));
         _ui.Slider(s, Lang.T("Size", "ขนาด"), 50, 150, (int)Math.Round(_o.Size * 100), v => v + "%", v => { _o.Size = v / 100.0; Save(); });
@@ -280,7 +289,11 @@ public sealed class MainActivity : Activity
         _ui.Toggle(s, Lang.T("Meow", "เสียงร้องเหมียว"), Lang.T("Quiet when the phone is on silent", "เงียบเองเมื่อเปิดโหมดเงียบ"), _o.Sounds, v => { _o.Sounds = v; Save(); });
         _ui.Toggle(s, Lang.T("Purr in your hand", "สั่นตามเสียงคราง"), Lang.T("Hold a finger on a cat to feel it", "แตะแมวค้างไว้แล้วจะรู้สึก"), _o.Purr, v => { _o.Purr = v; Save(); });
 
-        s = _ui.Section(_page, Lang.T("Good to know", "ควรรู้"));
+    }
+
+    void About()
+    {
+        var s = _ui.Section(_page, Lang.T("Good to know", "ควรรู้"));
         foreach (var line in new[]
                  {
                      Lang.T("Tap a cat and it answers. Hold to stroke it. Drag to pick it up; let go and it lands on its feet.", "แตะแมวแล้วมันจะร้องตอบ แตะค้างคือลูบ ลากคืออุ้ม ปล่อยแล้วมันลงยืนเอง"),

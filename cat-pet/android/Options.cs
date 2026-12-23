@@ -34,8 +34,13 @@ sealed class Options
     public int Lift;
     public bool Ball = true;
     public int BallLook;
-    public bool Grass, Tree, Christmas;
-    public bool FallingSnow = true;
+    public bool Grass, Tree;
+    bool? _christmas;
+    /// <summary>The Christmas theme. Until the user says yes or no, it comes by itself on 10 December and goes after 6 January.</summary>
+    public bool Christmas { get => _christmas ?? InSeason; set => _christmas = value; }
+    public static bool InSeason => CatWorld.SeasonAt(DateTime.Now) == Season.Christmas;
+    /// <summary>Parts of the theme: flakes over the whole screen, and fairy lights along its top.</summary>
+    public bool FallingSnow = true, Lights = true;
     /// <summary>Out of sight while an app fills the whole screen (games, films).</summary>
     public bool HideInFullScreen = true;
     /// <summary>Up on the keyboard while it is open, instead of behind it.</summary>
@@ -64,7 +69,9 @@ sealed class Options
         Language = j["language"] is JsonValue l && l.TryGetValue(out string? s) && s == Lang.Th ? Lang.Th : Lang.En;
         Size = D("size", Size, .5, 1.5); Lift = (int)D("lift", 0, 0, 240);
         Ball = B("ball", Ball); BallLook = (int)D("ballLook", 0, 0, Sprites.BallLooks - 1);
-        Grass = B("grass", Grass); Tree = B("catTree", Tree); Christmas = B("christmas", Christmas); FallingSnow = B("fallingSnow", FallingSnow);
+        Grass = B("grass", Grass); Tree = B("catTree", Tree); FallingSnow = B("fallingSnow", FallingSnow); Lights = B("lights", Lights);
+        // Version 0.1 wrote "christmas": false without having asked, so only a yes from there counts.
+        _christmas = j["theme"] is JsonValue t && t.TryGetValue(out bool theme) ? theme : B("christmas", false) ? true : null;
         HideInFullScreen = B("hideInFullScreen", HideInFullScreen); OnKeyboard = B("onKeyboard", OnKeyboard);
         Smooth = B("smooth", Smooth); Sounds = B("sounds", Sounds); Purr = B("purr", Purr);
         if (j["cats"] is JsonArray a)
@@ -76,7 +83,8 @@ sealed class Options
     JsonObject Write() => new()
     {
         ["language"] = Language, ["size"] = Size, ["lift"] = Lift, ["ball"] = Ball, ["ballLook"] = BallLook, ["grass"] = Grass, ["catTree"] = Tree,
-        ["christmas"] = Christmas, ["fallingSnow"] = FallingSnow, ["hideInFullScreen"] = HideInFullScreen, ["onKeyboard"] = OnKeyboard,
+        ["theme"] = _christmas is { } theme ? JsonValue.Create(theme) : null, ["fallingSnow"] = FallingSnow, ["lights"] = Lights,
+        ["hideInFullScreen"] = HideInFullScreen, ["onKeyboard"] = OnKeyboard,
         ["smooth"] = Smooth, ["sounds"] = Sounds, ["purr"] = Purr,
         ["cats"] = new JsonArray([.. Cats.Select(p => new JsonObject { ["own"] = p.Own, ["look"] = JsonNode.Parse(p.Look.ToJson()) })]),
     };
@@ -87,11 +95,14 @@ sealed class Options
     /// <summary>Makes a world match these options (its cats included), changing only what is different. Their models must be there.</summary>
     public void Apply(CatWorld w, bool dropIn = true)
     {
+        bool first = w.Cats.Count == 0;
         w.FollowCursor = false;
         w.KeepInView = true;
         w.Scale = Math.Clamp(Size, .5, 2);
         w.KeepBall = Ball; w.BallLook = BallLook;
         w.Season = Christmas ? Season.Christmas : Season.None;
+        // The cats come out into the snow; switched on while they walk, one sees it fall and grow.
+        if (first) w.Snow.Lay();
         Furnish(w, "grass", DecorKind.CatGrass, Grass, .3);
         Furnish(w, "tree", DecorKind.CatTree, Tree, .16);
         while (w.Cats.Count > Cats.Count) w.RemoveCat(w.Cats[^1]);

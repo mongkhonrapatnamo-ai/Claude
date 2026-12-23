@@ -93,6 +93,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
             (_screenW, _screenH) = (m.Bounds.Width(), m.Bounds.Height());
             var bar = m.WindowInsets.GetInsetsIgnoringVisibility(WindowInsets.Type.NavigationBars());
             (_left, _nav, _right) = (bar.Left, bar.Bottom, bar.Right);
+            _back.Lights0 = m.WindowInsets.GetInsetsIgnoringVisibility(WindowInsets.Type.StatusBars()).Top;
         }
         else
         {
@@ -101,8 +102,9 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
             _wm.DefaultDisplay!.GetRealSize(size);
 #pragma warning restore CA1422
             (_screenW, _screenH) = (size.X, size.Y);
-            int id = _ctx.Resources!.GetIdentifier("navigation_bar_height", "dimen", "android");
-            _nav = id != 0 ? _ctx.Resources.GetDimensionPixelSize(id) : 0;
+            int Height(string bar) => _ctx.Resources!.GetIdentifier(bar, "dimen", "android") is var id and not 0 ? _ctx.Resources.GetDimensionPixelSize(id) : 0;
+            _nav = Height("navigation_bar_height");
+            _back.Lights0 = Height("status_bar_height");
         }
         float density = _ctx.Resources!.DisplayMetrics!.Density;
         if (density != _density) _back.Use(_density = density);
@@ -258,7 +260,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
 
     void ShowBackground(double now)
     {
-        double reach = Flakes ? _screenH / (double)_density : Scene.Reach(_w, _floor);
+        double reach = Flakes || _o is { Christmas: true, Lights: true } ? _screenH / (double)_density : Scene.Reach(_w, _floor);
         if (reach <= 0)
         {
             if (_back.Visibility != ViewStates.Gone) _back.Visibility = ViewStates.Gone;
@@ -329,7 +331,8 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
     {
         Scene? _scene;
         float _density = 1;
-        public int Top0;
+        /// <summary>The top of this window on the screen, and the lower edge of the status bar, where the lights hang.</summary>
+        public int Top0, Lights0;
 
         public void Use(float density) { _scene?.Dispose(); _scene = new Scene(density); _density = density; }
 
@@ -338,6 +341,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
             if (_scene is null) return;
             _scene.Begin();
             canvas.Translate(0, -Top0);
+            if (o is { Christmas: true, Lights: true }) _scene.Lights(canvas, w, canvas.Width / (double)_density, Lights0 / (double)_density);
             _scene.Back(canvas, w, o.FallingSnow);
             _scene.Front(canvas, w, canvas.Width / _density);
         }

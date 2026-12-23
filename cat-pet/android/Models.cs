@@ -33,7 +33,9 @@ static class Models
             using var all = new MemoryStream();
             file.CopyTo(all);
             all.Position = 0;
-            return ModelPack.LoadZip(all);
+            var pack = ModelPack.LoadZip(all);
+            pack.Prepare();             // so that putting on a hat does not hold up the screen
+            return pack;
         }));
     }
 

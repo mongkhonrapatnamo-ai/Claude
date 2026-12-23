@@ -73,6 +73,13 @@ public sealed class MainActivity : Activity
         _building = true;
         _ui = new Ui(this);
         Window!.DecorView.SetBackgroundColor(_ui.Back);
+        // The page's own colour behind the phone's buttons, instead of a grey band.
+        if (OperatingSystem.IsAndroidVersionAtLeast(29)) Window.NavigationBarContrastEnforced = false;
+        if (OperatingSystem.IsAndroidVersionAtLeast(30))
+        {
+            const int DarkIcons = (int)(WindowInsetsControllerAppearance.LightStatusBars | WindowInsetsControllerAppearance.LightNavigationBars);
+            Window.InsetsController?.SetSystemBarsAppearance(_ui.Dark ? 0 : DarkIcons, DarkIcons);
+        }
         var root = _ui.Column();
         root.SetFitsSystemWindows(true);
         root.SetPadding(_ui.Dp(16), 0, _ui.Dp(16), 0);
@@ -134,8 +141,8 @@ public sealed class MainActivity : Activity
         card.AddView(_ui.Text(Lang.T("To walk over other apps the cats need “Appear on top” (“Display over other apps” on some phones). Find Mewander in the list and turn it on.",
             "แมวจะเดินทับแอปอื่นได้ต้องเปิดสิทธิ์ “แสดงอยู่ด้านบน” (บางเครื่องเรียก “แสดงทับแอปอื่น”) หา Mewander ในรายการแล้วเปิดสวิตช์"), 14, _ui.Faint), _ui.Wide(4));
         card.AddView(_ui.Button(Lang.T("Open the setting", "เปิดหน้าตั้งค่า"), false, AskForOverlay), _ui.Wide(10));
-        card.AddView(_ui.Text(Lang.T("Is the switch grey? Open App info, tap ⋮ at the top right, then “Allow restricted settings”, and try again.",
-            "ถ้าสวิตช์เป็นสีเทากดไม่ได้ ให้เปิดข้อมูลแอป แตะ ⋮ มุมขวาบน เลือก “อนุญาตการตั้งค่าที่จำกัด” แล้วลองใหม่"), 13, _ui.Faint), _ui.Wide(12));
+        card.AddView(_ui.Text(Lang.T("“Restricted setting” instead of a switch? Try the switch once, then open App info, tap ⋮ at the top right and “Allow restricted settings”, and come back here.",
+            "ถ้าขึ้นว่า “การตั้งค่าที่จำกัด” ให้ลองแตะสวิตช์หนึ่งครั้งก่อน แล้วเปิดข้อมูลแอป แตะ ⋮ มุมขวาบน เลือก “อนุญาตการตั้งค่าที่จำกัด” แล้วกลับมากดใหม่"), 13, _ui.Faint), _ui.Wide(12));
         card.AddView(_ui.Button(Lang.T("App info", "ข้อมูลแอป"), false, () => Open(Android.Provider.Settings.ActionApplicationDetailsSettings)), _ui.Wide(8));
         _help.AddView(card, _ui.Wide(14));
     }
@@ -237,8 +244,12 @@ public sealed class MainActivity : Activity
         s = _ui.Section(_page, Lang.T("On the screen", "บนหน้าจอ"));
         _ui.Slider(s, Lang.T("Size", "ขนาด"), 50, 150, (int)Math.Round(_o.Size * 100), v => v + "%", v => { _o.Size = v / 100.0; Save(); });
         _ui.Slider(s, Lang.T("Height above the bottom", "ความสูงจากขอบล่าง"), 0, 160, _o.Lift, v => v == 0 ? Lang.T("On the edge", "ชิดขอบ") : v.ToString(), v => { _o.Lift = v; Save(); });
-        _ui.Toggle(s, Lang.T("Up on the keyboard", "ขึ้นไปเดินบนคีย์บอร์ด"), Lang.T("While you type; off = they wait behind it", "ตอนพิมพ์ ถ้าปิดไว้ แมวจะรออยู่หลังคีย์บอร์ด"), _o.OnKeyboard, v => { _o.OnKeyboard = v; Save(); });
-        _ui.Toggle(s, Lang.T("Hide in full-screen apps", "ซ่อนตอนแอปเต็มจอ"), Lang.T("Games and films", "เช่น เกมและหนัง"), _o.HideInFullScreen, v => { _o.HideInFullScreen = v; Save(); });
+        // Older phones do not say where the keyboard is or whether an app fills the screen.
+        if (OperatingSystem.IsAndroidVersionAtLeast(30))
+        {
+            _ui.Toggle(s, Lang.T("Up on the keyboard", "ขึ้นไปเดินบนคีย์บอร์ด"), Lang.T("While you type; off = they wait behind it", "ตอนพิมพ์ ถ้าปิดไว้ แมวจะรออยู่หลังคีย์บอร์ด"), _o.OnKeyboard, v => { _o.OnKeyboard = v; Save(); });
+            _ui.Toggle(s, Lang.T("Hide in full-screen apps", "ซ่อนตอนแอปเต็มจอ"), Lang.T("Games and films", "เช่น เกมและหนัง"), _o.HideInFullScreen, v => { _o.HideInFullScreen = v; Save(); });
+        }
         _ui.Toggle(s, Lang.T("Extra smooth", "ลื่นเป็นพิเศษ"), Lang.T("60 pictures a second; uses more battery", "60 ภาพต่อวินาที กินแบตมากขึ้น"), _o.Smooth, v => { _o.Smooth = v; Save(); });
 
         s = _ui.Section(_page, Lang.T("Sound and touch", "เสียงและการสั่น"));

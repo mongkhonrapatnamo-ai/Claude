@@ -161,21 +161,21 @@ public sealed partial class ModelPack
     /// </summary>
     public IReadOnlyDictionary<string, uint> OwnColors()
     {
-        var count = new Dictionary<uint, int>();
-        foreach (var a in Animations.Values)
-            foreach (var f in a.Frames)
-                foreach (var c in f)
-                {
-                    if (c >> 24 == 0) continue;
-                    var (r, g, b, _) = PngReader.Unpack(c);
-                    uint rgb = (uint)(r << 16 | g << 8 | b);
-                    if (Recolor.ContainsKey(rgb)) count[rgb] = count.GetValueOrDefault(rgb) + 1;
-                }
-        var best = new Dictionary<string, (uint Rgb, int N)>();
+        var pixels = new Dictionary<uint, long>();
+        foreach (var a in Animations.Values) a.Frames.AddUses(pixels);
+        var count = new Dictionary<uint, long>();
+        foreach (var (c, n) in pixels)
+        {
+            if (c >> 24 == 0) continue;
+            var (r, g, b, _) = PngReader.Unpack(c);
+            uint rgb = (uint)(r << 16 | g << 8 | b);
+            if (Recolor.ContainsKey(rgb)) count[rgb] = count.GetValueOrDefault(rgb) + n;
+        }
+        var best = new Dictionary<string, (uint Rgb, long N)>();
         foreach (var (rgb, slot) in Recolor)
         {
             var g = Group(slot);
-            int n = count.GetValueOrDefault(rgb);
+            long n = count.GetValueOrDefault(rgb);
             if (!best.TryGetValue(g, out var b) || n > b.N) best[g] = (rgb, n);
         }
         return best.ToDictionary(kv => kv.Key, kv => kv.Value.Rgb);
@@ -222,9 +222,10 @@ public sealed partial class ModelPack
     }
 
     /// <summary>Sets the profile's colours to <see cref="OwnColors"/> (coat, stripes, white, eyes, nose, collar), e.g. for "original colours".</summary>
-    public void ApplyOwnColors(CatProfile p)
+    public void ApplyOwnColors(CatProfile p) => ApplyOwnColors(p, OwnColors());
+
+    internal static void ApplyOwnColors(CatProfile p, IReadOnlyDictionary<string, uint> own)
     {
-        var own = OwnColors();
         string Hex(uint c) => $"#{c & 0xFFFFFF:x6}";
         if (own.TryGetValue("base", out var b)) p.Base = Hex(b);
         if (own.TryGetValue("second", out var s)) p.Second = Hex(s);
@@ -234,6 +235,18 @@ public sealed partial class ModelPack
         if (own.TryGetValue("nose", out var n)) p.Nose = Hex(n);
         if (own.TryGetValue("collar", out var c)) p.Collar = Hex(c);
     }
+
+    /// <summary>
+    /// Works out where hats and scarves go in every frame now instead of when the first cat puts one on, which takes a moment for a big
+    /// pack. Can be called on another thread, before the pack is given to a world.
+    /// </summary>
+    public void Prepare()
+    {
+        if (!IsSprite) return;
+        foreach (var hat in Outfit.Drawn) Outfit.RoomFor(this, hat);
+        if (Smooth) _ = Build;
+    }
+
     /// <summary>WAV bytes by name (<see cref="SoundNames"/>).</summary>
     public Dictionary<string, byte[]> Sounds { get; } = [];
     public byte[]? Preview { get; set; }
@@ -502,7 +515,12 @@ public sealed partial class ModelPack
         if (y0 + p.CellH > sheet.Height || fit < 1) throw new LoadException(Lang.T($"Picture {sheetName} is smaller than the cells it should hold", $"ภาพ {sheetName} เล็กกว่าช่องที่ระบุ"));
         if (fit < frames) frames = fit;
         var list = new FrameList();
-        for (int i = 0; i < frames; i++) list.Add(sheet.Crop(x0 + i * (p.CellW + gap), y0, p.CellW, p.CellH).Pixels);
+        var cell = new uint[p.CellW * p.CellH];
+        for (int i = 0; i < frames; i++)
+        {
+            for (int y = 0; y < p.CellH; y++) sheet.Pixels.AsSpan((y0 + y) * sheet.Width + x0 + i * (p.CellW + gap), p.CellW).CopyTo(cell.AsSpan(y * p.CellW));
+            list.Add(cell.AsSpan());
+        }
 
         var anim = new SpriteAnimation
         {

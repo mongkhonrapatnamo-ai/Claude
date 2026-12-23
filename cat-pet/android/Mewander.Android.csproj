@@ -20,6 +20,12 @@
   </PropertyGroup>
 
   <!-- Phones of the last years are arm64; some cheaper ones still run 32-bit Android. -->
+  <!-- All code is compiled before it is installed: drawing the cats would otherwise start slowly and cost more battery. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(Configuration)' == 'Release' And '$(RuntimeIdentifier)' == ''">
     <RuntimeIdentifiers>android-arm64;android-arm</RuntimeIdentifiers>
   </PropertyGroup>

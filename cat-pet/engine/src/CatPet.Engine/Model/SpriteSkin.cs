@@ -88,7 +88,7 @@ internal sealed class SpriteSkin
         var own = pack.OwnColors();
         // Outline and inner ears are worked out from other colours: they move the way the cat's own works them out.
         var ownProfile = p.Clone();
-        pack.ApplyOwnColors(ownProfile);
+        ModelPack.ApplyOwnColors(ownProfile, own);
         var ownPal = new Palette(ownProfile);
         var map = new Dictionary<uint, uint>();
         foreach (var (rgb, slot) in pack.Recolor)

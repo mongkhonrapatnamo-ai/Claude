@@ -115,24 +115,31 @@ public static class PngReader
 
         // Undo the per-row filters in place.
         int s = (int)stride;
+        var none = new byte[s];
         for (int y = 0; y < h; y++)
         {
-            int o = y * (s + 1), f = raw[o];
-            int cur = o + 1, prev = cur - (s + 1);
-            for (int i = 0; i < s; i++)
+            int o = y * (s + 1);
+            var row = raw.AsSpan(o + 1, s);
+            ReadOnlySpan<byte> up = y > 0 ? raw.AsSpan(o - s, s) : none;
+            int first = Math.Min(bpp, s);                       // the pixels with nothing to their left
+            switch (raw[o])
             {
-                int a = i >= bpp ? raw[cur + i - bpp] : 0;
-                int b = y > 0 ? raw[prev + i] : 0;
-                int c = y > 0 && i >= bpp ? raw[prev + i - bpp] : 0;
-                raw[cur + i] = f switch
-                {
-                    0 => raw[cur + i],
-                    1 => (byte)(raw[cur + i] + a),
-                    2 => (byte)(raw[cur + i] + b),
-                    3 => (byte)(raw[cur + i] + ((a + b) >> 1)),
-                    4 => (byte)(raw[cur + i] + Paeth(a, b, c)),
-                    _ => throw new FormatException(Lang.T("The PNG file is damaged (unknown filter)", "ไฟล์ PNG เสีย (filter ไม่รู้จัก)")),
-                };
+                case 0: break;
+                case 1:
+                    for (int i = first; i < row.Length; i++) row[i] += row[i - bpp];
+                    break;
+                case 2:
+                    for (int i = 0; i < row.Length; i++) row[i] += up[i];
+                    break;
+                case 3:
+                    for (int i = 0; i < first; i++) row[i] += (byte)(up[i] >> 1);
+                    for (int i = first; i < row.Length; i++) row[i] += (byte)(row[i - bpp] + up[i] >> 1);
+                    break;
+                case 4:
+                    for (int i = 0; i < first; i++) row[i] += up[i];
+                    for (int i = first; i < row.Length; i++) row[i] += (byte)Paeth(row[i - bpp], up[i], up[i - bpp]);
+                    break;
+                default: throw new FormatException(Lang.T("The PNG file is damaged (unknown filter)", "ไฟล์ PNG เสีย (filter ไม่รู้จัก)"));
             }
         }
 
@@ -151,6 +158,19 @@ public static class PngReader
         {
             int o = row * (s + 1) + 1;
             return depth == 16 ? raw[o + index * 2] << 8 | raw[o + index * 2 + 1] : -1;
+        }
+        if (type == 3)
+        {
+            // A colour table: every entry is worked out once.
+            var table = new uint[256];
+            for (int i = 0; i * 3 + 2 < plte!.Length && i < 256; i++) table[i] = Pack(plte[i * 3], plte[i * 3 + 1], plte[i * 3 + 2], trns is not null && i < trns.Length ? trns[i] : 255);
+            for (int y = 0; y < h; y++)
+            {
+                var to = px.AsSpan(y * w, w);
+                if (depth == 8) { var from = raw.AsSpan(y * (s + 1) + 1, w); for (int x = 0; x < to.Length; x++) to[x] = table[from[x]]; }
+                else for (int x = 0; x < to.Length; x++) to[x] = table[Sample(y, x)];
+            }
+            return bmp;
         }
         int trnsGray = trns is { Length: >= 2 } && type == 0 ? trns[0] << 8 | trns[1] : -1;
         int tr = -1, tg = -1, tb = -1;
@@ -179,14 +199,6 @@ public static class PngReader
                             if (hit) a = 0;
                         }
                         break;
-                    case 3:
-                    {
-                        int i = Sample(y, x);
-                        if (i * 3 + 2 >= plte!.Length) { r = g = b = 0; a = 0; break; }
-                        r = plte[i * 3]; g = plte[i * 3 + 1]; b = plte[i * 3 + 2];
-                        if (trns is not null && i < trns.Length) a = trns[i];
-                        break;
-                    }
                     case 4:
                         r = g = b = Sample(y, x * 2); a = Sample(y, x * 2 + 1);
                         break;

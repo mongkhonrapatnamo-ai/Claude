@@ -9,8 +9,11 @@ namespace CatPet.Engine;
 /// </summary>
 public sealed class FrameList : IReadOnlyList<uint[]>
 {
-    /// <summary>Pixels From..From+(count-1) of a frame of Length pixels; the rest is empty. Colors = the colour table, or the pixels themselves when Index is null.</summary>
-    readonly record struct Packed(int Length, int From, byte[]? Index, uint[] Colors);
+    /// <summary>
+    /// Pixels From..From+(count-1) of a frame of Length pixels; the rest is empty. Colors = the colour table with how many pixels have
+    /// each (Uses), or the pixels themselves when Index is null.
+    /// </summary>
+    readonly record struct Packed(int Length, int From, byte[]? Index, uint[] Colors, int[] Uses);
 
     readonly List<Packed> _frames = [];
 
@@ -22,20 +25,35 @@ public sealed class FrameList : IReadOnlyList<uint[]>
     public int Count => _frames.Count;
 
     /// <summary>The memory the frames take.</summary>
-    internal long Bytes => _frames.Sum(f => (f.Index?.Length ?? 0) + (long)f.Colors.Length * sizeof(uint));
+    internal long Bytes => _frames.Sum(f => (f.Index?.Length ?? 0) + (long)(f.Colors.Length + f.Uses.Length) * sizeof(uint));
 
     public uint[] this[int i]
     {
         get => Read(i, null);
-        set => _frames[i] = Pack(value);
+        set { ArgumentNullException.ThrowIfNull(value); _frames[i] = Pack(value); }
     }
 
-    public void Add(uint[] frame) => _frames.Add(Pack(frame));
+    public void Add(uint[] frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        Add(frame.AsSpan());
+    }
+
+    /// <summary>Adds a frame without keeping the memory it is in, so that one buffer can serve for many.</summary>
+    internal void Add(ReadOnlySpan<uint> frame) => _frames.Add(Pack(frame));
+
+    /// <summary>Adds up how many pixels of all frames have each colour, without unpacking them.</summary>
+    internal void AddUses(Dictionary<uint, long> into)
+    {
+        foreach (var f in _frames)
+            if (f.Index is null) foreach (uint c in f.Colors) into[c] = into.GetValueOrDefault(c) + 1;
+            else for (int k = 0; k < f.Colors.Length; k++) into[f.Colors[k]] = into.GetValueOrDefault(f.Colors[k]) + f.Uses[k];
+    }
 
     /// <summary>Unpacks a frame with every colour changed by <paramref name="recolor"/> (null = as it is).</summary>
     internal uint[] Read(int i, Func<uint, uint>? recolor)
     {
-        var (length, from, index, colors) = _frames[i];
+        var (length, from, index, colors, _) = _frames[i];
         var px = new uint[length];
         if (index is null)
         {
@@ -48,14 +66,15 @@ public sealed class FrameList : IReadOnlyList<uint[]>
         return px;
     }
 
-    static Packed Pack(uint[] px)
+    static Packed Pack(ReadOnlySpan<uint> px)
     {
-        ArgumentNullException.ThrowIfNull(px);
         int from = 0, to = px.Length;
         while (from < to && px[from] == 0) from++;
         while (to > from && px[to - 1] == 0) to--;
         var table = new Dictionary<uint, byte>();
         var index = new byte[to - from];
+        Span<int> uses = stackalloc int[256];
+        uses.Clear();
         uint last = 0;
         byte b = 0;
         for (int k = 0; k < index.Length; k++)
@@ -63,13 +82,16 @@ public sealed class FrameList : IReadOnlyList<uint[]>
             uint c = px[from + k];
             if ((k == 0 || c != last) && !table.TryGetValue(c, out b))
             {
-                if (table.Count == 256) return new(px.Length, from, null, px[from..to]);
+                if (table.Count == 256) return new(px.Length, from, null, px[from..to].ToArray(), []);
                 table[c] = b = (byte)table.Count;
             }
             last = c;
             index[k] = b;
+            uses[b]++;
         }
-        return new(px.Length, from, index, [.. table.OrderBy(kv => kv.Value).Select(kv => kv.Key)]);
+        var colors = new uint[table.Count];
+        foreach (var (c, k) in table) colors[k] = c;
+        return new(px.Length, from, index, colors, uses[..colors.Length].ToArray());
     }
 
     public IEnumerator<uint[]> GetEnumerator() { for (int i = 0; i < Count; i++) yield return this[i]; }

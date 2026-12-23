@@ -304,7 +304,7 @@ public sealed class MainActivity : Activity
         void Show()
         {
             row.RemoveAllViews();
-            _ui.Chip(row, Lang.T("Home and lock screen", "หน้าจอหลักกับหน้าล็อก"), !always(), () => { set(false); Save(); Show(); });
+            _ui.Chip(row, Lang.T("Home + lock", "หน้าหลัก + ล็อก"), !always(), () => { set(false); Save(); Show(); });
             _ui.Chip(row, Lang.T("Always show", "แสดงตลอด"), always(), () => { set(true); Save(); Show(); });
         }
         Show();

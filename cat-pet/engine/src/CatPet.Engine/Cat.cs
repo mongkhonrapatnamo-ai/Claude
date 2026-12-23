@@ -140,7 +140,7 @@ public sealed class Cat
         }
         else RenderK = K = smooth ? 3 * _profile.Size * sc : Math.Max(2, M.Round(3 * _profile.Size * sc));
         Half = (D.Bl + D.Rh) * K;
-        Side = Skin is { } wide ? wide.Pack.Side * RenderK / wide.Pack.Scale : Half * 1.3;
+        Side = Skin is { } wide ? wide.Pack.Side * RenderK / wide.Pack.Scale : Half * 1.75; // the drawn cat's tail while it walks
         Hang = (D.Ll * .75 + D.Rb * .6 + D.Bl * 1.7) * K;
     }
 

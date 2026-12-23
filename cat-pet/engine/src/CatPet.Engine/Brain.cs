@@ -36,7 +36,7 @@ public sealed partial class CatWorld
 
     void Next(Cat c)
     {
-        if (c.After is CatState a) { c.After = null; SetState(c, a); }
+        if (c.After is CatState a) { c.After = null; Settle(c, a); }
         else Choose(c);
     }
 
@@ -91,10 +91,42 @@ public sealed partial class CatWorld
                 GoToSpot(c, spot.Dec, spot.SpanId, s);
                 return;
             }
-            SetState(c, s);
+            Settle(c, s);
             return;
         }
         SetState(c, CatState.Sit);
+    }
+
+    /// <summary>Goes over to a state, and for one in which it stays where it is a few steps aside first, if it would hide another cat.</summary>
+    void Settle(Cat c, CatState s)
+    {
+        bool stays = s is CatState.Sit or CatState.Groom or CatState.Loaf or CatState.Sleep or CatState.Knead or CatState.Idle;
+        if (stays && c.State != CatState.Walk && c.InBox is null && Aside(c, c.X) is var free && Math.Abs(free - c.X) > 6)
+        {
+            SetState(c, CatState.Walk); c.Data.Tx = free; c.After = s;
+        }
+        else SetState(c, s);
+    }
+
+    /// <summary>
+    /// The nearest place to <paramref name="x"/> on the ground where a cat neither hides another one that rests there, or is about to, nor
+    /// is hidden by it. Where there is none it stays with that place.
+    /// </summary>
+    double Aside(Cat c, double x)
+    {
+        if (c.PlatformId is not null || _cats.Count < 2) return x;
+        var g = SurfOf(c);
+        static double Place(Cat o) => o.State is CatState.Walk or CatState.Run ? o.Data.Tx : o.X;
+        var others = _cats.Where(o => o != c && o.PlatformId is null && o.InBox is null && o.Wall is null && !o.IsAirborne && o.State != CatState.Held && SurfOf(o) == g)
+            .Select(o => (X: Place(o), Room: (c.Side + o.Side) * .6)).ToList();
+        bool Free(double at) => others.TrueForAll(o => Math.Abs(o.X - at) >= o.Room - .01);
+        if (Free(x)) return x;
+        double lo = g.X0 + c.Side, hi = g.X1 - c.Side, best = x, way = double.MaxValue;
+        if (_view is { } v) (lo, hi) = (Math.Max(lo, v.X0 + c.Side), Math.Min(hi, v.X1 - c.Side));
+        foreach (var o in others)
+            foreach (double at in new[] { o.X - o.Room, o.X + o.Room })
+                if (at >= lo && at <= hi && Math.Abs(at - x) < way && Free(at)) (best, way) = (at, Math.Abs(at - x));
+        return best;
     }
 
     /// <summary>
@@ -185,6 +217,7 @@ public sealed partial class CatWorld
                     }
                     else if (to < .6) d.Tx = M.Clamp(d.Tx, v.X0 + c.Side, v.X1 - c.Side);
                 }
+                d.Tx = Aside(c, d.Tx);
                 break;
             case CatState.Run:
             {
@@ -262,7 +295,7 @@ public sealed partial class CatWorld
             {
                 // By itself it only comes after the user to the page in view, without a word.
                 d.No = c.Lost > 0 && Time - c.CalledT > 12;
-                d.Tx = d.No || c.Outside ? WayIn(c) : CursorRecent(5) ? CurX : Seen(.5) + Range(-60, 60);
+                d.Tx = Aside(c, d.No || c.Outside ? WayIn(c) : CursorRecent(5) ? CurX : Seen(.5) + Range(-60, 60));
                 break;
             }
         }

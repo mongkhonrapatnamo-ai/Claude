@@ -197,6 +197,28 @@ public class PagesTests
     }
 
     [Fact]
+    public void On_a_narrow_screen_cats_do_not_rest_in_front_of_each_other()
+    {
+        double both = 0, hidden = 0;
+        for (int seed = 0; seed < 10; seed++)
+        {
+            var w = new CatWorld(seed) { KeepInView = true, Scale = .8 };
+            Screens(w, 0, W);
+            w.View = (0, W);
+            for (int i = 0; i < 3; i++) w.AddCat(CatProfile.DefaultMali(), 200);
+            for (int i = 0; i < 20 * 200; i++)
+            {
+                w.Step(.05);
+                if (i < 400) continue;
+                var rest = w.Cats.Where(c => c.Moving <= 0 && !c.IsAirborne && c.State is CatState.Sit or CatState.Loaf or CatState.Sleep or CatState.Groom).ToArray();
+                for (int a = 0; a < rest.Length; a++)
+                    for (int b = a + 1; b < rest.Length; b++) { both++; if (Math.Abs(rest[a].X - rest[b].X) < 24) hidden++; }
+            }
+        }
+        Assert.True(both > 4000 && hidden / both < .03, $"{hidden / both:P1} of {both}");
+    }
+
+    [Fact]
     public void A_call_brings_everyone_even_from_other_pages()
     {
         var w = Home(9, page: 0, cats: 3);

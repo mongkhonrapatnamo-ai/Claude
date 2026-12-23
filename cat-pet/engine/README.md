@@ -10,7 +10,7 @@
 engine/
 ├─ CatPet.Engine.slnx
 ├─ src/CatPet.Engine/        ← ไลบรารี (ให้ Aura Desk อ้างถึงโปรเจกต์นี้)
-├─ tests/CatPet.Engine.Tests ← xUnit 330 ข้อ
+├─ tests/CatPet.Engine.Tests ← xUnit 331 ข้อ
 ├─ tools/CatPet.Snapshots    ← วาดภาพรวมทุกท่าออกมาเป็น PNG และสร้างไฟล์เสียง WAV
 └─ docs/                     ← ภาพรวมที่วาดไว้แล้ว: poses, breeds, hats-patterns, world
 ```

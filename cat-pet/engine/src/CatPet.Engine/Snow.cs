@@ -267,8 +267,8 @@ public sealed class SnowField
         b.Step = 3 * _w.Scale;
         b.Deep = DeepOn(b.Kind);
         b.Style = _style;
-        int n = Math.Max(1, (int)Math.Floor(b.Width / b.Step));
-        if (b.H.Length != n) Array.Resize(ref b.H, n);
+        int n = Math.Max(1, (int)Math.Floor(b.Width / b.Step)), had = b.H.Length;
+        if (had != n) Array.Resize(ref b.H, n);
         b.Goal = new float[n];
         for (int i = 0; i < n; i++)
         {
@@ -279,6 +279,8 @@ public sealed class SnowField
                 if (end < 1) v *= Math.Sqrt(end);
             }
             b.Goal[i] = (float)v;
+            // A screen that became wider (a phone that is turned): it has snowed there too.
+            if (had > 0 && i >= had && b.IsGround && b.Age >= Quick) b.H[i] = b.Goal[i];
         }
     }
 

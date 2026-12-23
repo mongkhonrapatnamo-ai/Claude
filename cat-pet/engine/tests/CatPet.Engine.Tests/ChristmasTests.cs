@@ -308,6 +308,22 @@ public class ChristmasTests
     }
 
     [Fact]
+    public void A_screen_that_becomes_wider_is_snowed_under_too()
+    {
+        var w = new CatWorld(1, () => new DateTime(2026, 12, 24, 14, 0, 0));
+        void Screen(double width, double height) => w.SetScreens([new ScreenArea(0, new RectD(0, 0, width, height), new RectD(0, 0, width, height - 48))]);
+        Screen(360, 780);
+        w.Snow.On = true;
+        w.Snow.Lay();
+        w.Step(.05);
+        Screen(780, 360);
+        w.Step(.05);
+        var b = GroundSnow(w);
+        Assert.Equal(780, b.Width);
+        foreach (double x in new[] { 100.0, 400, 600, 770 }) Assert.InRange(b.DepthAt(x), 9, 26);
+    }
+
+    [Fact]
     public void Snow_is_there_soon_or_at_once()
     {
         CatWorld New()

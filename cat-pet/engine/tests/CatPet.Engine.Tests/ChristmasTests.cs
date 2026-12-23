@@ -506,6 +506,22 @@ public class ChristmasTests
     }
 
     [Fact]
+    public void A_host_can_keep_the_furniture_of_the_theme_to_itself()
+    {
+        var w = NewWorld();
+        w.SeasonFurniture = false;
+        var tree = w.AddDecor(DecorKind.XmasTree, 400)!;
+        var c = w.AddCat(new CatProfile(), x: 300);
+        w.Season = Season.Christmas;
+        Assert.True(w.Snow.On);
+        Assert.Equal([tree], w.Furniture);
+        Assert.Equal("santa", w.Dressed(c, c.Profile).Hat);
+        w.Season = Season.None;
+        Assert.False(w.Snow.On);
+        Assert.Equal([tree], w.Furniture);
+    }
+
+    [Fact]
     public void The_theme_fits_with_a_full_house_and_a_saved_layout()
     {
         var w = NewWorld();

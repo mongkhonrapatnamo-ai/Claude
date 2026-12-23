@@ -10,8 +10,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>Mewander</RootNamespace>
     <ApplicationId>app.mewander.cat</ApplicationId>
-    <ApplicationVersion>3</ApplicationVersion>
-    <ApplicationDisplayVersion>0.3</ApplicationDisplayVersion>
+    <ApplicationVersion>4</ApplicationVersion>
+    <ApplicationDisplayVersion>0.4</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <!-- The engine reads and writes cats with reflection. -->
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
@@ -35,7 +35,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Cats Include="../../design/cat/packs/saimai-smooth.auracat;../../design/cat/packs/bualoy-smooth.auracat;../../design/cat/packs/kalamae-smooth.auracat;../../design/cat/packs/bualoy-3d.auracat;../../design/cat/packs/moji-ai.auracat" />
+    <Cats Include="../../design/cat/3d/with-climbing/saimai-smooth.auracat;../../design/cat/3d/with-climbing/bualoy-smooth.auracat;../../design/cat/3d/with-climbing/kalamae-smooth.auracat;../../design/cat/3d/with-climbing/bualoy-3d.auracat;../../design/cat/3d/with-climbing/moji-ai.auracat" />
     <AndroidAsset Include="@(Cats)" Link="Assets/cats/%(Filename)%(Extension)" />
   </ItemGroup>
 

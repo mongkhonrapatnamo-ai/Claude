@@ -21,6 +21,8 @@ static class Models
         new("moji-ai", "Pixel cat", "แมวพิกเซล", "Cha Yen", "ชาเย็น", Resource.Drawable.model_pixel),
     ];
 
+    public static Entry Pixel => All[^1];
+
     static readonly ConcurrentDictionary<string, Task<ModelPack>> Packs = new();
 
     /// <summary>Reads a model in the background (once).</summary>

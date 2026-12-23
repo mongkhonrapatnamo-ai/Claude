@@ -289,6 +289,12 @@ public static class Sprites
         });
     }
 
+    /// <summary>A piece of furniture by itself, e.g. for a button to choose it with.</summary>
+    public static Sprite Decor(DecorKind kind, double scale = 1) => DecorBack(new Decor("sample", kind, new CatWorld()), scale);
+
+    /// <summary>How wide a piece of furniture is, at size 1.</summary>
+    public static double DecorWidth(DecorKind kind) => DecorShapes.Size(kind).W * 3;
+
     /// <summary>
     /// Furniture behind the cats, as pixel art. Anchor = the item's foot (<see cref="Decor.X"/>, <see cref="Decor.Y"/>).
     /// <paramref name="time"/> (e.g. <see cref="CatWorld.Time"/>) swings the hanging pom-poms and the grass.

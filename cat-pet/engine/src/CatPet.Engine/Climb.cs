@@ -167,6 +167,8 @@ public sealed partial class CatWorld
         if (!ClimbsUp || !f.Back) return list;
         double x0 = s.X0 + 8, x1 = s.X1 - 8;
         if (KeepInView && s.IsGround) { x0 = Math.Max(x0, s.X0 + c.Side * .7); x1 = Math.Min(x1, s.X1 - c.Side * .7); }
+        // Not half on the page beside the one in view.
+        if (_view is { } v && s.IsGround && c.X > v.X0 && c.X < v.X1) { x0 = Math.Max(x0, v.X0 + c.Side * .7); x1 = Math.Min(x1, v.X1 - c.Side * .7); }
         if (x1 < x0) return list;
         int above = 0;
         if (f.BackUp)

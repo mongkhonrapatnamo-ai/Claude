@@ -20,6 +20,67 @@ sealed class Pet
     }
 }
 
+/// <summary>One kind of decoration, and where the user has put it.</summary>
+sealed class Piece(string key, DecorKind kind, double usual, string en, string th, bool xmas = false)
+{
+    public string Key => key;
+    public DecorKind Kind => kind;
+    public string Name => Lang.T(en, th);
+    bool? _on;
+    /// <summary>The home pages it stands on (0 = the first), each with its place there as a share of the width. Never empty.</summary>
+    readonly SortedDictionary<int, double> _at = new() { [0] = usual };
+    /// <summary>To be seen always: in the same place of the screen on every page, and over other apps too.</summary>
+    public bool Always;
+
+    /// <summary>Whether it is out at all. What belongs to Christmas comes and goes with the theme until the user says otherwise.</summary>
+    public bool On(Options o) => _on ?? (xmas && o.Christmas);
+    void Set(Options o, bool on) => _on = on == (xmas && o.Christmas) ? null : on;
+
+    public bool IsOn(Options o, int page) => On(o) && (Always || _at.ContainsKey(page));
+    public double At(int page) => _at.TryGetValue(page, out double x) ? x : _at.First().Value;
+    public IEnumerable<int> Pages => _at.Keys;
+
+    public void Move(int page, double at) => _at[Always ? _at.First().Key : page] = at;
+
+    /// <summary>Puts it on a page, where there is most room, or takes it away from there.</summary>
+    public void Put(Options o, int page, bool there)
+    {
+        if (there)
+        {
+            if (!On(o)) _at.Clear();
+            _at[page] = o.Room(this, page, usual);
+            Set(o, true);
+            return;
+        }
+        if (Always || _at.Count == 1) { Set(o, false); Always = false; }
+        else _at.Remove(page);
+    }
+
+    /// <summary>A page is no longer there: what stood only there moves to the one before.</summary>
+    public void Drop(Options o, int page) { if (_at.Remove(page) && _at.Count == 0) _at[page - 1] = o.Room(this, page - 1, usual); }
+
+    public JsonObject Write() => new()
+    {
+        ["on"] = _on is { } on ? JsonValue.Create(on) : null, ["always"] = Always,
+        ["at"] = new JsonArray([.. _at.Select(p => new JsonArray(p.Key, Math.Round(p.Value, 3)))]),
+    };
+
+    public void Read(JsonObject j)
+    {
+        _on = j["on"] is JsonValue v && v.TryGetValue(out bool on) ? on : null;
+        Always = j["always"] is JsonValue a && a.TryGetValue(out bool always) && always;
+        var at = (j["at"] as JsonArray ?? []).OfType<JsonArray>().Where(p => p.Count == 2)
+            .Select(p => (Page: p[0] is JsonValue n && n.TryGetValue(out int page) ? page : -1, X: p[1] is JsonValue m && m.TryGetValue(out double x) ? x : double.NaN))
+            .Where(p => p.Page is >= 0 and < Options.MaxPages && p.X is >= 0 and <= 1).ToList();
+        if (at.Count == 0) return;
+        _at.Clear();
+        foreach (var (page, x) in at) _at[page] = x;
+    }
+
+    /// <summary>From before there were pages: on or off, in its usual place.</summary>
+    public void Was(bool on) { if (on) _on = true; }
+}
+
 /// <summary>Everything the user can set. Kept on the phone only (shared preferences); nothing is sent anywhere.</summary>
 sealed class Options
 {
@@ -34,7 +95,24 @@ sealed class Options
     public int Lift;
     public bool Ball = true;
     public int BallLook;
-    public bool Grass, Tree;
+    /// <summary>The decorations there are. Each stands on the pages of the home screen where the user wants it.</summary>
+    public readonly Piece[] Pieces =
+    [
+        new("xmas-tree", DecorKind.XmasTree, .8, "Christmas tree", "ต้นคริสต์มาส", xmas: true),
+        new("xmas-gift", DecorKind.Gift, .48, "Present", "กล่องของขวัญ", xmas: true),
+        new("snowman", DecorKind.Snowman, .3, "Snowman", "ตุ๊กตาหิมะ"),
+        new("tree", DecorKind.CatTree, .2, "Cat tree", "คอนโดแมว"),
+        new("bed", DecorKind.Bed, .5, "Cat bed", "ที่นอนแมว"),
+        new("box", DecorKind.Box, .7, "Box", "กล่องลัง"),
+        new("scratcher", DecorKind.Scratcher, .4, "Scratching post", "ที่ลับเล็บ"),
+        new("grass", DecorKind.CatGrass, .3, "Cat grass", "หญ้าแมว"),
+    ];
+    /// <summary>What is to be seen over other apps as well, and not only on the home screen and the lock screen.</summary>
+    public bool BallAlways, SnowAlways, FlakesAlways, LightsAlways;
+    /// <summary>Cats climb up the edges of the screen, the icons and the picture itself.</summary>
+    public bool ClimbScreen = true;
+    /// <summary>The pixel cat has been added to the user's cats once.</summary>
+    bool _pixel;
     bool? _christmas;
     /// <summary>The Christmas theme. Until the user says yes or no, it comes by itself on 10 December and goes after 6 January.</summary>
     public bool Christmas { get => _christmas ?? InSeason; set => _christmas = value; }
@@ -72,8 +150,10 @@ sealed class Options
         var o = new Options();
         try { if (Store(c).GetString("options", null) is { } s && JsonNode.Parse(s) is JsonObject j) o.Read(j); }
         catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or FormatException) { }
-        if (o.Cats.Count == 0) o.Cats.Add(Models.NewCat(Models.All[0]));
         Lang.Code = o.Language;
+        if (o.Cats.Count == 0) o.Cats.Add(Models.NewCat(Models.All[0]));
+        if (!o._pixel && o.Cats.Count < MaxCats && o.Cats.All(p => p.Look.Model != Models.Pixel.Id)) o.Cats.Add(Models.NewCat(Models.Pixel));
+        o._pixel = true;
         return o;
     }
 
@@ -86,7 +166,11 @@ sealed class Options
         Language = j["language"] is JsonValue l && l.TryGetValue(out string? s) && s == Lang.Th ? Lang.Th : Lang.En;
         Size = D("size", Size, .5, 1.5); Lift = (int)D("lift", 0, 0, 240);
         Ball = B("ball", Ball); BallLook = (int)D("ballLook", 0, 0, Sprites.BallLooks - 1);
-        Grass = B("grass", Grass); Tree = B("catTree", Tree); FallingSnow = B("fallingSnow", FallingSnow); Lights = B("lights", Lights);
+        BallAlways = B("ballAlways", false); SnowAlways = B("snowAlways", false); FlakesAlways = B("flakesAlways", false); LightsAlways = B("lightsAlways", false);
+        ClimbScreen = B("climbScreen", true); _pixel = B("pixel", false);
+        if (j["pieces"] is JsonObject pieces) { foreach (var p in Pieces) if (pieces[p.Key] is JsonObject one) p.Read(one); }
+        else { Pieces.First(p => p.Key == "tree").Was(B("catTree", false)); Pieces.First(p => p.Key == "grass").Was(B("grass", false)); }
+        FallingSnow = B("fallingSnow", FallingSnow); Lights = B("lights", Lights);
         // Version 0.1 wrote "christmas": false without having asked, so only a yes from there counts.
         _christmas = j["theme"] is JsonValue t && t.TryGetValue(out bool theme) ? theme : B("christmas", false) ? true : null;
         HideInFullScreen = B("hideInFullScreen", HideInFullScreen); OnKeyboard = B("onKeyboard", OnKeyboard);
@@ -114,7 +198,9 @@ sealed class Options
 
     JsonObject Write() => new()
     {
-        ["language"] = Language, ["size"] = Size, ["lift"] = Lift, ["ball"] = Ball, ["ballLook"] = BallLook, ["grass"] = Grass, ["catTree"] = Tree,
+        ["language"] = Language, ["size"] = Size, ["lift"] = Lift, ["ball"] = Ball, ["ballLook"] = BallLook,
+        ["ballAlways"] = BallAlways, ["snowAlways"] = SnowAlways, ["flakesAlways"] = FlakesAlways, ["lightsAlways"] = LightsAlways, ["climbScreen"] = ClimbScreen, ["pixel"] = _pixel,
+        ["pieces"] = new JsonObject(Pieces.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Write()))),
         ["theme"] = _christmas is { } theme ? JsonValue.Create(theme) : null, ["fallingSnow"] = FallingSnow, ["lights"] = Lights,
         ["hideInFullScreen"] = HideInFullScreen, ["onKeyboard"] = OnKeyboard,
         ["smooth"] = Smooth, ["sounds"] = Sounds, ["purr"] = Purr,
@@ -131,10 +217,45 @@ sealed class Options
         return page < 0 || page >= Pages.Count ? [] : Pages[page].Select(r => new RectD(r.X0 * k, r.Y0 * k, r.X1 * k, r.Y1 * k));
     }
 
-    /// <summary>Width of the world the furniture is spread over (dp).</summary>
-    public double Width = 360;
+    public void DropPage()
+    {
+        if (Pages.Count < 2) return;
+        foreach (var p in Pieces) p.Drop(this, Pages.Count - 1);
+        Pages.RemoveAt(Pages.Count - 1);
+    }
 
-    /// <summary>Makes a world match these options (its cats included), changing only what is different. Their models must be there.</summary>
+    /// <summary>The place on a page with most room for a piece; its usual one if that is free.</summary>
+    public double Room(Piece piece, int page, double usual)
+    {
+        double Half(Piece p) => Sprites.DecorWidth(p.Kind) * Size / PagesFor / 2;
+        var others = Pieces.Where(p => p != piece && p.IsOn(this, page)).Select(p => (X: p.At(page), Half: Half(p))).ToList();
+        double Gap(double x) => others.Select(p => Math.Abs(p.X - x) - p.Half).DefaultIfEmpty(1).Min() - Half(piece);
+        if (Gap(usual) > .01) return usual;
+        double edge = Math.Min(.45, Half(piece));
+        return Enumerable.Range(0, 41).Select(i => edge + (1 - 2 * edge) * i / 40).MaxBy(Gap);
+    }
+
+    /// <summary>
+    /// Puts out the decorations in a world of so many pages, each this wide, seen from <paramref name="view"/>. With <paramref name="only"/>
+    /// it is one room, with the things of that page.
+    /// </summary>
+    public void Furnish(CatWorld w, int pages, double wide, double view, int only = -1)
+    {
+        var want = new Dictionary<string, (DecorKind Kind, double X)>();
+        foreach (var p in Pieces.Where(p => p.On(this)))
+            if (p.Always) want[p.Key] = (p.Kind, view + p.At(0) * wide);
+            else if (only >= 0) { if (p.IsOn(this, only)) want[p.Key] = (p.Kind, p.At(only) * wide); }
+            else foreach (int page in p.Pages) if (Math.Min(page, pages - 1) is var q) want[q == 0 ? p.Key : $"{p.Key}-{q + 1}"] = (p.Kind, (q + p.At(page)) * wide);
+        foreach (var d in w.Furniture.Where(d => !d.IsRolled && !want.ContainsKey(d.Id)).ToArray()) w.RemoveDecor(d);
+        foreach (var (id, (kind, x)) in want)
+            if (w.Furniture.FirstOrDefault(d => d.Id == id) is not { } d) w.AddDecor(kind, x, id);
+            else if (Math.Abs(d.X - x) > .5) w.MoveDecor(d, x);
+    }
+
+    /// <summary>
+    /// Makes a world match these options (its cats included), changing only what is different. Their models must be there. The decorations
+    /// come with <see cref="Furnish"/>.
+    /// </summary>
     public void Apply(CatWorld w, bool dropIn = true)
     {
         bool first = w.Cats.Count == 0;
@@ -142,6 +263,7 @@ sealed class Options
         w.KeepInView = true;
         w.Scale = Math.Clamp(Size, .5, 2);
         w.KeepBall = Ball; w.BallLook = BallLook;
+        w.DecorLimit = 60; w.SeasonFurniture = false;
         w.Season = Christmas ? Season.Christmas : Season.None;
         w.Snow.On = Snow;
         w.Snow.Style = SoftSnow ? SnowStyle.Soft : SnowStyle.Pixel;
@@ -149,19 +271,10 @@ sealed class Options
         w.SnowPlay = PlaySnow;
         // The cats come out into the snow; switched on while they walk, one sees it fall and grow.
         if (first) w.Snow.Lay();
-        Furnish(w, "grass", DecorKind.CatGrass, Grass, .3);
-        Furnish(w, "tree", DecorKind.CatTree, Tree, .16);
         while (w.Cats.Count > Cats.Count) w.RemoveCat(w.Cats[^1]);
         for (int i = 0; i < w.Cats.Count; i++)
             if (Cats[i].Now(w) is var p && w.Cats[i].Profile.ToJson() != p.ToJson()) w.Cats[i].Profile = p;
         while (w.Cats.Count < Cats.Count) w.AddCat(Cats[w.Cats.Count].Now(w), dropIn: dropIn);
-    }
-
-    void Furnish(CatWorld w, string id, DecorKind kind, bool want, double at)
-    {
-        var have = w.Furniture.FirstOrDefault(d => d.Id == id);
-        if (want && have is null) w.AddDecor(kind, Width * at, id);
-        else if (!want && have is not null) w.RemoveDecor(have);
     }
 }
 

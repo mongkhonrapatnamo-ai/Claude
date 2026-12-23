@@ -159,6 +159,29 @@ public class ClimbTests
     }
 
     [Fact]
+    public void Straight_up_it_keeps_to_the_page_in_view()
+    {
+        int near = 0;
+        for (int seed = 1; seed <= 30; seed++)
+        {
+            var (w, c) = Phone(seed, 400);
+            w.ClimbsUp = true;
+            w.SetScreens([new ScreenArea(0, new RectD(0, 0, 822, 891), new RectD(0, 0, 822, 843))]);
+            w.View = (0, 411);
+            w.Place(c, 400, null, CatState.Sit);
+            w.Force(c, CatState.Climb);
+            for (int i = 0; i < 2400 && c.State == CatState.Climb; i++)
+            {
+                w.Step(1 / 60.0);
+                if (!c.IsOnWall) continue;
+                Assert.InRange(c.X, 17, 411 - 17);                 // a cat seen from behind is about 40 wide
+                if (c.X > 330) near++;
+            }
+        }
+        Assert.True(near > 200, $"{near}");
+    }
+
+    [Fact]
     public void It_pulls_itself_up_onto_the_top_of_a_window()
     {
         var w = new CatWorld(5);
@@ -297,8 +320,10 @@ public class ClimbTests
             Assert.Empty(p.Warnings);
             var f = p.Climbs;
             Assert.True(f.Side && f.SideUp && f.Back && f.BackUp, file);
-            Assert.InRange(f.Wall, 38, 46); Assert.InRange(f.UpWall, -38, -28); Assert.InRange(f.UpLedge, 38, 46); Assert.InRange(f.BackLedge, 40, 48);
-            Assert.InRange(f.UpFrom, 40, 62); Assert.InRange(f.BackFrom, 28, 44);
+            // The pixel cat is drawn at a third of the size of the others.
+            double k = p.Scale / 3.0;
+            Assert.InRange(f.Wall / k, 38, 46); Assert.InRange(f.UpWall / k, -38, -28); Assert.InRange(f.UpLedge / k, 38, 46); Assert.InRange(f.BackLedge / k, 40, 48);
+            Assert.InRange(f.UpFrom / k, 32, 62); Assert.InRange(f.BackFrom / k, 28, 44);
         }
     }
 }

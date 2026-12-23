@@ -137,14 +137,18 @@ sealed class Ui(Context c)
     }
 
     /// <summary>A picture with a name under it.</summary>
-    public void Tile(LinearLayout row, int picture, string text, bool on, Action click)
+    public void Tile(LinearLayout row, int picture, string text, bool on, Action click) => Tile(row, picture, null, text, on, click);
+    public void Tile(LinearLayout row, Bitmap picture, string text, bool on, Action click) => Tile(row, 0, picture, text, on, click);
+
+    void Tile(LinearLayout row, int picture, Bitmap? drawn, string text, bool on, Action click)
     {
         var box = Column();
         box.SetGravity(GravityFlags.CenterHorizontal);
         box.SetPadding(Dp(8), Dp(8), Dp(8), Dp(8));
         box.Background = Round(Soft, 16, press: true, edge: on ? Teal : Soft);
         var img = new ImageView(c);
-        if (picture != 0) img.SetImageResource(picture);
+        if (drawn is not null) { img.SetImageBitmap(drawn); img.SetScaleType(ImageView.ScaleType.Center); }
+        else if (picture != 0) img.SetImageResource(picture);
         else
         {
             img.SetImageResource(Resource.Drawable.ic_add);
@@ -156,6 +160,18 @@ sealed class Ui(Context c)
         box.AddView(t, new LinearLayout.LayoutParams(Dp(92), ViewGroup.LayoutParams.WrapContent) { TopMargin = Dp(4) });
         Choice(box, text, on, click);
         row.AddView(box, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { RightMargin = Dp(8) });
+    }
+
+    /// <summary>A piece of furniture as it stands on the screen, in whole pixels, to fit into a <see cref="Tile(LinearLayout, Bitmap, string, bool, Action)"/>.</summary>
+    public Bitmap Picture(CatPet.Engine.DecorKind kind)
+    {
+        var one = CatPet.Engine.Sprites.Decor(kind, 1 / 3.0);
+        double k = Math.Max(1, Math.Floor(Math.Min(76 * _density / one.Width, 64 * _density / one.Height)));
+        var s = CatPet.Engine.Sprites.Decor(kind, k / 3);
+        var b = Pixels.New(s.Width, s.Height);
+        Pixels.Copy(s.Pixels, s.Width, s.Height, 0, 0, b);
+        b.Density = (int)c.Resources!.DisplayMetrics!.DensityDpi;       // so that it is not enlarged once more
+        return b;
     }
 
     /// <summary>A round sample of a coat: its main colour, and the second one in the corner.</summary>

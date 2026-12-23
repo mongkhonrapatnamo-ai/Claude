@@ -26,6 +26,8 @@ sealed class Stage : View, Choreographer.IFrameCallback
 
     /// <summary>The cat being dressed, and a tap on another one.</summary>
     public int Dressed;
+    /// <summary>The page of the home screen whose decorations stand in the room.</summary>
+    public int Page;
     public event Action<int>? Picked;
     /// <summary>A cat was tapped: time to offer its toys.</summary>
     public event Action? Tapped;
@@ -42,7 +44,7 @@ sealed class Stage : View, Choreographer.IFrameCallback
         ClipToOutline = true;
     }
 
-    float Far => _o.Christmas || _o.Snow || _o.Tree ? _screen * .72f : _screen;
+    float Far => _o.Christmas || _o.Snow || _o.Pieces.Any(p => p.IsOn(_o, Page) && p.Kind is DecorKind.CatTree or DecorKind.XmasTree or DecorKind.Snowman) ? _screen * .72f : _screen;
     double WorldW => Width / (double)_density;
     double WorldH => Height / (double)_density;
     double Floor => WorldH - 26 * _screen / _density;
@@ -69,10 +71,8 @@ sealed class Stage : View, Choreographer.IFrameCallback
             _scene = new Scene(_density);
             Arrange();
         }
-        double wide = _o.Width;
-        _o.Width = WorldW;
         _o.Apply(_w, dropIn: _ready);
-        _o.Width = wide;
+        _o.Furnish(_w, 1, WorldW, 0, Math.Min(Page, _o.Pages.Count - 1));
         _ready = true;
         Run();
     }

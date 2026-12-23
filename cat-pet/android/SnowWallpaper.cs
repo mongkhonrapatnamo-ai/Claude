@@ -48,8 +48,9 @@ public sealed class SnowWallpaper : WallpaperService
         readonly Frost _frost = new();
         /// <summary>The snow on the icons of every page, side by side. No cats here, so it keeps its shape while the pages move.</summary>
         readonly CatWorld _caps = new() { ReducedMotion = true };
-        /// <summary>The cats' world while none are out on the screen.</summary>
+        /// <summary>The cats' world while none are out on the screen, and how it lies on it.</summary>
         CatWorld? _own;
+        HomeWorld? _ownAt;
         Scene? _scene;
         Bitmap? _pic, _ice;
         (bool Own, int Version) _picFor = (false, -1);
@@ -58,8 +59,6 @@ public sealed class SnowWallpaper : WallpaperService
         ScreenSize _screen;
         double _floor, _last, _asked, _capsAt;
         bool _running, _gone, _ownReady, _stale = true, _locked;
-        int _ownPage = -2;
-        double _ownFloor;
         HomeButton? _button;
 
         /// <summary>It can be seen now, as the phone's wallpaper (not in the system's page that offers it).</summary>
@@ -156,7 +155,12 @@ public sealed class SnowWallpaper : WallpaperService
         public override void OnOffsetsChanged(float x, float y, float stepX, float stepY, int pixelsX, int pixelsY)
         {
             base.OnOffsetsChanged(x, y, stepX, stepY, pixelsX, pixelsY);
-            if (!IsPreview && _density > 0) Launcher.Scrolled(x, stepX, _width / (double)_density, _o.Pages.Count);
+            if (Check.On) Log.Verbose("Mewander", FormattableString.Invariant($"offsets {x:0.00} step {stepX:0.00}"));
+            if (IsPreview || _density == 0) return;
+            Launcher.Scrolled(x, stepX, _width / (double)_density);
+            if (Launcher.Told <= _o.Pages.Count) return;
+            while (Launcher.Told > _o.Pages.Count) _o.Pages.Add([]);
+            Home.Save(_ctx);
         }
 
         public override WallpaperColors? OnComputeColors()
@@ -174,6 +178,7 @@ public sealed class SnowWallpaper : WallpaperService
             base.OnTouchEvent(e);
             if (e is null || _density == 0) return;
             double x = e.GetX() / _density, y = e.GetY() / _density, t = e.EventTime / 1000.0;
+            if (Check.On) Log.Verbose("Mewander", FormattableString.Invariant($"finger {e.ActionMasked} {x:0},{y:0} page {Launcher.Page} slide {Launcher.Slide:0} covered {Launcher.Covered} open {Launcher.Open}"));
             if (_locked || IsPreview)
             {
                 // Only some phones hand on the touches on the lock screen. Then the ice can be wiped off.
@@ -181,7 +186,7 @@ public sealed class SnowWallpaper : WallpaperService
                 (_wipeX, _wipeY) = (x, y);
                 return;
             }
-            if (Launcher.Touch(e.ActionMasked, x, y, t, _width / (double)_density, _o) && Launcher.Cats is null && _own is { } w && w.HitTest(x, y) is not null)
+            if (Launcher.Touch(e.ActionMasked, x, y, t, _width / (double)_density, _o) && Launcher.Cats is null && _own is { } w && w.HitTest(x += _ownAt!.View, y) is not null)
             {
                 // A tap on a cat in the wallpaper. More than a tap would move the pages under it.
                 w.Pointer(PointerAction.Down, x, y, true, t); w.Pointer(PointerAction.Up, x, y, true, t + .05);
@@ -189,14 +194,16 @@ public sealed class SnowWallpaper : WallpaperService
         }
         double _wipeX, _wipeY;
 
-        void Stroked(double x0, double y0, double x1, double y1)
+        void Stroked(double x0, double y0, double x1, double y1, double along)
         {
             if (!Showing || _locked) return;
             _frost.Wipe(x0, y0, x1, y1, 13);
             if (!_o.PlaySnow) return;
-            double shift = Launcher.Page * _width / _density;
-            _caps.Snow.Brush(x0 + shift, y0, x1 + shift, y1);
-            if (Launcher.Cats is null) _own?.Snow.Brush(x0, y0, x1, y1);
+            double shift = Launcher.View(_width / (double)_density);
+            Launcher.Sweep(_caps, shift, x0, y0, x1, y1, along);
+            // The lowest row lies on the first page there.
+            if (y0 > _height / _density * .8) _caps.Snow.Brush(x0, y0, x1, y1);
+            if (Launcher.Cats is null && _own is { } w) Launcher.Sweep(w, shift, x0, y0, x1, y1, along);
         }
 
         // ------------------------------------------------------------------ the picture
@@ -220,15 +227,12 @@ public sealed class SnowWallpaper : WallpaperService
                 _caps.Scale = Math.Clamp(_o.Size, .5, 2);
                 _caps.Snow.On = _o.Snow; _caps.Snow.Style = _o.SoftSnow ? SnowStyle.Soft : SnowStyle.Pixel; _caps.Snow.Caps = SnowCaps.Behind; _caps.Snow.Settled = true;
                 _caps.SetScreens([new ScreenArea(0, new RectD(0, 0, wide * pages, high), new RectD(0, 0, wide * pages, high))]);
-                var all = new List<Surface>();
-                // The lowest row is the same on every page.
-                int low = Enumerable.Range(0, pages).FirstOrDefault(p => _o.Spots(p, wide).Any(s => Launcher.IsDock(s, high)));
-                for (int p = 0; p < pages; p++) all.AddRange(Launcher.Surfaces(_o, p, wide, high, 4, p * wide, dock: p == low));
-                _caps.SetSurfaces(_o.OnIcons && _height > _width ? all : []);
+                var (onPages, low) = _o.OnIcons && _height > _width ? Launcher.Icons(_o, pages, wide, high, 4) : ([], []);
+                _caps.SetSurfaces(onPages.Concat(low));
                 _caps.Step(1 / 60.0);
                 Load();
                 // The cats start anew with what has been changed, their models read first.
-                _own = null; _ownReady = false;
+                _own = null; _ownAt = null; _ownReady = false;
             }
         }
 
@@ -252,19 +256,17 @@ public sealed class SnowWallpaper : WallpaperService
             try { await Models.Ready(_ctx, w, _o.Cats); }
             catch (Exception e) when (e is ModelPack.LoadException or System.IO.IOException or Java.IO.IOException) { Log.Warn("Mewander", e.Message); }
             if (_gone || _own != w) return;
-            _o.Width = _width / (double)_density;
-            _ownFloor = 0;
-            PutScreen(w);
-            _o.Apply(w, dropIn: false);
-            _ownReady = true; _ownPage = -2;
+            _ownAt = new HomeWorld(w, _o);
+            PutOwn();
+            _ownAt.Apply(dropIn: false);
+            _ownReady = true;
         }
 
-        void PutScreen(CatWorld w)
+        void PutOwn()
         {
-            if (_ownFloor == _floor) return;
-            _ownFloor = _floor;
             double wide = _width / (double)_density;
-            w.SetScreens([new ScreenArea(0, new RectD(0, 0, wide, _height / (double)_density), new RectD(_screen.Left / (double)_density, 0, wide - _screen.Right / (double)_density, _floor))]);
+            _ownAt!.Show(_locked ? Place.Locked : Place.Home, _o.Pages.Count, IsPreview ? 0 : Launcher.View(wide), _o.OnIcons && _height > _width && (IsPreview || Launcher.Open),
+                wide, _height / (double)_density, _screen.Status / (double)_density, _screen.Left / (double)_density, _screen.Right / (double)_density, _floor);
         }
 
         public void DoFrame(long nanos)
@@ -281,19 +283,11 @@ public sealed class SnowWallpaper : WallpaperService
             }
             if (!IsPreview && !_locked) Launcher.Step();
             Arrange();
-            if (Launcher.Cats is not null) { if (_own is not null) { _own = null; _ownReady = false; } }
+            if (Launcher.Cats is { } r) { r.Follow(); if (_own is not null) { _own = null; _ownAt = null; _ownReady = false; } }
             else if (_own is null) Wake();
             else if (_ownReady)
             {
-                PutScreen(_own);
-                int page = !_locked && _o.OnIcons && _height > _width && (IsPreview || Launcher.AtRest) ? IsPreview ? 0 : Launcher.Page : -1;
-                if (page != _ownPage)
-                {
-                    _ownPage = page;
-                    var spots = page < 0 ? [] : Launcher.Surfaces(_o, page, _width / (double)_density, _height / (double)_density, 3);
-                    _own.Climbs = spots.Count > 0;
-                    _own.SetSurfaces(spots);
-                }
+                PutOwn();
                 _own.Step(dt);
                 _own.DrainEvents();
             }
@@ -342,18 +336,25 @@ public sealed class SnowWallpaper : WallpaperService
             _scene!.Begin();
             var w = World;
             bool ownCats = _locked || Launcher.Cats is null;
+            double view = Launcher.Cats is { Ready: true } r ? r.Left : _ownAt?.View ?? 0;
             if (w is not null)
             {
                 if (_o is { Christmas: true, Lights: true }) _scene.Lights(c, w, wide, _screen.Status / (double)_density);
-                _scene.Back(c, w, Layers.Furniture | Layers.Ground | (_o.FallingSnow ? Layers.Flakes : 0) | (ownCats ? Layers.Bowl | Layers.Rolled : 0));
                 _scene.Body(c, w, wide, _floor, high);
+                c.Save();
+                _scene.Look(c, view, wide);
+                _scene.Back(c, w, Layers.Furniture | Layers.Ground | (_o.FallingSnow ? Layers.Flakes : 0) | (ownCats ? Layers.Bowl | Layers.Rolled : 0));
+                c.Restore();
             }
             if (!_locked && _caps.Snow.Banks.Count > 0) Caps(c, wide);
             if (w is not null && ownCats)
             {
+                c.Save();
+                _scene.Look(c, view, wide);
                 _scene.Toys(c, w);
                 _scene.Cats(c, w);
                 _scene.Front(c, w, wide);
+                c.Restore();
             }
             Ice(c);
         }

@@ -63,8 +63,20 @@ sealed class Scene(float density) : IDisposable
 
     static readonly Color Ink = Color.Rgb(59, 38, 30), Paper = Color.Rgb(255, 252, 246);
 
+    /// <summary>The part of the world that is seen (none given: all of it).</summary>
+    (double X0, double X1)? _part;
+
     /// <summary>Call before drawing each picture of the screen.</summary>
-    public void Begin() => _used = 0;
+    public void Begin() { _used = 0; _part = null; }
+
+    /// <summary>What is drawn from now on is seen from this place of a world wider than the screen. Put the canvas back afterwards.</summary>
+    public void Look(Canvas c, double from, double width)
+    {
+        _part = (from, from + width);
+        c.Translate(-MathF.Round((float)(from * density)), 0);
+    }
+
+    bool Out(double x0, double x1) => _part is { } p && (x1 < p.X0 || x0 > p.X1);
 
     /// <summary>A bitmap to use until the next <see cref="Begin"/>.</summary>
     Bitmap Spare(int w, int h)
@@ -118,6 +130,7 @@ sealed class Scene(float density) : IDisposable
     {
         foreach (var f in w.Snow.Flakes)
         {
+            if (Out(f.X - 12, f.X + 12)) continue;
             int alpha = (int)(255 * Math.Clamp(f.Alpha, 0, 1));
             if (alpha == 0) continue;
             var s = Sprites.Flake(f, w.Snow.Style, density);
@@ -146,11 +159,21 @@ sealed class Scene(float density) : IDisposable
     {
         if (what.HasFlag(Layers.Flakes)) Flakes(c, w);
         int tick = (int)(w.Time * 8);
-        foreach (var d in w.Furniture.Where(d => what.HasFlag(d.IsRolled ? Layers.Rolled : Layers.Furniture)))
+        foreach (var d in w.Furniture.Where(d => what.HasFlag(d.IsRolled ? Layers.Rolled : Layers.Furniture) && !Out(d.X - d.Width, d.X + d.Width)))
             PutKept(c, "d:" + d.Id, d.Shake > 0 || d.Open > 0 ? w.Time : tick, s => Sprites.DecorBack(d, s, w.Time), d.X, d.Y, d.Pixel);
         if (what.HasFlag(Layers.Bowl) && w.Bowl is { } bowl) PutKept(c, "bowl", (int)Math.Ceiling(bowl.Food * 40), s => Sprites.Bowl(bowl.Food, s), bowl.X, bowl.Y);
-        foreach (var bank in w.Snow.Banks.Where(b => what.HasFlag(b.IsGround ? Layers.Ground : Layers.Caps)))
-            PutKept(c, "s:" + bank.Id, (bank.Version, bank.X, bank.Width), s => Sprites.Snow(bank, s), bank.X, bank.Y, w.Snow.Style == SnowStyle.Pixel ? 3 * w.Scale : 0);
+        foreach (var bank in w.Snow.Banks.Where(b => what.HasFlag(b.IsGround ? Layers.Ground : Layers.Caps) && !Out(b.X - 8, b.X + b.Width + 8)))
+        {
+            double unit = w.Snow.Style == SnowStyle.Pixel ? 3 * w.Scale : 0;
+            const double Block = 96;
+            if (_part is { } p && bank.Width > p.X1 - p.X0 + 2 * Block)
+            {
+                // Only what is seen of the long ground, and a little more, so that it is not painted again for every step to the side.
+                double from = bank.X + Math.Floor((p.X0 - bank.X) / Block) * Block, to = from + Math.Ceiling((p.X1 - p.X0) / Block + 1) * Block;
+                PutKept(c, "s:" + bank.Id, (bank.Version, bank.X, bank.Width, from), s => Sprites.Snow(bank, s, from + 1, to - 1), bank.X, bank.Y, unit);
+            }
+            else PutKept(c, "s:" + bank.Id, (bank.Version, bank.Width), s => Sprites.Snow(bank, s), bank.X, bank.Y, unit);
+        }
     }
 
     /// <summary>The snow on icons and bars, each bank moved sideways as wanted; those outside the screen are left out.</summary>
@@ -161,7 +184,7 @@ sealed class Scene(float density) : IDisposable
             if (bank.IsGround) continue;
             double x = bank.X + shift(bank);
             if (x > width || x + bank.Width < 0) continue;
-            PutKept(c, "s:" + bank.Id, (bank.Version, bank.X, bank.Width), s => Sprites.Snow(bank, s), x, bank.Y);
+            PutKept(c, "s:" + bank.Id, (bank.Version, bank.Width), s => Sprites.Snow(bank, s), x, bank.Y);
         }
     }
 
@@ -192,7 +215,7 @@ sealed class Scene(float density) : IDisposable
         if (w.Laser is { On: true, Visible: true } dot) Put(c, Sprites.LaserDot(density), dot.X, dot.Y);
     }
 
-    public void Toys(Canvas c, CatWorld w) { foreach (var t in w.Toys) Put(c, Sprites.Toy(t, density), t.X, t.Y); }
+    public void Toys(Canvas c, CatWorld w) { foreach (var t in w.Toys) if (!Out(t.X - 60, t.X + 60)) Put(c, Sprites.Toy(t, density), t.X, t.Y); }
 
     /// <summary>The cats with what stands in front of them (the page draws them here; on the screen each has its own window).</summary>
     public void Cats(Canvas c, CatWorld w)
@@ -200,6 +223,7 @@ sealed class Scene(float density) : IDisposable
         foreach (var gone in _cats.Keys.Where(k => !w.Cats.Contains(k)).ToArray()) { _cats[gone].Bmp.Recycle(); _cats.Remove(gone); }
         foreach (var cat in w.Cats)
         {
+            if (Out(cat.X - 160, cat.X + 160)) continue;
             double detail = Detail(cat, w, density);
             var f = Frame(cat, w, detail);
             var (x0, y0, x1, y1) = f.Content;
@@ -237,10 +261,10 @@ sealed class Scene(float density) : IDisposable
     /// <summary>Hearts, Zs, dust, and what the cats say.</summary>
     public void Front(Canvas c, CatWorld w, double width)
     {
-        foreach (var p in w.Particles) Put(c, Sprites.Particle(p, density), p.X, p.Y);
+        foreach (var p in w.Particles) if (!Out(p.X - 20, p.X + 20)) Put(c, Sprites.Particle(p, density), p.X, p.Y);
         foreach (var cat in w.Cats)
         {
-            if (cat.Box is not { } b) continue;
+            if (cat.Box is not { } b || Out(b.X0, b.X1)) continue;
             if (cat.Bubble is { } say) Tag(c, say.Text, b.CenterX, b.Y0 - 10, width, say.Alpha, bubble: true);
             else if (cat.TagTime > 0) Tag(c, cat.Profile.Name, b.CenterX, b.Y0 - 4, width, Math.Min(1, cat.TagTime * 3), bubble: false);
         }
@@ -250,7 +274,8 @@ sealed class Scene(float density) : IDisposable
     {
         _text.TextSize = (bubble ? 14.5f : 12.5f) * density;
         float w = _text.MeasureText(text) + 22 * density, h = (bubble ? 28 : 22) * density, r = h / 2;
-        float cx = Math.Clamp((float)x * density, w / 2 + 4 * density, Math.Max(w / 2 + 4 * density, (float)width * density - w / 2 - 4 * density));
+        float left = (float)(_part?.X0 ?? 0) * density + w / 2 + 4 * density;
+        float cx = Math.Clamp((float)x * density, left, Math.Max(left, left + (float)width * density - w - 8 * density));
         float y1 = (float)bottom * density, y0 = y1 - h;
         int a = (int)(255 * Math.Clamp(alpha, 0, 1));
         _fill.Color = bubble ? Paper : Ink; _fill.Alpha = bubble ? a : a * 3 / 4;
@@ -265,10 +290,10 @@ sealed class Scene(float density) : IDisposable
     }
 
     /// <summary>How high above the ground anything of <see cref="Back"/> and <see cref="Front"/> reaches now (world units), 0 = nothing to draw.</summary>
-    public static double Reach(CatWorld w, double floor)
+    public static double Reach(CatWorld w, double floor, double view, double wide)
     {
         double top = floor;
-        foreach (var d in w.Furniture) top = Math.Min(top, d.Y - d.Height - 12);
+        foreach (var d in w.Furniture) if (d.X + d.Width > view && d.X - d.Width < view + wide) top = Math.Min(top, d.Y - d.Height - 12);
         if (w.Bowl is not null) top = Math.Min(top, floor - 26);
         foreach (var b in w.Snow.Banks) top = Math.Min(top, b.Y - b.MaxDepth - 6);
         foreach (var p in w.Particles) top = Math.Min(top, p.Y - 20);

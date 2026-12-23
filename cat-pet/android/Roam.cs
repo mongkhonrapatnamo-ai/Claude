@@ -13,8 +13,8 @@ namespace Mewander;
 /// <summary>
 /// The cats out on the screen, over whatever app is open. Each cat and ball has its own small window that can be touched. Behind them one
 /// see-through window shows the snow, the furniture, the bowl and what the cats say; touches go through that one to the app.
-/// On the home screen they also walk on the icons, and the snow can be played with; there our wallpaper, when it is the phone's, draws
-/// what belongs behind the icons (<see cref="SnowWallpaper.SnowPaper"/>).
+/// On the home screen they also walk on the icons and from page to page, and the snow can be played with; there our wallpaper, when it is the
+/// phone's, draws what belongs behind the icons (<see cref="SnowWallpaper.SnowPaper"/>).
 /// </summary>
 sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
 {
@@ -32,9 +32,9 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
     readonly WindowManagerLayoutParams _stripAt;
     readonly KeyguardManager? _guard;
     readonly ActivityManager? _tasks;
-    /// <summary>The phone is locked; its home screen is in front; the page whose icons the cats can walk on (-1 = none now).</summary>
+    /// <summary>The phone is locked; its home screen is in front.</summary>
     bool _locked, _home, _stripOn, _hid;
-    int _page = -1;
+    readonly HomeWorld _world;
     bool? _seesHome;
     double _asked;
     float _density;
@@ -42,12 +42,14 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
     int _screenW, _screenH, _nav, _left, _right, _keys;
     double _floor, _floorTo, _last, _backTop;
     bool _running, _awake = true, _ready, _backOn, _closed, _statusSeen, _fullScreen;
+    double _pictured;
     double _shrinkAt;
     readonly Report? _report = Log.IsLoggable("Mewander", LogPriority.Debug) ? new Report() : null;
 
     public Roam(Context c, Options o)
     {
         _o = o;
+        _world = new HomeWorld(_w, o);
         // A context made for this kind of window knows the right screen.
         _ctx = OperatingSystem.IsAndroidVersionAtLeast(30)
             ? c.CreateDisplayContext(c.GetSystemService(Context.DisplayService).JavaCast<Android.Hardware.Display.DisplayManager>()!.GetDisplay(Display.DefaultDisplay)!)!
@@ -77,6 +79,9 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
     public CatWorld World => _w;
     public bool Ready => _ready;
     public double Floor => _floor;
+    /// <summary>The left edge of the screen in the world of the cats.</summary>
+    public double Left => _world.View;
+    double Wide => _screenW / (double)_density;
     bool Paper => Launcher.Paper is { Showing: true };
 
     /// <summary>Lets the cats out: they drop in from above once their models are read.</summary>
@@ -104,15 +109,14 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         catch (Exception e) when (e is ModelPack.LoadException or System.IO.IOException or Java.IO.IOException) { Log.Warn("Mewander", e.Message); }
         if (_closed) return;
         StopPlay();                     // the buttons' language may have changed
-        _o.Width = _screenW / _density;
-        _o.Apply(_w);
-        _page = -2;                     // the icons may have been marked anew
         SetFloor();
+        LookAround(Launcher.Now);
+        _world.Apply();
         Resume();
     }
 
     public void Feed() { if (_ready) _w.Feed(); Resume(); }
-    public void Call() { if (!_ready) return; _w.SetCursor(_w.Cats[0].X < _o.Width / 2 ? _o.Width * .75 : _o.Width * .25, _floor - 60); _w.Call(); _w.SetCursor(0, 0, present: false); Resume(); }
+    public void Call() { if (!_ready) return; _w.SetCursor(Left + Wide * (_w.Cats.Count > 0 && _w.Cats[0].X < Left + Wide / 2 ? .75 : .25), _floor - 60); _w.Call(); _w.SetCursor(0, 0, present: false); Resume(); }
 
     // ------------------------------------------------------------------ the screen
 
@@ -155,8 +159,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
             StopPlay();
             foreach (var s in _sprites.Values) s.Close();
             _sprites.Clear();
-            _o.Width = _screenW / _density;
-            _floor = 0; _page = -2;
+            _floor = 0;
             SetFloor();
             Resume();
         }
@@ -192,41 +195,49 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
     {
         int edge = _keys > _nav && _o.OnKeyboard ? _keys : _nav;
         _floorTo = (_screenH - edge) / (double)_density - _o.Lift;
-        if (_floor == 0) PutFloor(_floorTo);
-    }
-
-    void PutFloor(double y)
-    {
-        _floor = y;
-        _w.SetScreens([new ScreenArea(0, new RectD(0, 0, _screenW / _density, _screenH / _density), new RectD(_left / _density, 0, (_screenW - _right) / _density, y))]);
+        if (_floor == 0) _floor = _floorTo;
     }
 
     bool Hidden => _fullScreen && _o.HideInFullScreen && !_locked && !Paper;
 
     // ------------------------------------------------------------------ the home screen
 
-    /// <summary>Finds out whether the home screen is in front, and lets the cats onto its icons as long as they are in their places.</summary>
+    /// <summary>
+    /// Finds out whether the home screen is in front, and which part of it. Its decorations stay there when the user goes to an app; the
+    /// cats come along.
+    /// </summary>
     void LookAround(double now)
     {
         if (now - _asked > .24 || now < _asked)
         {
             _asked = now;
             _locked = _guard?.IsKeyguardLocked == true;
-            _seesHome = _o.Snow || _o.OnIcons ? Launcher.InFront(_tasks, _ctx.PackageName!) : null;
+            _seesHome = Launcher.InFront(_tasks, _ctx.PackageName!);
         }
         // Our own wallpaper knows at once when it is seen; without it the phone is asked now and then.
-        _home = !_locked && !MainActivity.InFront && _screenH > _screenW && (Launcher.Paper is { ForHome: true } ? Paper && _seesHome != false : _seesHome == true);
-        int page = _home && _o.OnIcons && Launcher.AtRest ? Launcher.Page : -1;
-        if (page == _page) return;
-        _page = page;
-        double wide = _screenW / (double)_density, high = _screenH / (double)_density;
-        var spots = page < 0 ? [] : Launcher.Surfaces(_o, page, wide, high, 3);
-        _w.Climbs = spots.Count > 0;
-        _w.SetSurfaces(spots);
+        bool ours = Launcher.Paper is { ForHome: true };
+        _home = !_locked && !MainActivity.InFront && _screenH > _screenW && (ours ? Paper && _seesHome != false : _seesHome == true);
+        Follow();
+    }
+
+    /// <summary>
+    /// Takes over where the pages of the home screen are now. Only our own wallpaper feels them being turned; without it the home screen
+    /// is one page, and on a phone that does not even tell whether it is in front, what belongs there is to be seen everywhere.
+    /// </summary>
+    public void Follow()
+    {
+        if (_floor == 0) return;
+        bool ours = Launcher.Paper is { ForHome: true };
+        var place = _locked ? Place.Locked : _home || (!ours && _seesHome is null) ? Place.Home : Place.App;
+        _world.Show(place, ours ? _o.Pages.Count : 1, ours ? Launcher.View(Wide) : 0, _home && _o.OnIcons && Launcher.Open,
+            Wide, _screenH / (double)_density, _back.Lights0 / (double)_density, _left / (double)_density, _right / (double)_density, _floor);
     }
 
     /// <summary>A finger went over the home screen: it takes the snow on the icons with it.</summary>
-    void Stroked(double x0, double y0, double x1, double y1) { if (_home && _ready && _o.PlaySnow) _w.Snow.Brush(x0, y0, x1, y1); }
+    void Stroked(double x0, double y0, double x1, double y1, double along)
+    {
+        if (_home && _ready && _o.PlaySnow) Launcher.Sweep(_w, Left, x0, y0, x1, y1, along);
+    }
 
     /// <summary>The strip that takes the touches on the snow. The app or icon under it gets none, so it is there on the home screen only.</summary>
     void ShowStrip()
@@ -237,7 +248,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         {
             // Not over the lowest icons.
             double top = _floor - High;
-            foreach (var r in _o.Spots(Launcher.Page, _screenW / (double)_density)) if (r.Y1 > top && r.Y1 < _floor - 8) top = r.Y1;
+            foreach (var r in _o.Spots(Launcher.Page, Wide)) if (r.Y1 > top && r.Y1 < _floor - 8) top = r.Y1;
             int y = (int)(top * _density), h = (int)((_floor - top) * _density);
             if (_stripAt.Y != y || _stripAt.Height != h || _stripAt.Width != _screenW)
             {
@@ -291,6 +302,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         }
         double now = nanos / 1e9, dt = _last == 0 ? 1 / 60.0 : Math.Clamp(now - _last, 0, .1);
         _last = now;
+        _floor = Math.Abs(_floorTo - _floor) > .5 ? _floor + (_floorTo - _floor) * Math.Min(1, dt * 14) : _floorTo;
         LookAround(now);
         if (_locked)
         {
@@ -303,8 +315,6 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
             return;
         }
         _hid = false;
-        if (Math.Abs(_floorTo - _floor) > .5) PutFloor(_floor + (_floorTo - _floor) * Math.Min(1, dt * 14));
-        else if (_floor != _floorTo) PutFloor(_floorTo);
         _report?.Begin();
         _w.Step(dt);
         _voice.Play(_w.DrainEvents(), _o, _w.IsPurring);
@@ -316,9 +326,16 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         WatchToys();
         _report?.Lap(2);
         _report?.Write(this, now);
+        if (Check.On && _world.Place == Place.App && now - _pictured > 4)
+        {
+            _pictured = now;
+            Check.Save(_ctx, "over-app", _screenW, _screenH, c => { c.DrawColor(Color.Rgb(246, 248, 250)); Paint(c); });
+        }
         int want = _w.SuggestedFps, fps = want >= 60 ? (_o.Smooth ? 60 : 30) : _o.Smooth ? 20 : 12;
         // Falling flakes and floating letters are drawn at the same pace.
         if (fps < 24 && (_w.Particles.Count > 0 || Flakes)) fps = 24;
+        // The cats go with the page under the finger.
+        if (_home && Launcher.Slide != 0) fps = 120;
         float vsync = 1000 / Math.Max(30, _probe.Display?.RefreshRate ?? 60);
         Choreographer.Instance!.PostFrameCallbackDelayed(this, Math.Max(0, (long)(1000.0 / fps - vsync / 2)));
     }
@@ -326,43 +343,55 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
     /// <summary>What our wallpaper draws is left out here.</summary>
     bool Behind => _home && Paper;
     bool Flakes => !Behind && _o.FallingSnow && _w.Snow.Flakes.Count > 0;
-    bool Fairy => !Behind && _o is { Christmas: true, Lights: true };
+    bool Fairy => !Behind && _o is { Christmas: true, Lights: true } && (_o.LightsAlways || _world.Place != Place.App);
+
+    /// <summary>Whether something in the world is on another page than the one on the screen: then its window is put away.</summary>
+    bool Away(object of, double x, double reach)
+    {
+        if (x + reach > Left && x - reach < Left + Wide) return false;
+        if (_sprites.TryGetValue(of, out var win)) win.Hide();
+        return true;
+    }
 
     void ShowSprites()
     {
         var gone = _sprites.Keys.Where(k => k switch { Cat c => !_w.Cats.Contains(c), Decor d => !_w.Furniture.Contains(d), _ => !_w.Toys.Contains((Toy)k) }).ToArray();
         foreach (var k in gone) { _sprites[k].Close(); _sprites.Remove(k); }
+        // The same whole pixels as the wallpaper moves its picture by.
+        double left = MathF.Round((float)(Left * _density));
         foreach (var t in _w.Toys)
         {
+            if (Away(t, t.X, t.R + 40)) continue;
             var win = Window(t);
             // Drawn again only while it rolls.
             var look = (t.R, t.Look, t.Angle, t.Facing, t.Vx);
             if (!look.Equals(win.Kept.Look)) win.Kept = (look, Sprites.Toy(t, _density), win.Kept.Version + 1);
             var s = win.Kept.Picture;
             var (x, y) = s.DevicePosition(t.X, t.Y, _density);
-            win.Show(s.Pixels, s.Width, s.Height, (0, 0, s.Width - 1, s.Height - 1), 0, 0, x, y, 1, t.Kind, win.Kept.Version);
+            win.Show(s.Pixels, s.Width, s.Height, (0, 0, s.Width - 1, s.Height - 1), 0, 0, x - left, y, 1, t.Kind, win.Kept.Version);
         }
         // A snowman the user has built can be moved and knocked down, on the home screen. Over other apps it must not be in the way.
         foreach (var d in _w.Furniture)
         {
-            if (!d.IsRolled) continue;
+            if (!d.IsRolled || Away(d, d.X, d.Width)) continue;
             var win = Window(d);
             if (!_home) { win.Hide(); continue; }
             var look = (d.Height, d.Shake > 0 ? _w.Time : 0, d.Y);
             if (!look.Equals(win.Kept.Look)) win.Kept = (look, Sprites.DecorBack(d, _density, _w.Time), win.Kept.Version + 1);
             var s = win.Kept.Picture;
             var (x, y) = s.DevicePosition(d.X, d.Y, _density);
-            win.Show(s.Pixels, s.Width, s.Height, (0, 0, s.Width - 1, s.Height - 1), 0, 0, x, y, 1, d.Kind, win.Kept.Version);
+            win.Show(s.Pixels, s.Width, s.Height, (0, 0, s.Width - 1, s.Height - 1), 0, 0, x - left, y, 1, d.Kind, win.Kept.Version);
         }
         foreach (var c in _w.Cats)
         {
+            if (Away(c, c.X, 120 * _o.Size + 20)) continue;
             double scale = Scene.Detail(c, _w, _density);
             _report?.Lap(1);
             var f = Scene.Frame(c, _w, scale);
             _report?.Lap(3);
             var win = Window(c);
             if (c.IsHidden) { win.Hide(); continue; }
-            win.Show(f.Pixels, f.Width, f.Height, f.Content, f.AnchorX, f.AnchorY, f.WorldX * _density, f.WorldY * _density, (float)(_density / scale), (c.State, c.Facing), f.Version);
+            win.Show(f.Pixels, f.Width, f.Height, f.Content, f.AnchorX, f.AnchorY, f.WorldX * _density - left, f.WorldY * _density, (float)(_density / scale), (c.State, c.Facing), f.Version);
         }
     }
 
@@ -374,6 +403,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
 
     void Touch(PointerAction action, double x, double y, double time)
     {
+        x += Left;
         _voice.Finger = action is PointerAction.Down or PointerAction.Move;
         if (action == PointerAction.Down) (_tapped, _tapX, _tapY, _tapT) = (_w.HitTest(x, y), x, y, time);
         _w.Pointer(action, x, y, isTouch: true, time);
@@ -393,17 +423,16 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
     /// <summary>The row of toys, over a cat, or at the top of the screen while the user plays with the wand or the laser.</summary>
     void ShowToys(Cat? over)
     {
-        double wide = _screenW / (double)_density;
         if (_bar is null)
         {
-            _bar = new ToyBar(_ctx, wide);
+            _bar = new ToyBar(_ctx, Wide);
             _bar.Chosen += Choose;
             _bar.Measure(View.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified), View.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified));
         }
         int w = _bar.MeasuredWidth, h = _bar.MeasuredHeight, low = _back.Lights0 + (int)(8 * _density);
         // Above what the cat says.
         (_barAt.X, _barAt.Y) = over?.Box is { } b
-            ? (Math.Clamp((int)(b.CenterX * _density) - w / 2, 0, Math.Max(0, _screenW - w)), Math.Max(low, (int)((b.Y0 - 44) * _density) - h)) : ((_screenW - w) / 2, low);
+            ? (Math.Clamp((int)((b.CenterX - Left) * _density) - w / 2, 0, Math.Max(0, _screenW - w)), Math.Max(low, (int)((b.Y0 - 44) * _density) - h)) : ((_screenW - w) / 2, low);
         (_barAt.Width, _barAt.Height) = (w, h);
         if (!_bar.IsAttachedToWindow) { if (!OnTop.Add(_wm, _bar, _barAt)) return; }
         else _wm.UpdateViewLayout(_bar, _barAt);
@@ -474,7 +503,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         readonly Scene _scene = new(roam._density);
         public bool Held;
 
-        protected override void OnDraw(Canvas canvas) { _scene.Begin(); _scene.Hand(canvas, roam._w); }
+        protected override void OnDraw(Canvas canvas) { _scene.Begin(); _scene.Look(canvas, roam.Left, roam.Wide); _scene.Hand(canvas, roam._w); }
 
         public override bool OnTouchEvent(MotionEvent? e)
         {
@@ -490,8 +519,8 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
     void ShowBackground(double now)
     {
         _back.What = Behind ? Layers.Bowl | Layers.Caps : Layers.Furniture | Layers.Bowl | Layers.Ground | Layers.Caps | (_home ? 0 : Layers.Rolled) | (Flakes ? Layers.Flakes : 0);
-        _back.Fairy = Fairy; _back.Floor = _home && !Behind ? _floor : 0;
-        double reach = Flakes || Fairy || _page >= 0 ? _screenH / (double)_density : Scene.Reach(_w, _floor);
+        _back.Fairy = Fairy; _back.Floor = _home && !Behind ? _floor : 0; _back.From = Left;
+        double reach = Flakes || Fairy || _world.Icons ? _screenH / (double)_density : Scene.Reach(_w, _floor, Left, Wide);
         if (reach <= 0)
         {
             if (_back.Visibility != ViewStates.Gone) _back.Visibility = ViewStates.Gone;
@@ -573,7 +602,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         {
             if (now - _told < .5) return;
             string cats = string.Join("; ", r._w.Cats.Select(c => $"{c.Profile.Name} {c.State} {(int)(c.X * r._density)},{(int)((c.Box is { } b ? (b.Y0 + b.Y1) / 2 : c.Y) * r._density)}"));
-            Log.Debug("Mewander", FormattableString.Invariant($"{cats} | toys {string.Join(' ', r._w.Toys.Select(t => $"{(int)(t.X * r._density)},{(int)(t.Y * r._density)}"))} | home {r._home} asked {r._seesHome} locked {r._locked} page {r._page} paper {r.Paper} floor {(int)(r._floor * r._density)} keys {r._keys} full {r._fullScreen} back {(r._backOn && r._back.Visibility == ViewStates.Visible ? (int)(r._backTop * r._density) : -1)} | {_frames / Math.Max(.01, now - _told):0.0} fps, ms {_ms[0] / _frames:0.0} + {_ms[3] / _frames:0.0} + {_ms[1] / _frames:0.0} + {_ms[2] / _frames:0.0}"));
+            Log.Debug("Mewander", FormattableString.Invariant($"{cats} | toys {string.Join(' ', r._w.Toys.Select(t => $"{(int)(t.X * r._density)},{(int)(t.Y * r._density)}"))} | {r._world.Place} view {(int)(r.Left * r._density)} of {r._o.Pages.Count} icons {r._world.Icons} walls {r._w.Walls.Count} things {r._w.Furniture.Count} asked {r._seesHome} paper {r.Paper} floor {(int)(r._floor * r._density)} keys {r._keys} full {r._fullScreen} back {(r._backOn && r._back.Visibility == ViewStates.Visible ? (int)(r._backTop * r._density) : -1)} | {_frames / Math.Max(.01, now - _told):0.0} fps, ms {_ms[0] / _frames:0.0} + {_ms[3] / _frames:0.0} + {_ms[1] / _frames:0.0} + {_ms[2] / _frames:0.0}"));
             _told = now; _frames = 0; Array.Clear(_ms);
         }
     }
@@ -588,7 +617,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         /// <summary>What to draw, and the ground line when the snow below it is wanted as well (0 = it is not).</summary>
         public Layers What;
         public bool Fairy;
-        public double Floor;
+        public double Floor, From;
 
         public void Use(float density) { _scene?.Dispose(); _scene = new Scene(density); _density = density; }
 
@@ -599,8 +628,9 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
             canvas.Translate(0, -Top0);
             double wide = Width / (double)_density;
             if (Fairy) _scene.Lights(canvas, w, wide, Lights0 / (double)_density);
-            _scene.Back(canvas, w, What);
             if (Floor > 0) _scene.Body(canvas, w, wide, Floor, (Top0 + Height) / (double)_density);
+            _scene.Look(canvas, From, wide);
+            _scene.Back(canvas, w, What);
             _scene.Front(canvas, w, wide);
         }
 

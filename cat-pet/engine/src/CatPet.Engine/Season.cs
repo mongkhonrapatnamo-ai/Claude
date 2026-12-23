@@ -33,11 +33,12 @@ public sealed partial class CatWorld
             _season = value;
             bool on = value == Season.Christmas;
             Snow.On = on;
-            if (on)
+            _greeted &= !on;
+            if (!SeasonFurniture) { }
+            else if (on)
             {
                 PutOut(SeasonTree, DecorKind.XmasTree, .8);
                 PutOut(SeasonGift, DecorKind.Gift, .69);
-                _greeted = false;
             }
             else
             {
@@ -50,6 +51,12 @@ public sealed partial class CatWorld
             foreach (var c in _cats) c.Refresh();
         }
     }
+
+    /// <summary>
+    /// Whether the theme puts out its tree and present by itself. Off for a host that has its own settings for them; set it before
+    /// <see cref="Season"/>.
+    /// </summary>
+    public bool SeasonFurniture { get; set; } = true;
 
     /// <summary>Whether the theme dresses the cats up. The clothes from their own profiles come back when it is off.</summary>
     public bool SeasonOutfits

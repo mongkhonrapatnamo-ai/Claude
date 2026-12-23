@@ -40,7 +40,7 @@
 2. รวม `D:\catpet-src\cat-pet\engine` เข้า `D:\widget\external\CatPet` **ห้ามทับการแก้ที่ทำไว้บนคอม** (ปีน เดินบนแท็บ นำเข้าภาพ)
    - รวมแบบสามทางด้วย `git merge-file <ของคอม> <ฐาน> <ของใหม่>`
    - ฐานคือไฟล์จาก commit ที่คอมรวมครั้งล่าสุด (น่าจะเป็น `2daf828` ให้ดูในสมุดจดก่อน) ดึงด้วย `git -C D:\catpet-src show 2daf828:cat-pet/engine/src/CatPet.Engine/<ไฟล์>`
-   - ไฟล์ใหม่: `DayLife.cs`, `Festive.cs`, `Mischief.cs`, `Outfit.cs`, `OutfitSmooth.cs`, `Season.cs`, `Snow.cs`, `SnowPlay.cs`, `Frost.cs`, `HomePicture.cs`, `Model\FrameList.cs`, เทสต์ `Cat3dTests.cs`, `ChristmasTests.cs`, `DayLifeTests.cs`, `FakeHome.cs`, `HomeScreenTests.cs`, `MischiefTests.cs`, `OutfitTests.cs`, `SnowPlayTests.cs`, โฟลเดอร์ `tools\packfix`, `tools\cat3d`, `tools\CatPet.Snapshots`
+   - ไฟล์ใหม่: `Climb.cs`, `Pages.cs`, `DayLife.cs`, `Festive.cs`, `Mischief.cs`, `Outfit.cs`, `OutfitSmooth.cs`, `Season.cs`, `Snow.cs`, `SnowPlay.cs`, `Frost.cs`, `HomePicture.cs`, `Model\FrameList.cs`, เทสต์ `Cat3dTests.cs`, `ClimbTests.cs`, `PagesTests.cs`, `ChristmasTests.cs`, `DayLifeTests.cs`, `FakeHome.cs`, `HomeScreenTests.cs`, `MischiefTests.cs`, `OutfitTests.cs`, `SnowPlayTests.cs`, โฟลเดอร์ `tools\packfix`, `tools\cat3d`, `tools\CatPet.Snapshots`
    - ไฟล์ที่แก้: `Brain.cs`, `Cat.cs`, `CatProfile.cs`, `CatWorld.cs`, `Decor.cs`, `Meals.cs`, `Play.cs`, `Raster.cs`, `Renderer.cs`, `Sprites.cs`, `Types.cs`, `Model\ModelPack.cs`, `Model\PngReader.cs`, `Model\SpriteSkin.cs`, เทสต์ `PlayAndDecorTests.cs`, `WorldTests.cs`
 3. โค้ดปีนที่เขียนไว้บนคอมต้องปรับห้าจุด
    - `SpriteAnimation.Frames` เป็น `FrameList` แล้ว (ประหยัดแรมประมาณ 7 เท่า) อ่านหนึ่งเฟรมได้สำเนา อย่าอ่านซ้ำทุกพิกเซลในลูป
@@ -48,10 +48,12 @@
    - `Raster.Blit` เปลี่ยนเป็น `Raster.Show(px, w, h, ax, ay, bounds)` (`bounds` จาก `skin.Frame(..., out bounds)` หรือ `Raster.BoundsOf`)
    - เครื่องยนต์ไม่วาดซ้ำเมื่อภาพเหมือนเดิม โค้ดที่เขียนลง `frame.Pixels` เองต้องเรียก `frame.Touch()` หลังเขียน (`frame.Draw` เรียกให้แล้ว)
    - เพิ่มสถานะปีนใน `DayWish` (เช้า 1.2 กลางวัน .8 เย็น 1.4 ค่ำ .8 ดึก .2) และห้ามใส่ใน `FreeForMischief`
+   - **repo มีโค้ดปีนของตัวเองแล้ว** (`Climb.cs`) แมวปีนข้างกำแพง เหนี่ยวตัวขึ้นขอบ และปีนขึ้นตรง ๆ โฮสต์แค่บอกกำแพงด้วย `world.SetWalls` (`ClimbWall`: ข้างหน้าต่าง ขอบจอ ขอบหน้าเว็บ) และเปิด `world.ClimbsUp` ถ้าอยากให้ปีนขึ้นตรง ๆ ให้ใช้ของ repo แล้วต่อเข้ากับตัวหาขอบของคอม ถ้าต่อแล้วท่าไหนแย่กว่าเดิม ให้คงของคอมไว้และไม่เรียก `SetWalls` **ห้ามมีสองระบบพร้อมกัน**
+   - `Pages.cs` (`View`, `PackAway`, `Unpack`) ใช้กับหน้าจอหลักหลายหน้าของมือถือ คอมไม่ต้องเรียก ค่าเริ่มต้นไม่เปลี่ยนอะไร
 4. ให้โฮสต์ใช้ความเร็วที่เพิ่มขึ้น
    - `frame.Version` เท่าเดิม = ภาพเดิม แค่ย้ายหน้าต่างแมว ไม่ต้องส่งภาพใหม่
    - โหลดแพ็กในเธรดเบื้องหลัง แล้วเรียก `pack.Prepare()` ในเธรดนั้นก่อนส่งให้ `world.Models`
-5. รันเทสต์ทั้งหมด ชุดใน repo มี 331 ข้อ บวกเทสต์ของคอมเอง ต้องผ่านหมดก่อนไปต่อ
+5. รันเทสต์ทั้งหมด ชุดใน repo มี 373 ข้อ บวกเทสต์ของคอมเอง ต้องผ่านหมดก่อนไปต่อ
 
 ## ข. บั๊กแมวค้างท่าลูบหัว
 
@@ -93,7 +95,7 @@
 
 ## จ. แมว 3D
 
-- คัดลอก `D:\catpet-src\design\cat\3d\with-climbing\*.auracat` ทั้ง 4 แพ็กไปไว้กับโมเดลที่มากับแอป **ใช้ชุดนี้** ไม่ใช่ชุดใน `design\cat\packs` เพราะชุดนี้มีท่าปีน
+- คัดลอก `D:\catpet-src\design\cat\3d\with-climbing\*.auracat` ทั้ง 4 แพ็กที่เป็น 3D ไปไว้กับโมเดลที่มากับแอป (`moji-ai.auracat` ในโฟลเดอร์เดียวกันคือแมวพิกเซลที่ใส่ท่าปีนแล้ว คอมมีของตัวเองอยู่ ใช้เมื่อของคอมภาพเพี้ยนเท่านั้น) **ใช้ชุดนี้** ไม่ใช่ชุดใน `design\cat\packs` เพราะชุดนี้มีท่าปีน
   - ชื่อท่าปีนในแพ็ก: `climb`, `climbhold`, `climbup`, `climbback`, `climbbackhold`, `climbbackup` ถ้าไม่ตรงกับชื่อที่คอมใช้ ให้แก้ที่ตัวอ่านแพ็กของคอม ไม่แก้แพ็ก
 - ให้ขึ้นในรายการโมเดล: บัวลอย สายไหม กะละแม (ผิวเรียบไม่มีเส้นขน) และบัวลอยขนฟู ชื่อมาจาก `pack.DisplayName`
 - เลือกโมเดลใหม่แล้วใส่สีเดิมของตัวนั้น (`pack.ApplyOwnColors(profile)`) ผู้ใช้เปลี่ยนสีและชุดได้เหมือนแมวพิกเซล

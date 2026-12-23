@@ -142,11 +142,13 @@ public sealed class MainActivity : Activity
         _page.AddView(_help, _ui.Wide());
         // In the season (or with the theme on) its switch comes first, where one finds it.
         bool first = _o.Christmas || Options.InSeason;
-        if (first) { Christmas(); HomeScreen(); }
+        _stage.Page = _decorPage;
+        if (first) { Christmas(); HomeScreen(); Decorations(); }
         _cats = _ui.Section(_page, Lang.T("My cats", "แมวของฉัน"));
         ShowCats();
+        if (!first) { HomeScreen(); Decorations(); }
         Settings();
-        if (!first) { Christmas(); HomeScreen(); }
+        if (!first) Christmas();
         About();
         SetContentView(root);
         ShowState();
@@ -278,9 +280,12 @@ public sealed class MainActivity : Activity
             _o.Christmas, v => { _o.Christmas = v; Save(); ShowCats(); snow.Checked = _o.Snow; });
         // It goes along with the theme until it is set by itself.
         snow = _ui.Toggle(s, Lang.T("Snow", "หิมะ"), Lang.T("Stays when the theme is off, if you like", "เปิดไว้อย่างเดียวได้ แม้ปิดธีมคริสต์มาส"), _o.Snow, v => { if (v == _o.Snow) return; _o.Snow = v; Save(); });
+        Where(s, () => _o.SnowAlways, v => _o.SnowAlways = v);
         _ui.Toggle(s, Lang.T("Falling snow", "หิมะตก"), Lang.T("Over the whole screen", "ตกทั่วทั้งจอ"), _o.FallingSnow, v => { _o.FallingSnow = v; Save(); });
+        Where(s, () => _o.FlakesAlways, v => _o.FlakesAlways = v);
         _ui.Toggle(s, Lang.T("Play with the snow", "เล่นหิมะด้วยนิ้ว"), Lang.T("Push it slowly to roll a ball, stack three for a snowman. Try it in the room above.", "ถูช้า ๆ ให้เป็นก้อน วางซ้อนกันสามก้อนได้ตุ๊กตาหิมะ ลองเล่นในห้องข้างบนได้เลย"), _o.PlaySnow, v => { _o.PlaySnow = v; Save(); });
         _ui.Toggle(s, Lang.T("Fairy lights", "ไฟประดับ"), Lang.T("Along the top of the screen", "ที่ขอบบนของจอ"), _o.Lights, v => { _o.Lights = v; Save(); });
+        Where(s, () => _o.LightsAlways, v => _o.LightsAlways = v);
         _ui.Label(s, Lang.T("Look of the snow", "แบบของหิมะ"));
         var looks = _ui.Strip(s);
         void Looks()
@@ -290,6 +295,56 @@ public sealed class MainActivity : Activity
             _ui.Chip(looks, Lang.T("Pixel blocks", "บล็อกพิกเซล"), !_o.SoftSnow, () => { _o.SoftSnow = false; Save(); Looks(); });
         }
         Looks();
+    }
+
+    /// <summary>Two buttons: something is to be seen on the home screen and the lock screen only, or over other apps as well.</summary>
+    void Where(LinearLayout to, Func<bool> always, Action<bool> set)
+    {
+        var row = _ui.Strip(to, 2);
+        void Show()
+        {
+            row.RemoveAllViews();
+            _ui.Chip(row, Lang.T("Home and lock screen", "หน้าจอหลักกับหน้าล็อก"), !always(), () => { set(false); Save(); Show(); });
+            _ui.Chip(row, Lang.T("Always show", "แสดงตลอด"), always(), () => { set(true); Save(); Show(); });
+        }
+        Show();
+    }
+
+    // ------------------------------------------------------------------ decorations
+
+    LinearLayout? _decor, _tiles;
+    int _decorPage;
+
+    void Decorations()
+    {
+        _decor = _ui.Section(_page, Lang.T("Decorations", "ของตกแต่ง"));
+        _tiles = null;
+        ShowDecor();
+    }
+
+    void ShowDecor()
+    {
+        if (_decor is not { } s) return;
+        int shifted = (_tiles?.Parent as View)?.ScrollX ?? 0;
+        s.RemoveAllViews();
+        int page = _decorPage = Math.Clamp(_decorPage, 0, _o.Pages.Count - 1);
+        _stage.Page = page;
+        void Again() { Save(); ShowDecor(); }
+
+        _ui.Label(s, Lang.T("They stand on the pages of your home screen and stay there when you swipe on, so every page has room of its own. The cats walk from page to page. The room above shows the page you choose.",
+            "ของแต่ละชิ้นอยู่ประจำหน้าของมันบนหน้าจอหลัก ปัดไปหน้าอื่นก็ไม่ตามไป ทุกหน้าจึงมีที่ว่างของตัวเอง ส่วนแมวเดินข้ามหน้าได้ ห้องข้างบนแสดงหน้าที่เลือกอยู่"), 4);
+        var pages = _ui.Strip(s);
+        for (int i = 0; i < _o.Pages.Count; i++) { int k = i; _ui.Chip(pages, Lang.T($"Page {i + 1}", $"หน้า {i + 1}"), i == page, () => { _decorPage = _stage.Page = k; _stage.Refresh(); ShowDecor(); }); }
+        if (_o.Pages.Count < Options.MaxPages) _ui.Chip(pages, Lang.T("+ page", "+ เพิ่มหน้า"), false, () => { _o.Pages.Add([]); _decorPage = _o.Pages.Count - 1; Again(); ShowHome(); });
+        _tiles = _ui.Strip(s);
+        foreach (var p in _o.Pieces)
+            _ui.Tile(_tiles, _ui.Picture(p.Kind), p.Name, p.IsOn(_o, page), () => { p.Put(_o, page, !p.IsOn(_o, page)); Again(); });
+        if (shifted > 0 && _tiles.Parent is View scroll) scroll.Post(() => scroll.ScrollX = shifted);
+        foreach (var p in _o.Pieces.Where(p => p.IsOn(_o, page)))
+        {
+            _ui.Slider(s, p.Name, 0, 100, (int)Math.Round(p.At(page) * 100), v => v < 34 ? Lang.T("Left", "ซ้าย") : v > 66 ? Lang.T("Right", "ขวา") : Lang.T("Middle", "กลาง"), v => { p.Move(page, v / 100.0); Save(); });
+            _ui.Toggle(s, Lang.T("Always show", "แสดงตลอด"), Lang.T("On every page, and over other apps too", "ขึ้นทุกหน้า และตอนเปิดแอปอื่นด้วย"), p.Always, v => { p.Always = v; Save(); });
+        }
     }
 
     // ------------------------------------------------------------------ the home screen and the lock screen
@@ -324,13 +379,10 @@ public sealed class MainActivity : Activity
             string page = _o.Pages.Count > 1 ? Lang.T($"Page {i + 1}", $"หน้า {i + 1}") : Lang.T("Choose the screenshot", "เลือกภาพแคปหน้าจอ");
             _ui.Chip(pages, n > 0 ? Lang.T($"{(_o.Pages.Count > 1 ? page : "Icons")}: {n} ✓", $"{(_o.Pages.Count > 1 ? page : "ไอคอน")}: {n} จุด ✓") : page, n > 0, () => { _askedPage = k; Ask(AskScreenshot); });
         }
-        if (_o.Pages.Any(p => p.Count > 0))
-        {
-            if (_o.Pages.Count < Options.MaxPages) _ui.Chip(pages, Lang.T("+ another page", "+ เพิ่มหน้า"), false, () => { _o.Pages.Add([]); Save(); ShowHome(); });
-            if (_o.Pages.Count > 1) _ui.Chip(pages, Lang.T("− last page", "− ลบหน้าสุดท้าย"), false, () => { _o.Pages.RemoveAt(_o.Pages.Count - 1); Save(); ShowHome(); });
-            _ui.Label(s, Lang.T("Has your home screen more pages? Add one for each and choose its screenshot, so that the snow goes along when you swipe.",
-                "ถ้าหน้าจอหลักมีหลายหน้า ให้เพิ่มหน้าให้ครบแล้วเลือกภาพแคปของแต่ละหน้า เวลาปัดหน้า หิมะจะได้เลื่อนตามถูก"), 6);
-        }
+        if (_o.Pages.Count < Options.MaxPages) _ui.Chip(pages, Lang.T("+ another page", "+ เพิ่มหน้า"), false, () => { _o.Pages.Add([]); Save(); ShowHome(); ShowDecor(); });
+        if (_o.Pages.Count > 1) _ui.Chip(pages, Lang.T("− last page", "− ลบหน้าสุดท้าย"), false, () => { _o.DropPage(); Save(); ShowHome(); ShowDecor(); });
+        _ui.Label(s, Lang.T("Has your home screen more pages? Add one here for each and choose its screenshot. Then every page has its own snow and decorations, and the cats can walk to all of them.",
+            "ถ้าหน้าจอหลักมีหลายหน้า ให้เพิ่มหน้าที่นี่ให้ครบ แล้วเลือกภาพแคปของแต่ละหน้า ทุกหน้าจะมีหิมะและของตกแต่งของตัวเอง และแมวเดินไปได้ทุกหน้า"), 6);
 
         bool set = SnowWallpaper.IsSet(this);
         Step("2", Lang.T("Set the snowy wallpaper", "ตั้งวอลเปเปอร์หิมะ"), set ? Lang.T("✓ In use now", "✓ ใช้อยู่ตอนนี้")
@@ -374,8 +426,9 @@ public sealed class MainActivity : Activity
 
     void Settings()
     {
-        var s = _ui.Section(_page, Lang.T("Toys and home", "ของเล่นและบ้าน"));
-        _ui.Toggle(s, Lang.T("Ball", "ลูกบอล"), Lang.T("Always out; throw it for them", "อยู่บนจอตลอด โยนให้แมวเล่นได้"), _o.Ball, v => { _o.Ball = v; Save(); });
+        var s = _ui.Section(_page, Lang.T("Toys", "ของเล่น"));
+        _ui.Toggle(s, Lang.T("Ball", "ลูกบอล"), Lang.T("Throw it for them", "โยนให้แมวเล่นได้"), _o.Ball, v => { _o.Ball = v; Save(); });
+        Where(s, () => _o.BallAlways, v => _o.BallAlways = v);
         var balls = _ui.Strip(s);
         void Balls()
         {
@@ -384,10 +437,9 @@ public sealed class MainActivity : Activity
         }
         Balls();
         _ui.Toggle(s, Lang.T("Toy buttons", "ปุ่มของเล่น"), Lang.T("Tap a cat: food, yarn, mouse, feather and laser come up", "แตะแมวแล้วขึ้นมาให้เลือก: อาหาร ไหมพรม หนู ไม้ตกแมว เลเซอร์"), _o.ToyButtons, v => { _o.ToyButtons = v; Save(); });
-        _ui.Toggle(s, Lang.T("Cat tree", "คอนโดแมว"), null, _o.Tree, v => { _o.Tree = v; Save(); });
-        _ui.Toggle(s, Lang.T("Cat grass", "หญ้าแมว"), null, _o.Grass, v => { _o.Grass = v; Save(); });
 
         s = _ui.Section(_page, Lang.T("On the screen", "บนหน้าจอ"));
+        _ui.Toggle(s, Lang.T("Climb the screen", "ปีนหน้าจอ"), Lang.T("Up its edges, onto the icons, and over the app you are using", "ปีนขอบจอ ปีนขึ้นไอคอน และปีนบนแอปที่เปิดเล่นอยู่"), _o.ClimbScreen, v => { _o.ClimbScreen = v; Save(); });
         _ui.Slider(s, Lang.T("Size", "ขนาด"), 50, 150, (int)Math.Round(_o.Size * 100), v => v + "%", v => { _o.Size = v / 100.0; Save(); });
         _ui.Slider(s, Lang.T("Height above the bottom", "ความสูงจากขอบล่าง"), 0, 160, _o.Lift, v => v == 0 ? Lang.T("On the edge", "ชิดขอบ") : v.ToString(), v => { _o.Lift = v; Save(); });
         // Older phones do not say where the keyboard is or whether an app fills the screen.

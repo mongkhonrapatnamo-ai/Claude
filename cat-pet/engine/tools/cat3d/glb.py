@@ -11,7 +11,7 @@ FPS = 60
 
 
 def main():
-    name, out = sys.argv[1:3]; s = getattr(cats, name)(); fur = s.style == 'fur'; cat = model.build(s, fur=False, tex=1024, h=(.12, .085), painted_fur=True if fur else None); rig = anim.rig_of(cat); arm = cat['arm']; sc = bpy.context.scene; sc.render.fps = FPS
+    name, out = sys.argv[1:3]; s = getattr(cats, name)(); fur = s.style == 'fur'; cat = model.build(s, fur=False, tex=1024, h=(.12, .085) if fur else (.11, .055), painted_fur=True if fur else None); rig = anim.rig_of(cat); arm = cat['arm']; sc = bpy.context.scene; sc.render.fps = FPS
     for o in (cat['body'], cat['head']): o.data.materials.pop(index=1)
     # the extra pictures that only the sprite renders need stay out of the file
     for m in bpy.data.materials:

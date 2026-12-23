@@ -167,8 +167,11 @@ def pattern_siamese(P, W, part, s, fine):
     """Dark mask, ears, legs and tail that fade into a cream body."""
     x, y, z = W[:, 0], np.abs(W[:, 1]), W[:, 2]
     if part == 'head':
-        c, r = (V(1.02, 0, -.16), V(.72, .66, .66)) if s.style == 'fur' else (V(1.02, 0, -.27), V(.72, .52, .56)); d = np.sqrt((((np.stack([x, y, z], -1) - c) / r) ** 2).sum(-1))
+        if s.style == 'fur': d = np.sqrt((((np.stack([x, y, z], -1) - V(1.02, 0, -.16)) / V(.72, .66, .66)) ** 2).sum(-1)); mask = step(1.12, .72, d + fine * .06)
+        else:       # a round muzzle that runs up to a point between the eyes: closed eyes then lie on the light coat, where they show
+            muzzle = .50 * np.sqrt(np.clip(1 - ((z + .40) / .33) ** 2, 0, 1)); bridge = .27 * np.sqrt(np.clip(1 - (z + .30) / .50, 0, 1)) * (z > -.4)
+            wide = (muzzle ** 4 + bridge ** 4) ** .25; mask = step(-.02, .02, wide - y) * (wide > .02) * (x > 0)
         q = P.copy(); q[:, 1] = np.abs(q[:, 1]); up = (q - s.ear_c) @ (s.ear_up / np.linalg.norm(s.ear_up))
-        return np.maximum(step(1.12, .72, d + fine * .06), step(.10, .42, up + fine * .05) * (q[:, 1] > .25)), np.zeros(len(P)), inner_ear(P, s)
+        return np.maximum(mask, step(.10, .42, up + fine * .05) * (q[:, 1] > .25)), np.zeros(len(P)), inner_ear(P, s)
     t, r = tail_pos(P, s); tail = on_tail(t, r, s)
     return np.where(tail, step(-.02, .22, t + fine * .03), step(1.22, .62, z + fine * .05)), np.zeros(len(P)), None

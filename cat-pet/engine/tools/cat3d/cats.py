@@ -127,4 +127,4 @@ def saimai_smooth():
 
 def kalamae_smooth():
     s = smooth(kalamae(), 'kalamae-smooth', 'Kalamae (3D, smooth)', 'กาละแม (3D ผิวเรียบ)'); s.paw_group = 'second'; s.ear_trim = .03; s.shades = dict(base=24, second=24, white=0, earin=4)
-    s.coat = dict(s.coat, base='#f6e6cf', second='#80594a', earin='#e8b3aa', collar='#f0b429', line='#2b1b1a'); s.lid_w = .74; return s
+    s.coat = dict(s.coat, base='#f6e6cf', second='#80594a', earin='#e8b3aa', nose='#e2968f', collar='#f0b429', line='#2b1b1a'); s.lid_w = .74; return s

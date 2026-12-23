@@ -199,7 +199,7 @@ public sealed partial class CatWorld
                 d.Max = (int)Range(2, 5); d.N = -1; d.Wait = Range(.2, .6);
                 break;
             case CatState.Pointer:
-                d.Max = (int)Range(4, 9); d.Wait = Range(1, 2);
+                d.Max = (int)Range(5, 11); d.Wait = Range(1, 2);
                 break;
             case CatState.Press:
                 d.Target = PrankFor(c)?.Id;

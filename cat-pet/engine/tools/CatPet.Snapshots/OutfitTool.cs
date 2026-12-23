@@ -10,18 +10,18 @@ static class OutfitTool
     {
         Directory.CreateDirectory(dir);
         var pack = ModelPack.LoadZip(packFile);
-        foreach (var hat in CatProfile.Hats[1..].Append("scarf"))
+        Parallel.ForEach(CatProfile.Hats[1..].Append("scarf"), hat =>
         {
             var p = new CatProfile { Model = pack.Id };
             pack.ApplyOwnColors(p);
             if (hat == "scarf") p.Scarf = true; else p.Hat = hat;
             p.Acc = hat is "santa" or "antlers" ? "#d8343b" : hat == "flower" ? "#ff5fa2" : "#3d7bff";
             Save(pack, p, Path.Combine(dir, hat == "scarf" ? "scarf.png" : $"hat-{hat}.png"));
-        }
+        });
         var cells = Path.Combine(dir, "cells");
         Directory.CreateDirectory(cells);
         var coats = CatProfile.Coats;
-        for (int k = 0; k < CatProfile.Outfits.Length; k++)
+        Parallel.For(0, CatProfile.Outfits.Length, k =>
         {
             var o = CatProfile.Outfits[k];
             var p = new CatProfile { Model = pack.Id };
@@ -32,7 +32,7 @@ static class OutfitTool
             foreach (var a in pack.Animations.Values)
                 for (int i = 0; i < a.Frames.Count; i++)
                     File.WriteAllBytes(Path.Combine(cells, $"{o.Key}-{a.Name}-{i}.png"), Png.Encode(skin.Frame(a, i), pack.CellW, pack.CellH));
-        }
+        });
         // Where the head was found in each frame (x, y, turn), to spot poses that need "points" in pack.json.
         foreach (var a in pack.Animations.Values)
             Console.WriteLine($"  {a.Name,-8} {(a.Points is null ? "found " : "points")} " + string.Join("  ", a.Frames.Select((_, i) => Outfit.SpotOf(pack, a, i) is { } s ? $"{s.X:0},{s.Y:0},{s.Angle:0}" : "none")));

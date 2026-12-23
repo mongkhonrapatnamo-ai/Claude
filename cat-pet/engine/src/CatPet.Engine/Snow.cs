@@ -479,7 +479,7 @@ public sealed class SnowField
     /// </summary>
     internal void Cover(Cat c, CatFrame f)
     {
-        if (c.SnowOn > .12) Settle(c, f);
+        if (c.SnowOn > .12) { if (f.Smooth) SettleSoft(c, f); else Settle(c, f); }
         if (BankOf(c) is not { } b) return;
         b.Paint(f.Pixels, f.Width, f.Height, f.DeviceLeft, f.DeviceTop, f.DeviceScale, SnowBank.Mode.Over);
         if (!c.IsAirborne) b.CutBelow(f.Pixels, f.Width, f.Height, f.DeviceLeft, f.DeviceTop, f.DeviceScale);
@@ -528,6 +528,54 @@ public sealed class SnowField
             for (int y = a; y < b && y <= y1; y++)
                 for (int x = x0 + (int)(i * unit); x < x0 + (int)((i + 1) * unit) && x < f.Width; x++)
                     f.Pixels[y * f.Width + x] = y >= b - unit * .6 && thick > 1 ? 0xFFDCE8F9u : 0xFFFFFFFFu;
+        }
+    }
+
+    /// <summary>The same on a smoothly drawn cat: a soft cushion instead of steps.</summary>
+    static void SettleSoft(Cat c, CatFrame f)
+    {
+        var (x0, y0, x1, y1) = f.Content;
+        if (x1 < x0) return;
+        double unit = Math.Max(1, c.RenderK * f.DeviceScale);
+        int n = x1 - x0 + 1, deep = (int)(unit * 5), r = Math.Max(1, (int)Math.Round(unit));
+        var top = new double[n];
+        for (int i = 0; i < n; i++)
+        {
+            int x = x0 + i, y = y0, run = 0;
+            while (y <= y1 && f.Pixels[y * f.Width + x] >> 24 < 128) y++;
+            while (y + run <= y1 && run < deep && f.Pixels[(y + run) * f.Width + x] >> 24 >= 128) run++;
+            top[i] = y > y1 || run < deep ? -1 : y;
+        }
+        // It lies where the back is not too steep, thinner towards the ends of such a stretch.
+        var thick = new double[n];
+        bool Flat(int i) => i >= r && i < n - r && top[i] >= 0 && top[i - r] >= 0 && top[i + r] >= 0
+            && Math.Abs(top[i] - top[i - r]) < unit * 1.5 && Math.Abs(top[i] - top[i + r]) < unit * 1.5;
+        for (int i = 0, from = 0; i < n; i++)
+        {
+            if (!Flat(i)) { from = i + 1; continue; }
+            int to = i;
+            while (to + 1 < n && Flat(to + 1)) to++;
+            for (; i <= to; i++)
+                thick[i] = Math.Min(Math.Max(0, c.SnowOn * 2.6 - 1.1 * Wave(i / unit, 40 + c.Id)) * unit, Math.Min(i - from, to - i) * .6);
+            from = i + 1;
+        }
+        double Mean(double[] v, int i, int reach, bool known)
+        {
+            double sum = 0; int m = 0;
+            for (int j = Math.Max(0, i - reach); j <= Math.Min(n - 1, i + reach); j++) if (!known || (v[j] >= 0 && Math.Abs(v[j] - v[i]) < unit * 2)) { sum += v[j]; m++; }
+            return m == 0 ? 0 : sum / m;
+        }
+        for (int i = 0; i < n; i++)
+        {
+            if (top[i] < 0 || thick[i] <= 0) continue;
+            double t = Mean(thick, i, r, false);
+            if (t < .4) continue;
+            double y = Mean(top, i, r, true), a = y - Math.Min(t, unit) * .45, b = y + t * .8;
+            for (int row = Math.Max(0, (int)Math.Floor(a)); row <= Math.Min(f.Height - 1, (int)Math.Floor(b)); row++)
+            {
+                double cover = Math.Min(row + 1, b) - Math.Max(row, a), low = Math.Clamp((row + .5 - (b - unit * 1.1)) / (unit * 1.1), 0, 1);
+                if (cover > 0) f.Pixels[row * f.Width + x0 + i] = Px.Over(f.Pixels[row * f.Width + x0 + i], new Rgb(255 - 42 * low, 255 - 28 * low, 255 - 7 * low), cover);
+            }
         }
     }
 

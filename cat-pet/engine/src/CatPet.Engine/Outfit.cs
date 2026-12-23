@@ -5,7 +5,7 @@ namespace CatPet.Engine;
 /// (<see cref="SpriteAnimation.Points"/>); when it does not, the spot between the ears is found from each frame's outline,
 /// so every pack can be dressed, imported ones too.
 /// </summary>
-internal static class Outfit
+internal static partial class Outfit
 {
     /// <summary>
     /// Where a hat sits in one frame: the spot between the ears in cell pixels and the head's turn (degrees, clockwise).
@@ -139,6 +139,13 @@ internal static class Outfit
         if (!hat && !p.Scarf) return shown;
         var px = (uint[])shown.Clone();
         var spot = SpotOf(pack, a, i);
+        if (pack.Smooth)
+        {
+            if (spot is not { } at) return shown;
+            if (p.Scarf) DrawSmoothScarf(pack, a, i, original, px, at, pal.Acc);
+            if (hat) DrawSmoothHat(pack, px, p.Hat, at, pal.Acc);
+            return px;
+        }
         if (p.Scarf) DrawScarf(pack, a, i, original, px, spot, pal.Acc, outline);
         if (hat && spot is { } s) DrawHat(pack, px, Hats[p.Hat], s, pal.Acc, outline);
         return px;

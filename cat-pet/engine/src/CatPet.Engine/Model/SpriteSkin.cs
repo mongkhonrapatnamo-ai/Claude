@@ -1,25 +1,30 @@
 namespace CatPet.Engine;
 
-/// <summary>A sprite pack's frames recoloured for one cat's profile colours (shared with the pack when nothing changes).</summary>
+/// <summary>
+/// A sprite pack's frames recoloured and dressed for one cat's profile (shared with the pack when nothing changes). Each frame is made
+/// when it is first shown, so changing a cat's colours or clothes is instant even for big packs.
+/// </summary>
 internal sealed class SpriteSkin
 {
     public readonly ModelPack Pack;
     /// <summary><see cref="ModelPack.EatReach"/>, worked out once per skin.</summary>
     public readonly int? EatReach;
-    readonly Dictionary<string, List<uint[]>> _frames = [];
+    readonly Dictionary<string, uint[]?[]> _frames = [];
+    readonly Dictionary<uint, uint> _map, _cache = [];
+    readonly CatProfile _profile;
+    readonly Palette _pal;
+    readonly bool _dressed;
+    readonly uint _outline;
 
     public SpriteSkin(ModelPack pack, Palette pal, CatProfile profile)
     {
         Pack = pack;
         EatReach = pack.EatReach();
-        var map = pack.RecolorMode == "shade" ? BuildShadeMap(pack, pal, profile) : BuildMap(pack, pal);
-        bool dressed = profile.Hat != "none" || profile.Scarf;
-        uint outline = dressed ? Outline(pack, map, pal) : 0;
-        foreach (var (name, a) in pack.Animations)
-        {
-            var frames = map.Count == 0 ? a.Frames : a.Frames.Select(f => Apply(f, map)).ToList();
-            _frames[name] = dressed ? frames.Select((f, i) => Outfit.Dress(pack, a, i, a.Frames[i], f, profile, pal, outline)).ToList() : frames;
-        }
+        _pal = pal;
+        _profile = profile.Clone();
+        _map = pack.RecolorMode == "shade" ? BuildShadeMap(pack, pal, profile) : BuildMap(pack, pal);
+        _dressed = profile.Hat != "none" || profile.Scarf;
+        _outline = _dressed ? Outline(pack, _map, pal) : 0;
     }
 
     /// <summary>The colour of the pack's own outline on this cat, so hats and scarves are drawn with the same line.</summary>
@@ -30,7 +35,14 @@ internal sealed class SpriteSkin
         return pal.Outline;
     }
 
-    public uint[] Frame(SpriteAnimation a, int i) => _frames.TryGetValue(a.Name, out var l) && i < l.Count ? l[i] : a.Frames[i];
+    public uint[] Frame(SpriteAnimation a, int i)
+    {
+        if (_map.Count == 0 && !_dressed) return a.Frames[i];
+        if (!_frames.TryGetValue(a.Name, out var made) || i >= made.Length) _frames[a.Name] = made = new uint[]?[a.Frames.Count];
+        if (made[i] is { } done) return done;
+        var f = _map.Count == 0 ? a.Frames[i] : Apply(a.Frames[i], _map, _cache);
+        return made[i] = _dressed ? Outfit.Dress(Pack, a, i, a.Frames[i], f, _profile, _pal, _outline) : f;
+    }
 
     /// <summary>Slot colour from the cat's palette (premultiplied, opaque).</summary>
     internal static uint SlotColor(Palette pal, string slot) => slot switch
@@ -132,10 +144,9 @@ internal sealed class SpriteSkin
     }
 
     /// <summary>Replaces mapped colours, keeping each pixel's alpha. Colours within 6 levels per channel count as a match.</summary>
-    static uint[] Apply(uint[] src, Dictionary<uint, uint> map)
+    static uint[] Apply(uint[] src, Dictionary<uint, uint> map, Dictionary<uint, uint> cache)
     {
         var dst = (uint[])src.Clone();
-        var cache = new Dictionary<uint, uint>();
         for (int i = 0; i < dst.Length; i++)
         {
             uint c = dst[i];

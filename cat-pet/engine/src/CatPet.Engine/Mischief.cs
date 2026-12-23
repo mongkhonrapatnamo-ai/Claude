@@ -86,7 +86,9 @@ public sealed partial class CatWorld
     const double TipX = 5, TipY = 9, ArrowR = 9;
 
     Toy? _ptr;
-    double _devX, _devY, _ptrT, _ptrRest = 15, _prankRest = 30;
+    /// <summary>When the first kick was, and the last one.</summary>
+    double _ptr0, _ptrT;
+    double _devX, _devY, _ptrRest = 15, _prankRest = 30;
     string? _lastPrank;
 
     double Seldom(double rare, double often) => Range(.7, 1.3) * M.Lerp(rare, often, Math.Pow(Mischief.Often, .7));
@@ -136,11 +138,17 @@ public sealed partial class CatWorld
     /// <summary>A paw hits the pointer: from now on it is a ball, until it lies still or the user takes it back.</summary>
     void KickPointer(Cat c, int dir, bool air)
     {
-        _ptr ??= new Toy(ToyKind.Ball, -1) { X = _curX + TipX, Y = _curY + TipY, R = ArrowR };
+        if (_ptr is null)
+        {
+            _ptr = new Toy(ToyKind.Ball, -1) { X = _curX + TipX, Y = _curY + TipY, R = ArrowR };
+            _ptr0 = Time;
+        }
         _ptrT = Time;
-        _ptr.Vx = dir * Range(170, 330);
-        _ptr.Vy = -(air ? Range(40, 160) : Range(200, 400));
-        c.Data.N++; c.Data.Side = 0; c.Data.Cool = .35;
+        // Little taps and now and then a real kick.
+        double hard = air || Rng.NextDouble() < .4 ? Range(.75, 1.15) : Range(.3, .6);
+        _ptr.Vx = dir * 300 * hard;
+        _ptr.Vy = -(air ? Range(40, 160) : 150 + 220 * hard);
+        c.Data.N++; c.Data.Side = 0; c.Data.Cool = .3;
         c.Needs.Fun = Math.Min(100, c.Needs.Fun + 10);
         if (Rng.NextDouble() < .2) Meow(c, 1.2);
     }
@@ -185,8 +193,8 @@ public sealed partial class CatWorld
             bool still = q.On is not null && q.Vy == 0 && Math.Abs(q.Vx) < 6;
             if (players == 0 && (still || Time - _ptrT > 2.5)) { ReleasePointer(byUser: false); return; }
         }
-        // A cat notices the mouse lying still; another one may join in.
-        bool ready = _ptr is not null ? players == 1 : players == 0 && PointerFree && Time >= _ptrRest && Time - _curT >= PointerIdle;
+        // A cat notices the mouse lying still; another one may join in while the game is young.
+        bool ready = _ptr is not null ? players == 1 && Time - _ptr0 < 9 : players == 0 && PointerFree && Time >= _ptrRest && Time - _curT >= PointerIdle;
         if (!ready) return;
         foreach (var c in _cats)
         {
@@ -257,7 +265,8 @@ public sealed partial class CatWorld
         }
         n.Fun = Math.Min(100, n.Fun + dt * 3);
         double px = PtrX, py = PtrY;
-        if ((d.N >= d.Max && d.Bat <= 0 && Math.Abs(_ptr?.Vx ?? 0) < 60) || c.T > 32)
+        bool enough = d.N >= d.Max || (_ptr is not null && Time - _ptr0 > 15);
+        if ((enough && d.Bat <= 0 && Math.Abs(_ptr?.Vx ?? 0) < 60) || c.T > 32)
         {
             c.Facing = px >= c.X ? 1 : -1;
             if (d.N > 0 && Rng.NextDouble() < .6) Say(c, Lang.IsThai ? Pick("ของฉัน~", "ฮิฮิ", "สนุกจัง!") : Pick("Mine~", "Hehe~", "Again!"));
@@ -278,7 +287,7 @@ public sealed partial class CatWorld
         if (cur.Id != stage.Id)
         {
             // It may only be passing over another surface: wait and see where it comes down.
-            if (_ptr is { } fly && (fly.On is null || Math.Abs(fly.Vx) > 90)) { c.Facing = px >= c.X ? 1 : -1; if (Math.Abs(px - c.X) > c.Half * 2) Go(c, px, c.K * 34, dt); return false; }
+            if (_ptr is { } fly && (fly.On is null || Math.Abs(fly.Vx) > 90)) { c.Facing = px >= c.X ? 1 : -1; if (Math.Abs(px - c.X) > c.Half * 2) Go(c, px, c.K * 60, dt); return false; }
             GetTo(c, stage, px, c.K * (_ptr is null ? 18 : 40), dt);
             return false;
         }
@@ -288,8 +297,9 @@ public sealed partial class CatWorld
             // Low: next to it, on the side from which a swat sends it where there is room (or to the other cat).
             if (d.Side == 0) d.Side = KickSide(c, cur, px);
             double reach = (c.D.Bl + c.D.Rh * 1.6) * c.K, stand = px - d.Side * reach;
-            bool rolling = _ptr is { } r && Math.Abs(r.Vx) > 40;
-            if (Math.Abs(stand - c.X) > 7 && !Go(c, stand, c.K * (_ptr is null ? 14 : rolling ? 58 : Math.Abs(stand - c.X) > 90 ? 44 : 24), dt)) { d.Cr = 0; d.LookUp = false; return false; }
+            // Round it with a dash, slower for the last bit.
+            double far = Math.Abs(stand - c.X), speed = _ptr is null ? 14 : far > 60 || Math.Abs(_ptr.Vx) > 60 ? 82 : 42;
+            if (far > 7 && !Go(c, stand, c.K * speed, dt)) { d.Cr = 0; d.LookUp = false; return false; }
             int face = px >= c.X ? 1 : -1;
             c.Facing = face; d.LookUp = false;
             d.Cr += dt;
@@ -387,7 +397,9 @@ public sealed partial class CatWorld
     internal bool TryPress(string? id)
     {
         if (!PranksFree || _cats.Any(o => o.State == CatState.Press)) return false;
-        foreach (var c in _cats.Where(o => !o.IsAirborne && o.State is not (CatState.Held or CatState.Eat or CatState.Pet or CatState.Pointer)).OrderBy(o => o.State == CatState.Sleep ? 1 : 0).ToArray())
+        double Far(Cat c) => FindTarget(id) is { } t ? Math.Abs(Middle(t).X - c.X) + Math.Abs(Middle(t).Y - c.Y) : 0;
+        foreach (var c in _cats.Where(o => !o.IsAirborne && o.State is not (CatState.Held or CatState.Eat or CatState.Pet or CatState.Pointer))
+            .OrderBy(o => o.State == CatState.Sleep ? 1 : 0).ThenBy(Far).ToArray())
         {
             var t = id is null ? PrankFor(c) : FindTarget(id) is { } one && PressSpot(c, one) is not null ? one : null;
             if (t is null) continue;
@@ -448,7 +460,8 @@ public sealed partial class CatWorld
         _prankRest = Time + Seldom(900, 75) * (t.Kind == PrankKind.Close ? 2 : 1);
         c.Needs.Fun = Math.Min(100, c.Needs.Fun + 20);
         _events.Enqueue(new CatEvent(CatEventKind.Prank, c, 1, t.Name, t));
-        if (Rng.NextDouble() < .65) Say(c, Lang.IsThai ? Pick("ฮิฮิ~", "อุ๊ปส์!", "กดแล้ว~") : Pick("Hehe~", "Oops!", "Boop!"));
+        if (t.Kind == PrankKind.Close) Say(c, Lang.IsThai ? Pick("บ๊ายบาย~", "ปิดแล้ว~", "อุ๊ปส์!") : Pick("Bye-bye~", "Oops!", "All gone~"));
+        else if (Rng.NextDouble() < .65) Say(c, Lang.IsThai ? Pick("ฮิฮิ~", "อุ๊ปส์!", "กดแล้ว~") : Pick("Hehe~", "Oops!", "Boop!"));
         c.After = Pick(CatState.Run, CatState.Sit, CatState.Groom);
     }
 

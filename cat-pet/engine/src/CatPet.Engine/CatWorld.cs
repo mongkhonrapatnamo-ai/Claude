@@ -615,9 +615,11 @@ public sealed partial class CatWorld
             c.AirT += dt;
             double py = c.Y;
             c.Vy += Gravity * dt; c.X += c.Vx * dt; c.Y += c.Vy * dt;
-            double side = KeepInView ? Math.Min(c.Half, (MaxX - MinX) / 2) : 10;
-            if (c.X < MinX + side) { c.X = MinX + side; c.Vx = Math.Abs(c.Vx) * .3; }
-            if (c.X > MaxX - side) { c.X = MaxX - side; c.Vx = -Math.Abs(c.Vx) * .3; }
+            double side = KeepInView ? Math.Min(c.Side, (MaxX - MinX) / 2) : 10;
+            // Dropped close to the edge it glides in instead of jumping there.
+            double glide = KeepInView ? 420 * dt : side;
+            if (c.X < MinX + side) { c.X = Math.Min(MinX + side, Math.Max(c.X, MinX + 10) + glide); c.Vx = Math.Abs(c.Vx) * .3; }
+            if (c.X > MaxX - side) { c.X = Math.Max(MaxX - side, Math.Min(c.X, MaxX - 10) - glide); c.Vx = -Math.Abs(c.Vx) * .3; }
             if (c.Y < Top - 150) { c.Y = Top - 150; c.Vy = Math.Max(0, c.Vy); }
             if (c.IntoBox is { } ib && c.Vy > 0)
             {
@@ -732,7 +734,7 @@ public sealed partial class CatWorld
     internal bool Go(Cat c, double tx, double sp, double dt)
     {
         var s = SurfOf(c);
-        double mg = s.IsGround ? c.Half * (KeepInView ? 1.15 : .6) : 4;
+        double mg = !s.IsGround ? 4 : KeepInView ? c.Side : c.Half * .6;
         double lo = s.X0 + mg, hi = s.X1 - mg;
         tx = lo <= hi ? M.Clamp(tx, lo, hi) : (s.X0 + s.X1) / 2;
         double d = tx - c.X;

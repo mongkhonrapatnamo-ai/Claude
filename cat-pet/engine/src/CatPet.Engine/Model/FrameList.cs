@@ -42,6 +42,23 @@ public sealed class FrameList : IReadOnlyList<uint[]>
     /// <summary>Adds a frame without keeping the memory it is in, so that one buffer can serve for many.</summary>
     internal void Add(ReadOnlySpan<uint> frame) => _frames.Add(Pack(frame));
 
+    /// <summary>The first and last column of frame i (<paramref name="width"/> wide) with something in it; last &lt; first when it is empty.</summary>
+    internal (int First, int Last) Columns(int i, int width)
+    {
+        var f = _frames[i];
+        int n = f.Index?.Length ?? f.Colors.Length, first = width, last = -1;
+        var clear = f.Index is null ? null : Array.ConvertAll(f.Colors, c => c >> 24 == 0);
+        for (int row = f.From / width; row * width < f.From + n; row++)
+        {
+            int start = Math.Max(row * width, f.From), end = Math.Min((row + 1) * width, f.From + n);
+            bool Clear(int k) => clear is null ? f.Colors[k - f.From] >> 24 == 0 : clear[f.Index![k - f.From]];
+            // Only what is outside the columns found so far matters.
+            for (int k = start; k < end && k - row * width < first; k++) if (!Clear(k)) { first = k - row * width; break; }
+            for (int k = end - 1; k >= start && k - row * width > last; k--) if (!Clear(k)) { last = k - row * width; break; }
+        }
+        return (first, last);
+    }
+
     /// <summary>Adds up how many pixels of all frames have each colour, without unpacking them.</summary>
     internal void AddUses(Dictionary<uint, long> into)
     {

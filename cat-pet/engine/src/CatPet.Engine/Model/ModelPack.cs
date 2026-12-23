@@ -182,6 +182,27 @@ public sealed partial class ModelPack
     }
 
     double? _hatScale;
+    int? _side;
+
+    /// <summary>How far the cat reaches from its anchor to either side while it stands, sits or walks, in cell pixels.</summary>
+    internal int Side
+    {
+        get
+        {
+            if (_side is { } v) return v;
+            int most = 0;
+            foreach (var name in new[] { "idle", "sit", "walk" })
+                if (Animations.TryGetValue(name, out var a))
+                    for (int i = 0; i < a.Frames.Count; i++)
+                    {
+                        var (x0, x1) = a.Frames.Columns(i, CellW);
+                        int dx = a.Offsets is { } off && i < off.Length ? off[i].Dx : 0;
+                        if (x1 >= x0) most = Math.Max(most, Math.Max(AnchorX - x0 - dx, x1 + 1 + dx - AnchorX));
+                    }
+            _side = most;
+            return most;
+        }
+    }
 
     /// <summary>
     /// How much hats are resized for this pack, from the distance between the ear tips of its standing cat. They are drawn for
@@ -245,6 +266,7 @@ public sealed partial class ModelPack
         if (!IsSprite) return;
         foreach (var hat in Outfit.Drawn) Outfit.RoomFor(this, hat);
         if (Smooth) _ = Build;
+        _ = Side;
     }
 
     /// <summary>WAV bytes by name (<see cref="SoundNames"/>).</summary>

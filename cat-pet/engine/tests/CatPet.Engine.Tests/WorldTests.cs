@@ -86,11 +86,16 @@ public class WorldTests
     {
         var w = new CatWorld(3, () => Day) { KeepInView = keep, Scale = .8, KeepBall = true };
         w.SetScreens([new ScreenArea(0, new RectD(0, 0, 360, 780), new RectD(0, 0, 360, 732))]);
-        var cats = new[] { w.AddCat(new CatProfile()), w.AddCat(CatProfile.DefaultMali()) };
-        double least = double.MaxValue;
-        Run(w, 900, 30, _ => { foreach (var c in cats) least = Math.Min(least, Math.Min(c.X, 360 - c.X) - c.Half); });
+        if (Cat3dTests.Folder is { } packs) w.Models.Add(ModelPack.LoadZip(Path.Combine(packs, "saimai-smooth.auracat")));
+        var cats = new[] { w.AddCat(new CatProfile { Model = "saimai-smooth" }), w.AddCat(CatProfile.DefaultMali()) };
+        double most = 0;
+        Run(w, 600, 30, t =>
+        {
+            foreach (var c in cats)
+                if ((int)(t * 30) % 10 == 0 && c.State is CatState.Walk or CatState.Sit or CatState.Idle && c.Render(1).Box is var b) most = Math.Max(most, Math.Max(-b.X0, b.X1 - 360));
+        });
         // By itself a cat walks half out of the screen's side now and then.
-        if (keep) Assert.True(least > -1, $"{-least:0.0} units of a cat were off the screen"); else Assert.True(least < -5);
+        if (keep) Assert.True(most < 3, $"{most:0.0} units of a cat were off the screen"); else Assert.True(most > 15);
     }
 
     [Fact]

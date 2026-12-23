@@ -13,7 +13,7 @@ namespace Mewander;
 /// The cats out on the screen, over whatever app is open. Each cat and ball has its own small window that can be touched. Behind them one
 /// see-through window shows the snow, the furniture, the bowl and what the cats say; touches go through that one to the app.
 /// </summary>
-sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback, View.IOnApplyWindowInsetsListener
+sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
 {
     readonly Context _ctx;
     readonly Options _o;
@@ -23,9 +23,10 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback, View.IOnAppl
     readonly Dictionary<object, SpriteWindow> _sprites = [];
     readonly Background _back;
     readonly WindowManagerLayoutParams _backAt;
-    readonly View _probe;
+    readonly Probe _probe;
     float _density;
-    int _screenW, _screenH, _nav, _keys;
+    /// <summary>The screen in its own pixels, what the navigation bar takes of it at the bottom and at the sides, and the height of the keyboard.</summary>
+    int _screenW, _screenH, _nav, _left, _right, _keys;
     double _floor, _floorTo, _last, _backTop;
     bool _running, _awake = true, _ready, _backOn, _closed, _statusSeen, _fullScreen;
     double _shrinkAt;
@@ -47,7 +48,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback, View.IOnAppl
         _backAt.Alpha = OperatingSystem.IsAndroidVersionAtLeast(31)
             ? Math.Min(1, _ctx.GetSystemService(Context.InputService).JavaCast<InputManager>()?.MaximumObscuringOpacityForTouch ?? .8f) : .92f;
         _backAt.Title = "Mewander background";
-        _probe = new View(_ctx);
+        _probe = new Probe(_ctx, this);
     }
 
     /// <summary>Lets the cats out: they drop in from above once their models are read.</summary>
@@ -56,7 +57,6 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback, View.IOnAppl
         Measure();
         var p = OnTop.Params(1, ViewGroup.LayoutParams.MatchParent, WindowManagerFlags.NotFocusable | WindowManagerFlags.NotTouchable);
         p.Alpha = 0; p.Title = "Mewander edges";
-        _probe.SetOnApplyWindowInsetsListener(this);
         if (!OnTop.Add(_wm, _probe, p)) return;
         await Apply();
         if (_closed) return;
@@ -87,7 +87,8 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback, View.IOnAppl
         {
             var m = _wm.MaximumWindowMetrics;
             (_screenW, _screenH) = (m.Bounds.Width(), m.Bounds.Height());
-            _nav = m.WindowInsets.GetInsetsIgnoringVisibility(WindowInsets.Type.NavigationBars()).Bottom;
+            var bar = m.WindowInsets.GetInsetsIgnoringVisibility(WindowInsets.Type.NavigationBars());
+            (_left, _nav, _right) = (bar.Left, bar.Bottom, bar.Right);
         }
         else
         {
@@ -99,35 +100,54 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback, View.IOnAppl
             int id = _ctx.Resources!.GetIdentifier("navigation_bar_height", "dimen", "android");
             _nav = id != 0 ? _ctx.Resources.GetDimensionPixelSize(id) : 0;
         }
-        _density = _ctx.Resources!.DisplayMetrics!.Density;
-        _back.Use(_density);
+        float density = _ctx.Resources!.DisplayMetrics!.Density;
+        if (density != _density) _back.Use(_density = density);
     }
 
-    /// <summary>The phone was turned, or its text or display size changed.</summary>
-    public void ScreenChanged()
+    /// <summary>
+    /// The phone was turned, or its text or display size changed. For a moment afterwards the system still tells the old size, so it is
+    /// asked again until it agrees with the height our own window was given.
+    /// </summary>
+    public void ScreenChanged(int again = 25)
     {
-        foreach (var s in _sprites.Values) s.Close();
-        _sprites.Clear();
+        if (_closed) return;
+        var was = (_screenW, _screenH, _left, _right, _nav, _density);
         Measure();
-        _o.Width = _screenW / _density;
-        _floor = 0;
-        SetFloor();
-        Resume();
-    }
-
-    public WindowInsets OnApplyWindowInsets(View v, WindowInsets insets)
-    {
-        if (OperatingSystem.IsAndroidVersionAtLeast(30))
+        if (was != (_screenW, _screenH, _left, _right, _nav, _density))
         {
-            bool status = insets.IsVisible(WindowInsets.Type.StatusBars());
-            _statusSeen |= status;
-            _fullScreen = _statusSeen && !status;
-            _keys = insets.IsVisible(WindowInsets.Type.Ime()) ? insets.GetInsets(WindowInsets.Type.Ime()).Bottom : 0;
-            _nav = insets.GetInsetsIgnoringVisibility(WindowInsets.Type.NavigationBars()).Bottom;
+            foreach (var s in _sprites.Values) s.Close();
+            _sprites.Clear();
+            _o.Width = _screenW / _density;
+            _floor = 0;
             SetFloor();
             Resume();
         }
-        return insets;
+        if (again > 0 && _probe.Height != _screenH) _probe.PostDelayed(() => ScreenChanged(again - 1), 120);
+    }
+
+    /// <summary>An unseen strip, one pixel wide and as high as the screen, that is told when the bars, the keyboard or the screen change.</summary>
+    sealed class Probe(Context c, Roam roam) : View(c)
+    {
+        protected override void OnSizeChanged(int w, int h, int oldw, int oldh)
+        {
+            base.OnSizeChanged(w, h, oldw, oldh);
+            // Windows must not be added or removed while this one is being laid out.
+            Post(() => roam.ScreenChanged());
+        }
+
+        public override WindowInsets? OnApplyWindowInsets(WindowInsets? insets)
+        {
+            if (insets is not null && OperatingSystem.IsAndroidVersionAtLeast(30))
+            {
+                bool status = insets.IsVisible(WindowInsets.Type.StatusBars());
+                roam._statusSeen |= status;
+                roam._fullScreen = roam._statusSeen && !status;
+                roam._keys = insets.IsVisible(WindowInsets.Type.Ime()) ? insets.GetInsets(WindowInsets.Type.Ime()).Bottom : 0;
+                roam.SetFloor();
+                roam.Resume();
+            }
+            return insets;
+        }
     }
 
     void SetFloor()
@@ -140,7 +160,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback, View.IOnAppl
     void PutFloor(double y)
     {
         _floor = y;
-        _w.SetScreens([new ScreenArea(0, new RectD(0, 0, _screenW / _density, _screenH / _density), new RectD(0, 0, _screenW / _density, y))]);
+        _w.SetScreens([new ScreenArea(0, new RectD(0, 0, _screenW / _density, _screenH / _density), new RectD(_left / _density, 0, (_screenW - _right) / _density, y))]);
     }
 
     bool Hidden => _fullScreen && _o.HideInFullScreen;

@@ -77,6 +77,8 @@ public sealed class Cat
     internal double Odo;
     /// <summary>World units per art pixel for movement and size (K) and for drawing (RenderK; differs only for sprite packs).</summary>
     internal double K, RenderK, Half, Hang;
+    /// <summary>How far it reaches to either side of X, nose and tail included (world units).</summary>
+    internal double Side;
     /// <summary>How far the mouse has stroked the cat lately, and when it last did.</summary>
     internal double Stroked, StrokeT = -9;
     internal double Vx, Vy, T, Dur, AirT, LandT, Blink, BlinkT, EarT, Ear, Hover, PetT = -9, Moving;
@@ -122,6 +124,7 @@ public sealed class Cat
         }
         else RenderK = K = smooth ? 3 * _profile.Size * sc : Math.Max(2, M.Round(3 * _profile.Size * sc));
         Half = (D.Bl + D.Rh) * K;
+        Side = Skin is { } wide ? wide.Pack.Side * RenderK / wide.Pack.Scale : Half * 1.3;
         Hang = (D.Ll * .75 + D.Rb * .6 + D.Bl * 1.7) * K;
     }
 

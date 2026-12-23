@@ -29,6 +29,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback, View.IOnAppl
     double _floor, _floorTo, _last, _backTop;
     bool _running, _awake = true, _ready, _backOn, _closed, _statusSeen, _fullScreen;
     double _shrinkAt;
+    readonly Report? _report = Log.IsLoggable("Mewander", LogPriority.Debug) ? new Report() : null;
 
     public Roam(Context c, Options o)
     {
@@ -174,10 +175,15 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback, View.IOnAppl
         _last = now;
         if (Math.Abs(_floorTo - _floor) > .5) PutFloor(_floor + (_floorTo - _floor) * Math.Min(1, dt * 14));
         else if (_floor != _floorTo) PutFloor(_floorTo);
+        _report?.Begin();
         _w.Step(dt);
         _voice.Play(_w.DrainEvents(), _o, _w.IsPurring);
+        _report?.Lap(0);
         ShowSprites();
+        _report?.Lap(1);
         ShowBackground(now);
+        _report?.Lap(2);
+        _report?.Write(this, now);
         int want = _w.SuggestedFps, fps = want >= 60 ? (_o.Smooth ? 60 : 30) : _o.Smooth ? 20 : 12;
         // Falling flakes and floating letters are drawn at the same pace.
         if (fps < 24 && (_w.Particles.Count > 0 || Flakes)) fps = 24;
@@ -193,19 +199,23 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback, View.IOnAppl
         foreach (var k in gone) { _sprites[k].Close(); _sprites.Remove(k); }
         foreach (var t in _w.Toys)
         {
-            var s = Sprites.Toy(t, _density);
+            var win = Window(t);
+            // Drawn again only while it rolls.
+            var look = (t.R, t.Look, t.Angle, t.Facing, t.Vx);
+            if (!look.Equals(win.Kept.Look)) win.Kept = (look, Sprites.Toy(t, _density), win.Kept.Version + 1);
+            var s = win.Kept.Picture;
             var (x, y) = s.DevicePosition(t.X, t.Y, _density);
-            int ax = (int)Math.Round(t.X * _density), ay = (int)Math.Round(t.Y * _density);
-            Window(t).Show(s.Pixels, s.Width, s.Height, x, y, (0, 0, s.Width - 1, s.Height - 1), ax, ay, 1, t.Kind);
+            win.Show(s.Pixels, s.Width, s.Height, (0, 0, s.Width - 1, s.Height - 1), 0, 0, x, y, 1, t.Kind, win.Kept.Version);
         }
         foreach (var c in _w.Cats)
         {
-            // The 3D cats are drawn at about their own number of pixels and enlarged by the graphics chip, which costs the battery less.
-            double scale = c.Model is { Smooth: true } m ? Math.Min(_density, Math.Max(1, m.Scale / (m.PixelSize * c.Profile.Size * _w.Scale))) : _density;
+            double scale = Scene.Detail(c, _w, _density);
+            _report?.Lap(1);
             var f = Scene.Frame(c, _w, scale);
+            _report?.Lap(3);
             var win = Window(c);
             if (c.IsHidden) { win.Hide(); continue; }
-            win.Show(f.Pixels, f.Width, f.Height, f.DeviceLeft, f.DeviceTop, f.Content, (int)Math.Round(c.X * scale), (int)Math.Round(c.Y * scale), (float)(_density / scale), (c.State, c.Facing));
+            win.Show(f.Pixels, f.Width, f.Height, f.Content, f.AnchorX, f.AnchorY, f.WorldX * _density, f.WorldY * _density, (float)(_density / scale), (c.State, c.Facing), f.Version);
         }
     }
 
@@ -266,6 +276,29 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback, View.IOnAppl
         if (_probe.IsAttachedToWindow) _wm.RemoveViewImmediate(_probe);
         _back.Close();
         _voice.Close();
+    }
+
+    /// <summary>
+    /// For checking on a phone: "adb shell setprop log.tag.Mewander DEBUG" before the cats go out, then "adb logcat -s Mewander" tells twice
+    /// a second what the cats do, how long a frame takes (thinking, drawing the cats, moving their windows, background) and how the screen is.
+    /// </summary>
+    sealed class Report
+    {
+        readonly double[] _ms = new double[4];
+        long _at;
+        int _frames;
+        double _told;
+
+        public void Begin() { _at = System.Diagnostics.Stopwatch.GetTimestamp(); _frames++; }
+        public void Lap(int part) { long t = System.Diagnostics.Stopwatch.GetTimestamp(); _ms[part] += (t - _at) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; _at = t; }
+
+        public void Write(Roam r, double now)
+        {
+            if (now - _told < .5) return;
+            string cats = string.Join("; ", r._w.Cats.Select(c => $"{c.Profile.Name} {c.State} {(int)(c.X * r._density)},{(int)((c.Box is { } b ? (b.Y0 + b.Y1) / 2 : c.Y) * r._density)}"));
+            Log.Debug("Mewander", FormattableString.Invariant($"{cats} | toys {string.Join(' ', r._w.Toys.Select(t => $"{(int)(t.X * r._density)},{(int)(t.Y * r._density)}"))} | floor {(int)(r._floor * r._density)} keys {r._keys} full {r._fullScreen} back {(r._backOn && r._back.Visibility == ViewStates.Visible ? (int)(r._backTop * r._density) : -1)} | {_frames / Math.Max(.01, now - _told):0.0} fps, ms {_ms[0] / _frames:0.0} + {_ms[3] / _frames:0.0} + {_ms[1] / _frames:0.0} + {_ms[2] / _frames:0.0}"));
+            _told = now; _frames = 0; Array.Clear(_ms);
+        }
     }
 
     /// <summary>The see-through window behind the cats.</summary>

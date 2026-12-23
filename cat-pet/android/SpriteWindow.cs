@@ -21,9 +21,11 @@ sealed class SpriteWindow : View
     int _l, _t, _r, _b;
     object? _pose;
     float _zoom = 1;
-    uint[] _shown = [];
-    int _shownW;
+    int _version = -1;
     bool _added, _finger;
+
+    /// <summary>For things drawn here: how it looked the last time, and that picture.</summary>
+    public (object Look, Sprite Picture, int Version) Kept;
 
     public SpriteWindow(Context c, IWindowManager wm, float density, Action<PointerAction, double, double, double> touch) : base(c)
     {
@@ -33,14 +35,14 @@ sealed class SpriteWindow : View
     }
 
     /// <summary>
-    /// Shows a picture whose content (x0, y0)-(x1, y1) is relative to the anchor at (ax, ay), all in picture pixels; one picture pixel is
-    /// <paramref name="zoom"/> screen pixels. The window keeps its size while <paramref name="pose"/> stays the same, so that the picture
-    /// does not jump about in it.
+    /// Shows the part <paramref name="content"/> of a picture. Its anchor, at (ax, ay) in the picture, comes to (x, y) on the screen, and
+    /// one picture pixel is <paramref name="zoom"/> screen pixels. The window keeps its size while <paramref name="pose"/> stays the same,
+    /// so that the picture does not jump about in it. The same <paramref name="version"/> means the same picture: only the window moves.
     /// </summary>
-    public void Show(uint[] px, int w, int h, int left, int top, (int X0, int Y0, int X1, int Y1) content, int ax, int ay, float zoom, object pose)
+    public void Show(uint[] px, int w, int h, (int X0, int Y0, int X1, int Y1) content, int ax, int ay, double x, double y, float zoom, object pose, int version)
     {
         if (content.X1 < content.X0) { Hide(); return; }
-        int l = left + content.X0 - ax, t = top + content.Y0 - ay, r = left + content.X1 + 1 - ax, b = top + content.Y1 + 1 - ay;
+        int l = content.X0 - ax, t = content.Y0 - ay, r = content.X1 + 1 - ax, b = content.Y1 + 1 - ay;
         bool fits = l >= _l && t >= _t && r <= _r && b <= _b;
         if (!fits || !pose.Equals(_pose) || zoom != _zoom)
         {
@@ -54,28 +56,24 @@ sealed class SpriteWindow : View
                 if (_bmp is { } old && old.AllocationByteCount >= bw * bh * 4) old.Reconfigure(bw, bh, Bitmap.Config.Argb8888!);
                 else { _bmp?.Recycle(); _bmp?.Dispose(); _bmp = Pixels.New(bw, bh); }
             }
-            _shownW = 0;
+            _version = version - 1;
         }
-        // The same picture as last time (a sleeping cat between breaths) needs no drawing.
-        int size = w * h, key = HashCode.Combine(w, left - ax, top - ay);
-        if (_shownW != key || _shown.Length < size || !px.AsSpan(0, size).SequenceEqual(_shown.AsSpan(0, size)))
+        if (version != _version)
         {
-            if (_shown.Length < size) _shown = new uint[size];
-            px.AsSpan(0, size).CopyTo(_shown);
-            _shownW = key;
-            Pixels.Copy(px, w, h, ax + _l - left, ay + _t - top, _bmp!);
+            _version = version;
+            Pixels.Copy(px, w, h, ax + _l, ay + _t, _bmp!);
             Invalidate();
         }
-        int x = (int)MathF.Round((ax + _l) * zoom), y = (int)MathF.Round((ay + _t) * zoom);
+        int wx = (int)Math.Round(x + _l * zoom), wy = (int)Math.Round(y + _t * zoom);
         int ww = (int)MathF.Ceiling((_r - _l) * zoom), wh = (int)MathF.Ceiling((_b - _t) * zoom);
         if (!_added)
         {
-            (_at.X, _at.Y, _at.Width, _at.Height) = (x, y, ww, wh);
+            (_at.X, _at.Y, _at.Width, _at.Height) = (wx, wy, ww, wh);
             _added = OnTop.Add(_wm, this, _at);
         }
-        else if (_at.X != x || _at.Y != y || _at.Width != ww || _at.Height != wh)
+        else if (_at.X != wx || _at.Y != wy || _at.Width != ww || _at.Height != wh)
         {
-            (_at.X, _at.Y, _at.Width, _at.Height) = (x, y, ww, wh);
+            (_at.X, _at.Y, _at.Width, _at.Height) = (wx, wy, ww, wh);
             _wm.UpdateViewLayout(this, _at);
         }
         if (Visibility != ViewStates.Visible) Visibility = ViewStates.Visible;

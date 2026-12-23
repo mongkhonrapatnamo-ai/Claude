@@ -85,7 +85,9 @@ public sealed class Cat
     internal string? Ignore;
     internal StateData Data = new();
     /// <summary>The box the cat sits in, and the box it is jumping into.</summary>
-    internal Decor? InBox, IntoBox;
+    /// <summary>The box, present or tree this cat is in. A host draws <see cref="Sprites.DecorFront"/> of it over the cat's picture.</summary>
+    public Decor? InBox { get; internal set; }
+    internal Decor? IntoBox;
     /// <summary>Keep the current state when the next landing happens (a hop out of a box).</summary>
     internal bool KeepState;
     /// <summary>World time before which the cat does not choose a box again.</summary>
@@ -148,8 +150,8 @@ public sealed class Cat
                 i = anim.FrameAtPhase(Odo / (stride * RenderK / pack.Scale));
             else i = anim.FrameAt(t);
             var (dx, dy) = anim.Offsets is { } off && i < off.Length ? off[i] : (0, 0);
-            Ras.Clear();
-            Ras.Blit(skin.Frame(anim, i), pack.CellW, pack.CellH + skin.Room, pack.AnchorX - dx, pack.AnchorY + skin.Room - dy);
+            var px = skin.Frame(anim, i, out var bounds);
+            Ras.Show(px, pack.CellW, pack.CellH + skin.Room, pack.AnchorX - dx, pack.AnchorY + skin.Room - dy, bounds);
             Renderer.Compose(Ras, RenderK, Facing * pack.Faces, X, Y + Sunk, deviceScale, pack.Smooth, _frame);
             World.Snow.Cover(this, _frame);
             KeepInside();

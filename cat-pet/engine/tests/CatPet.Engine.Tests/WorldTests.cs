@@ -79,6 +79,20 @@ public class WorldTests
             Assert.Contains(s, seen);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void On_a_narrow_screen_cats_can_be_kept_wholly_in_view(bool keep)
+    {
+        var w = new CatWorld(3, () => Day) { KeepInView = keep, Scale = .8, KeepBall = true };
+        w.SetScreens([new ScreenArea(0, new RectD(0, 0, 360, 780), new RectD(0, 0, 360, 732))]);
+        var cats = new[] { w.AddCat(new CatProfile()), w.AddCat(CatProfile.DefaultMali()) };
+        double least = double.MaxValue;
+        Run(w, 900, 30, _ => { foreach (var c in cats) least = Math.Min(least, Math.Min(c.X, 360 - c.X) - c.Half); });
+        // By itself a cat walks half out of the screen's side now and then.
+        if (keep) Assert.True(least > -1, $"{-least:0.0} units of a cat were off the screen"); else Assert.True(least < -5);
+    }
+
     [Fact]
     public void Same_seed_same_story()
     {

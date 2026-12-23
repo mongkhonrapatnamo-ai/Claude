@@ -43,10 +43,11 @@ static unsafe class Pixels
 /// </summary>
 sealed class Scene(float density) : IDisposable
 {
-    readonly Paint _plain = new(), _flake = new(PaintFlags.AntiAlias) { Color = Color.White };
+    readonly Paint _plain = new(), _soft = new(PaintFlags.FilterBitmap), _flake = new(PaintFlags.AntiAlias) { Color = Color.White };
     readonly Paint _fill = new(PaintFlags.AntiAlias), _line = new(PaintFlags.AntiAlias) { StrokeWidth = 1.5f * density };
     readonly Paint _text = new(PaintFlags.AntiAlias | PaintFlags.SubpixelText) { TextAlign = Paint.Align.Center };
     readonly Dictionary<string, (object Key, Bitmap Bmp, Sprite At)> _kept = [];
+    readonly Dictionary<Cat, (int Version, Bitmap Bmp)> _cats = [];
     readonly List<Bitmap> _pool = [];
     int _used;
 
@@ -111,16 +112,34 @@ sealed class Scene(float density) : IDisposable
     /// <summary>The cats with what stands in front of them (the page draws them here; on the screen each has its own window).</summary>
     public void Cats(Canvas c, CatWorld w)
     {
+        foreach (var gone in _cats.Keys.Where(k => !w.Cats.Contains(k)).ToArray()) { _cats[gone].Bmp.Recycle(); _cats.Remove(gone); }
         foreach (var cat in w.Cats)
         {
-            var f = Frame(cat, w, density);
+            double detail = Detail(cat, w, density);
+            var f = Frame(cat, w, detail);
             var (x0, y0, x1, y1) = f.Content;
             if (x1 < x0) continue;
-            var b = Spare(x1 - x0 + 1, y1 - y0 + 1);
-            Pixels.Copy(f.Pixels, f.Width, f.Height, x0, y0, b);
-            c.DrawBitmap(b, f.DeviceLeft + x0, f.DeviceTop + y0, _plain);
+            if (!_cats.TryGetValue(cat, out var k) || k.Version != f.Version)
+            {
+                if (k.Bmp is null || k.Bmp.Width != f.Width || k.Bmp.Height != f.Height) { k.Bmp?.Recycle(); k.Bmp = Pixels.New(f.Width, f.Height); }
+                Pixels.Copy(f.Pixels, f.Width, f.Height, 0, 0, k.Bmp);
+                _cats[cat] = k = (f.Version, k.Bmp);
+            }
+            float zoom = (float)(density / detail);
+            c.Save();
+            c.Translate(MathF.Round((float)f.WorldX * density), MathF.Round((float)f.WorldY * density));
+            c.Scale(zoom, zoom);
+            c.DrawBitmap(k.Bmp, -f.AnchorX, -f.AnchorY, zoom > 1 ? _soft : _plain);
+            c.Restore();
         }
     }
+
+    /// <summary>
+    /// Picture pixels for each world unit a cat is drawn with. The 3D cats are drawn at their own number of pixels and enlarged by the
+    /// graphics chip, which costs the battery less.
+    /// </summary>
+    public static double Detail(Cat c, CatWorld w, double density) =>
+        c.Model is { Smooth: true } m ? Math.Min(density, Math.Max(1, m.Scale / (m.PixelSize * c.Profile.Size * w.Scale))) : density;
 
     /// <summary>The cat's picture for now, with the front of the box or tree it is in.</summary>
     public static CatFrame Frame(Cat cat, CatWorld w, double scale)
@@ -175,7 +194,7 @@ sealed class Scene(float density) : IDisposable
 
     public void Dispose()
     {
-        foreach (var b in _pool.Concat(_kept.Values.Select(k => k.Bmp))) { b.Recycle(); b.Dispose(); }
-        _pool.Clear(); _kept.Clear();
+        foreach (var b in _pool.Concat(_kept.Values.Select(k => k.Bmp)).Concat(_cats.Values.Select(k => k.Bmp))) { b.Recycle(); b.Dispose(); }
+        _pool.Clear(); _kept.Clear(); _cats.Clear();
     }
 }

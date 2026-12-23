@@ -10,6 +10,28 @@ public class SaimaiSmoothTests() : Cat3dTests("saimai-smooth");
 public class KalamaeSmoothTests() : Cat3dTests("kalamae-smooth");
 public class Bualoy3dTests() : Cat3dTests("bualoy-3d");
 
+/// <summary>The pixel cat, whose pixels become blocks of whole screen pixels.</summary>
+public class PixelPackTests
+{
+    [Theory]
+    [InlineData(1, 1, 2)]
+    [InlineData(-1, 1, 2)]
+    [InlineData(1, 1.5, 3)]
+    [InlineData(-1, 1.25, 3)]
+    [InlineData(-1, .5, 1)]
+    public void A_pixel_cat_is_made_of_whole_blocks(int face, double ds, int block)
+    {
+        if (Cat3dTests.Folder is null) return;
+        var (_, c) = Cat3dTests.Standing("moji-ai", face);
+        var f = c.Render(ds);
+        Assert.Equal(96 * block, f.Width);
+        var cell = new SpriteSkin(c.Model!, new Palette(c.Profile), c.Profile).Frame(c.Model!.Animations["sit"], 0);
+        for (int v = 0; v < f.Height; v++)
+            for (int u = 0; u < f.Width; u++)
+                if (f.Pixels[v * f.Width + u] != Cat3dTests.Expected(c.Model, cell, f, u, v, face * c.Model.Faces, block)) Assert.Fail($"pixel {u},{v}");
+    }
+}
+
 /// <summary>The 3D cats: smooth packs with all poses, dressed with rounded hats and a scarf.</summary>
 public abstract class Cat3dTests(string name)
 {
@@ -40,6 +62,78 @@ public abstract class Cat3dTests(string name)
         pack.Animations.Values.SelectMany(a => Enumerable.Range(0, a.Frames.Count).Select(i => (a, i)));
 
     static HashSet<uint> Colors(ModelPack pack, string group) => pack.Recolor.Where(kv => ModelPack.Group(kv.Value) == group).Select(kv => kv.Key).ToHashSet();
+
+    [Fact]
+    public void Colours_are_counted_as_if_every_pixel_was_read()
+    {
+        if (Folder is null) return;
+        var frames = Pack(name).Animations["walk"].Frames;
+        var counted = new Dictionary<uint, long>();
+        frames.AddUses(counted);
+        var read = new Dictionary<uint, long>();
+        foreach (var f in frames) foreach (uint c in f) if (c != 0) read[c] = read.GetValueOrDefault(c) + 1;
+        counted.Remove(0);      // the clear rows round the cat are not kept
+        Assert.Equal(read.OrderBy(kv => kv.Key), counted.OrderBy(kv => kv.Key));
+    }
+
+    /// <summary>What is on the screen at a pixel of the frame, looked up in the pack one pixel at a time.</summary>
+    internal static uint Expected(ModelPack pack, uint[] cell, CatFrame f, int u, int v, int face, double s)
+    {
+        double x = (u + .5 - f.AnchorX) / s * face, y = (v + .5 - f.AnchorY) / s;
+        int i = (int)Math.Floor(x) + pack.AnchorX, j = (int)Math.Floor(y) + pack.AnchorY;
+        return i < 0 || j < 0 || i >= pack.CellW || j >= pack.CellH ? 0 : cell[j * pack.CellW + i];
+    }
+
+    [Theory]
+    [InlineData(1, 1.5)]
+    [InlineData(-1, 1.5)]
+    public void At_its_own_size_a_cat_is_copied_exactly(int face, double ds)
+    {
+        if (Folder is null) return;
+        var (w, c) = Standing(name, face);
+        var f = c.Render(ds);       // 2 units a pixel, 3 pixels a cell pixel: at 150% it is drawn 1:1
+        var cell = new SpriteSkin(c.Model!, new Palette(c.Profile), c.Profile).Frame(c.Model!.Animations["sit"], 0);
+        for (int v = 0; v < f.Height; v++)
+            for (int u = 0; u < f.Width; u++)
+                if (f.Pixels[v * f.Width + u] != Expected(c.Model, cell, f, u, v, face * c.Model.Faces, 1)) Assert.Fail($"pixel {u},{v}");
+    }
+
+    /// <summary>A cat that sits on the first frame of its pose.</summary>
+    internal static (CatWorld W, Cat C) Standing(string name, int face)
+    {
+        var w = new CatWorld(1);
+        w.Models.Add(Pack(name));
+        w.SetScreens([new ScreenArea(0, new RectD(0, 0, 1920, 1080), new RectD(0, 0, 1920, 1032))]);
+        var c = w.AddCat(Own(Pack(name)), 600);
+        w.Place(c, 600, null, CatState.Sit);
+        c.Facing = face;
+        return (w, c);
+    }
+
+    [Fact]
+    public void The_picture_is_made_again_only_when_it_changes()
+    {
+        if (Folder is null) return;
+        var (_, c) = Standing(name, 1);
+        var f = c.Render(1);
+        int made = f.Version, left = f.DeviceLeft;
+        var picture = f.Pixels.ToArray();
+        c.X += 25;
+        Assert.Equal(left + 25, c.Render(1).DeviceLeft);        // moved: the same picture elsewhere
+        Assert.Equal(made, f.Version);
+        Assert.Equal(c.X, f.WorldX);
+        // Something drawn over it is there once, and gone the next time.
+        Assert.True(f.Draw(Sprites.Particle(new Particle { Kind = ParticleKind.Heart, X = c.X, Y = c.Y - 40, MaxLife = 2, Size = 1 }), c.X, c.Y - 40));
+        Assert.NotEqual(made, f.Version);
+        Assert.NotEqual(picture, f.Pixels);
+        c.Render(1);
+        Assert.Equal(picture, f.Pixels);
+        made = f.Version;
+        c.Facing = -1;
+        c.Render(1);
+        Assert.NotEqual(made, f.Version);
+        Assert.NotEqual(picture, f.Pixels);
+    }
 
     [Fact]
     public void A_3D_cat_has_every_pose()

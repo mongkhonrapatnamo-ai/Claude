@@ -19,39 +19,62 @@ internal sealed class Raster
     /// <summary>Extra rows at the top, for a hat that stands out above the cell.</summary>
     public readonly int Room;
     public readonly int M, W, H, Ox, Oy;
-    public readonly uint[] Px;
+    /// <summary>The pixels: this raster's own, or a sprite frame that is shown as it is (then they must not be written to).</summary>
+    public uint[] Px { get; private set; }
+    readonly uint[] _own;
     readonly byte[] _g, _a;
     public int X0, X1, Y0, Y1;
 
     public Raster(int m, int room = 0)
     {
         M = m; Room = room; W = ArtW * m; H = ArtH * m + room; Ox = ArtOx * m; Oy = ArtOy * m + room;
-        Px = new uint[W * H]; _g = new byte[W * H]; _a = new byte[W * H];
+        Px = _own = new uint[W * H]; _g = new byte[W * H]; _a = new byte[W * H];
         Clear();
     }
 
     public bool Empty => X1 < 0;
 
-    /// <summary>Copies a sprite frame so its pixel (ax, ay) lands on the skeleton origin. Transparent pixels are skipped.</summary>
-    public void Blit(uint[] src, int w, int h, int ax, int ay)
+    /// <summary>The pixels are those of a sprite frame, which never change: the same array is the same picture.</summary>
+    public bool ShowsFrame => Px != _own;
+
+    /// <summary>
+    /// Shows a sprite frame so that its pixel (ax, ay) is on the skeleton origin. <paramref name="b"/> is the part of it that is not
+    /// clear (<see cref="BoundsOf"/>). A frame of this raster's size and origin is used as it is, any other is copied.
+    /// </summary>
+    public void Show(uint[] src, int w, int h, int ax, int ay, (int X0, int Y0, int X1, int Y1) b)
     {
         int dx = Ox - ax, dy = Oy - ay;
-        for (int j = 0; j < h; j++)
+        if (dx == 0 && dy == 0 && w == W && h == H) Px = src;
+        else
         {
-            int y = j + dy;
-            if (y < 0 || y >= H) continue;
-            for (int i = 0; i < w; i++)
-            {
-                uint c = src[j * w + i];
-                if (c >> 24 == 0) continue;
-                int x = i + dx;
-                if (x >= 0 && x < W) Put(x, y, c, Gr.Body);
-            }
+            Clear();
+            int x0 = Math.Max(b.X0, -dx), x1 = Math.Min(b.X1, W - 1 - dx);
+            b = (x0, Math.Max(b.Y0, -dy), x1, Math.Min(b.Y1, H - 1 - dy));
+            for (int j = b.Y0; j <= b.Y1 && x0 <= x1; j++) src.AsSpan(j * w + x0, x1 - x0 + 1).CopyTo(_own.AsSpan((j + dy) * W + x0 + dx));
         }
+        if (b.X1 < b.X0 || b.Y1 < b.Y0) (X0, Y0, X1, Y1) = (int.MaxValue, int.MaxValue, -1, -1);
+        else (X0, Y0, X1, Y1) = (b.X0 + dx, b.Y0 + dy, b.X1 + dx, b.Y1 + dy);
+    }
+
+    /// <summary>The smallest rectangle with everything that is not clear in it (inclusive); X1 &lt; X0 when all is clear.</summary>
+    public static (int X0, int Y0, int X1, int Y1) BoundsOf(uint[] px, int w, int h)
+    {
+        int x0 = w, x1 = -1, y0 = h, y1 = -1;
+        for (int y = 0; y < h; y++)
+        {
+            var row = px.AsSpan(y * w, w);
+            int l = 0, r = w - 1;
+            while (l < w && row[l] >> 24 == 0) l++;
+            if (l == w) continue;
+            while (row[r] >> 24 == 0) r--;
+            x0 = Math.Min(x0, l); x1 = Math.Max(x1, r); y0 = Math.Min(y0, y); y1 = y;
+        }
+        return (x0, y0, x1, y1);
     }
 
     public void Clear()
     {
+        Px = _own;
         Array.Clear(Px); Array.Clear(_g);
         X0 = int.MaxValue; X1 = -1; Y0 = int.MaxValue; Y1 = -1;
     }

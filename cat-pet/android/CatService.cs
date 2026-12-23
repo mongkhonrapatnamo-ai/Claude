@@ -11,7 +11,7 @@ using CatPet.Engine;
 namespace Mewander;
 
 /// <summary>Keeps the cats out while other apps are open. Android shows a notification for as long as it runs; its buttons work the cats.</summary>
-[Service(Name = "app.mewander.cat.CatService", Exported = false, ForegroundServiceType = ForegroundService.TypeSpecialUse)]
+[Service(Name = "app.mewander.cat.CatService")]         // the rest is in AndroidManifest.xml
 public sealed class CatService : Service
 {
     const string Away = "app.mewander.cat.AWAY", FeedCats = "app.mewander.cat.FEED", CallCats = "app.mewander.cat.CALL", Channel = "cats";

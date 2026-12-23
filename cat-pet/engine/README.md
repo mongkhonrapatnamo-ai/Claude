@@ -1,6 +1,6 @@
 # CatPet.Engine — ตัวแมวสำหรับ Aura Desk
 
-ไลบรารี C# (.NET 10) ที่ย้ายมาจากต้นแบบ `cat-pet/index.html` ทั้งชุด ได้แก่ นิสัยแมว 22 สถานะ โครงกระดูก (ขาแบบ IK 2 ท่อน หางแบบโซ่)
+ไลบรารี C# (.NET 10) ที่ย้ายมาจากต้นแบบ `cat-pet/index.html` ทั้งชุด ได้แก่ นิสัยแมว 26 สถานะ โครงกระดูก (ขาแบบ IK 2 ท่อน หางแบบโซ่)
 ตัววาดภาพในหน่วยความจำ (แบบพิกเซลและแบบอนิเมะ) ฟิสิกส์ (กระโดด ตก ขว้าง) ของเล่น (ชามข้าว ไหมพรม เลเซอร์) เอฟเฟกต์ (Z หัวใจ โน้ต ฝุ่น)
 และเสียง (ร้องเหมียว ครางครืด ๆ)
 
@@ -10,7 +10,7 @@
 engine/
 ├─ CatPet.Engine.slnx
 ├─ src/CatPet.Engine/        ← ไลบรารี (ให้ Aura Desk อ้างถึงโปรเจกต์นี้)
-├─ tests/CatPet.Engine.Tests ← xUnit 129 ข้อ
+├─ tests/CatPet.Engine.Tests ← xUnit 302 ข้อ
 ├─ tools/CatPet.Snapshots    ← วาดภาพรวมทุกท่าออกมาเป็น PNG และสร้างไฟล์เสียง WAV
 └─ docs/                     ← ภาพรวมที่วาดไว้แล้ว: poses, breeds, hats-patterns, world
 ```
@@ -27,13 +27,19 @@ python3 -I tools/reel/make_reel.py colors reel reel.mp4 cover.png [brand]       
 python3 -I tools/brand/make_logo.py fonts ../../design/brand                          # โลโก้ Mewander ทุกขนาดและ .ico ทั้งคำอังกฤษและ -th (ฟอนต์ดูใน design/brand/README.md)
 python3 -I tools/reel/make_promo.py colors reel ../../design/brand fonts promo.mp4 cover.jpg   # คลิปโปรโมท Mewander
 python3 -I tools/packfix/set_name.py <pack.auracat> "<name>" --th "<ชื่อไทย>"          # เปลี่ยนชื่อที่แสดงของแพ็ก (id เดิม)
+dotnet run --project tools/CatPet.Snapshots -- --outfits out <pack.auracat>           # ทุกชุดในทุกเฟรม
+dotnet run --project tools/CatPet.Snapshots -- --xmas-art out <pack.auracat>          # ธีมคริสต์มาส: หิมะ ต้นไม้ ของขวัญ (XmasArt.cs คือตัวอย่างลำดับการวาด)
+dotnet run --project tools/CatPet.Snapshots -- --mischief out <3d.auracat> <pixel.auracat>   # โหมดซน (ต่อด้วย tools/reel/make_mischief.py)
+dotnet run --project tools/CatPet.Snapshots -- --thumbs out <pack.auracat>...         # ภาพเล็กของแต่ละโมเดล
 dotnet run -c Release --project tools/CatPet.Snapshots -- --bench
 ```
 
 ข้อความและชื่อในภาพกับคลิปเป็นภาษาอังกฤษ ถ้าจะทำฉบับไทยให้ตั้ง `CATPET_LANG=th` ทั้งตอนรันตัว Snapshots และสคริปต์ Python
 (ชื่อสีในคลิปมาจากโฟลเดอร์ colors จึงต้องทำ colors ด้วยภาษาเดียวกับคลิป)
 
-ความเร็ว (วัดบนเครื่อง cloud 4 คอร์ ที่สเกล 125%): แมวพิกเซล 4 ตัวใช้ ~1.2 ms/เฟรม แมวอนิเมะ 4 ตัวใช้ ~4.8 ms/เฟรม รวมทั้งคิดและวาด
+แมว 3D ทำด้วย Blender: [tools/cat3d/README.md](tools/cat3d/README.md) แอปมือถือที่ใช้เครื่องยนต์นี้: [../android/README.md](../android/README.md)
+
+ความเร็ว (วัดบนเครื่อง cloud 4 คอร์ ที่สเกล 125%): แมวพิกเซล 4 ตัวใช้ ~1.2 ms/เฟรม แมวอนิเมะ 4 ตัวใช้ ~4.8 ms/เฟรม แมว 3D ตัวละ ~0.7 ms/เฟรม รวมทั้งคิดและวาด
 
 ---
 
@@ -76,8 +82,10 @@ foreach (var e in world.DrainEvents()) HandleSound(e);
 - เมาส์บนตัวแมว:
   - ส่ง `world.Pointer(PointerAction.Down/Move/Up, x, y, isTouch)` เป็นพิกัด world
   - ตอนกดค้างให้ `SetCapture` ไว้ เพื่อให้ Move/Up ยังมาถึงขณะลากออกนอกหน้าต่าง
-  - ผลที่ได้: แตะสั้นแมวจะร้อง, กดค้าง 0.45 วินาทีหรือเอาเมาส์ชี้ไว้ 0.5 วินาทีเป็นการลูบ, ลากเกิน 8 หน่วยคือหยิบแมวขึ้นมา
+  - ผลที่ได้: แตะสั้นแมวจะร้อง, กดค้าง 0.45 วินาที หรือขยับเมาส์ไปมาบนตัวแมว (รวมอย่างน้อย 26 หน่วย) เป็นการลูบ, ลากเกิน 8 หน่วยคือหยิบแมวขึ้นมา
     และปล่อยระหว่างลากคือขว้าง
+  - เมาส์ที่วางนิ่งไม่นับเป็นการลูบ แมวเดินผ่านไปได้ และแมวเลิกท่าลูบเองภายใน 2 วินาทีหลังมือหยุด
+  - `SetCursor` ต้องเป็นตำแหน่งจริงบนจอ (`GetCursorPos`) **ห้ามใช้ตำแหน่งที่เทียบกับหน้าต่างแมว** เพราะหน้าต่างขยับตามแมว จะเหมือนมือกำลังลูบ
 - ป้ายชื่อและกล่องคำพูดให้ WPF เป็นคนวาดข้อความเอง (ไลบรารีไม่วาดตัวอักษร):
   - `cat.Bubble` (มี `Text` และ `Alpha`)
   - `cat.ShowName` + `cat.Profile.Name`
@@ -110,6 +118,9 @@ foreach (var e in world.DrainEvents()) HandleSound(e);
 | เก็บของเล่นทั้งหมด | `world.ClearToys()` |
 | ไม้ตกแมว เปิด/ปิด | `world.ToggleWand()` ขนนกห้อยจากเคอร์เซอร์ (เปิดแล้วเลเซอร์ปิดเอง) |
 | เลเซอร์ เปิด/ปิด | `world.ToggleLaser()` จุดเลเซอร์จะวิ่งตามเคอร์เซอร์ วาดด้วย `Sprites.LaserDot()` ที่ `world.Laser.X/Y` (เปิดแล้วไม้ตกแมวปิดเอง) |
+| ลูกบอลที่อยู่บนจอตลอด | `world.KeepBall = true` ลายจาก `world.BallLook` (0–5 ชื่อใน `Sprites.BallNames`) ไม่นับรวมใน `MaxToys` หายแล้วตกลงมาใหม่ `ClearToys()` ไม่เก็บลูกนี้ |
+| ธีมคริสต์มาส | `world.Season = Season.Christmas` ดูหัวข้อ "ธีมคริสต์มาสและหิมะ" |
+| โหมดซน | `world.Mischief.On = true` ดูหัวข้อ "โหมดซน" |
 | เรียกแมว | `world.Call()` |
 | ซ่อนแมว | โฮสต์ซ่อนหน้าต่างและหยุดเรียก `Step` เอง |
 
@@ -148,6 +159,10 @@ foreach (var e in world.DrainEvents()) HandleSound(e);
 | `Scratcher` ที่ลับเล็บ | ไปยืนลับเล็บ |
 | `CatGrass` หญ้าแมว | แทะ ตบใบหญ้า เอาหน้าถู แล้วบางทีวิ่งพล่านต่อ ใบหญ้าไหวตอนโดนตบ (`Decor.Shake`) ช่วงที่ `Shake > 0` ให้วาดใหม่ทุกเฟรม |
 
+| `XmasTree` ต้นคริสต์มาส | ปีนขึ้นไปนั่งโผล่หน้าจากกิ่ง ตะปบลูกแก้วจนหลุดมาเป็นลูกบอล (`CatState.Tree`) |
+| `Gift` กล่องของขวัญ | นั่งในกล่อง หรือแอบแล้วปิดฝาก่อนโผล่ออกมา (`CatState.Hide`, `Decor.Open`) |
+| `Snowman` ตุ๊กตาหิมะ | มานั่งข้าง ๆ |
+
 - แมวเลือกไปเองตามนิสัย และตอนง่วงมักไปนอนที่เบาะ กล่อง หรือบนคอนโด
 - `AddDecor(kind, x)` วางบนพื้นใต้ตำแหน่ง x (ไม่ใส่ x = หาที่ว่างให้), `MoveDecor(d, x)` ย้าย (แมวที่อยู่บนนั้นย้ายตาม),
   `RemoveDecor(d)` เอาออก (แมวที่อยู่บนนั้นร่วงลงมาเอง), `ClearDecor()`
@@ -156,13 +171,44 @@ foreach (var e in world.DrainEvents()) HandleSound(e);
 - ขนาดตาม `world.Scale` (1 พิกเซลของของตกแต่ง = `d.Pixel` หน่วย world เท่ากับพิกเซลของแมวพิกเซล)
 
 **ลำดับการวาด** (หลังสุดไปหน้าสุด)
+0. กองหิมะบนหน้าต่างและวิดเจ็ต (`!bank.IsGround`) ส่วนกองหิมะบนพื้น (`bank.IsGround`) วาดหลังข้อ 2 ก่อนแมว
 1. ของตกแต่ง: `Sprites.DecorBack(d, deviceScale, world.Time)` ที่ (`d.X`, `d.Y`) หน้าต่างละชิ้น อยู่หลังหน้าต่างแมวทุกบาน
    (ส่ง `world.Time` เพื่อให้พู่ห้อยกับหญ้าไหว วาดใหม่ทุก 0.1–0.2 วินาทีก็พอ)
 2. ของเล่น: `Sprites.Toy(toy, deviceScale)` ที่ (`toy.X`, `toy.Y`)
 3. แมว: `cat.Render()` ถ้า `cat.InBox` มีค่า ให้วาดหน้ากล่องทับลงในภาพแมวก่อนแสดง
-   `frame.Draw(Sprites.DecorFront(cat.InBox, deviceScale)!, cat.InBox.X, cat.InBox.Y)` แมวจะดูเหมือนนั่งอยู่ในกล่อง
+   `frame.Draw(Sprites.DecorFront(cat.InBox, deviceScale, world.Time)!, cat.InBox.X, cat.InBox.Y)` แมวจะดูเหมือนนั่งอยู่ในกล่องหรือในต้นไม้
 4. ไม้ตกแมว: `Sprites.Wand(world.Wand, deviceScale)` อยู่หน้าสุด แต่ต้องคลิกทะลุได้
-5. ภาพไอคอนสำหรับเมนู: `Sprites.DecorIcon(kind, pixel)`
+5. เกล็ดหิมะ `world.Snow.DrawFlakes(...)` อยู่หน้าสุดของทั้งหมด คลิกทะลุได้
+6. ภาพไอคอนสำหรับเมนู: `Sprites.DecorIcon(kind, pixel)`
+
+ตัวอย่างที่วาดครบทุกชั้น: `Desk.Draw` ใน `tools/CatPet.Snapshots/XmasArt.cs`
+
+## ธีมคริสต์มาสและหิมะ (`Season.cs`, `Snow.cs`, `Festive.cs`)
+
+- `world.Season = Season.Christmas` สวิตช์เดียวได้หิมะ ต้นไม้ ของขวัญ และหมวกให้แมวทุกตัว ปิด (`Season.None`) แล้วหิมะละลาย ชุดและของเดิมกลับมาครบ
+  - `world.SeasonOutfits = false` ไม่แต่งตัวให้ แมวที่ผู้ใช้ใส่หมวกหน้าหนาวไว้เองไม่ถูกเปลี่ยน
+  - `CatWorld.SeasonAt(DateTime.Now)` บอกว่าช่วงนี้ควรชวนเปิดธีมไหม (10 ธ.ค.–6 ม.ค.)
+  - ถ้าโหลดของตกแต่งด้วย `LoadDecor` ให้ตั้ง `Season` หลังจากนั้น
+- เปิดหิมะอย่างเดียวได้: `world.Snow.On`, `Amount` (50–400 เกล็ดต่อจอ 1080p), `Depth` (0.3–1.6), `Style` (พิกเซล/นุ่ม), `OnWindows`
+- หิมะกองบนพื้นและขอบหน้าต่าง แมวเดินลุยแล้วเป็นร่อง ร่องค่อย ๆ เต็มกลับ แมวเดินช้าลงในหิมะหนา ตะปบเกล็ด ขุด และกระโจนลงกองหิมะเอง
+- `Sprites.Snow(bank, deviceScale)` วาดหนึ่งกอง วาดใหม่เฉพาะเมื่อ `bank.Version` เปลี่ยน
+
+## โหมดซน (`Mischief.cs`)
+
+แมวเตะเมาส์ไปมาเหมือนลูกบอล แอบกดปุ่ม และปิดแอปที่ผู้ใช้อนุญาต **ปิดอยู่จนกว่าผู้ใช้จะเปิดเอง** เครื่องยนต์ไม่แตะเมาส์หรือปุ่มเอง โฮสต์เป็นคนทำตามที่บอก
+
+```csharp
+world.SetCursor(realX, realY);                                 // ตำแหน่งเมาส์จริงทุกเฟรม
+world.Mischief.Busy = fullScreen || typedLately || buttonDown; // แมวหยุดทันทีเมื่อเป็น true
+world.Step(dt);
+if (world.Mischief.Pointer is { } to) MoveMouse(to.X, to.Y);   // เลื่อนอย่างเดียว ห้ามคลิก
+foreach (var e in world.DrainEvents()) if (e.Kind == CatEventKind.Prank) Do(e.Target!);
+```
+
+- `Pointer` เป็น `null` ทันทีที่ผู้ใช้ขยับเมาส์หรือกดปุ่ม แล้วแมวเว้นไปประมาณ 45 วินาทีถึง 10 นาที (ตาม `Often`)
+- ปุ่มที่กดได้ส่งด้วย `SetTargets([new PrankTarget("min:" + hwnd, PrankKind.Minimize, box)])` ชนิด `Press`, `Minimize`, `Close`
+- `Close` ใช้ได้เมื่อ `CloseApps = true` และแมวนับถอยหลัง 3 วินาทีก่อน (`Closing`, event `PrankWarning`) ผู้ใช้ห้ามได้ด้วย `Stop()` คลิก หรือลูบแมว
+- `Often` 0–1 บอกความถี่ `TryPointer()` / `TryPress()` สำหรับปุ่มลองดู
 
 ## เสียง (ปิดไว้ก่อนจนกว่าผู้ใช้จะเปิด เหมือนต้นแบบ)
 
@@ -236,6 +282,9 @@ switch (e.Kind)
 ## โมเดลแมว (แพ็ก .auracat)
 
 แมวเปลี่ยนเป็นภาพเฟรม (sprite) ได้ทีละตัวผ่าน `CatProfile.Model` และ `world.Models`
+- เฟรมเก็บแบบย่อในแรม (`FrameList` หนึ่งไบต์ต่อพิกเซลกับตารางสี) แพ็ก 3D ใช้ประมาณ 7 MB และแมวตัวละไม่เกิน 12 MB อ่าน `Frames[i]` ได้สำเนา อย่าอ่านซ้ำในลูปรายพิกเซล
+- แพ็กใหญ่ให้โหลดในเธรดเบื้องหลัง แล้วเรียก `pack.Prepare()` ก่อนส่งให้โลก ใส่หมวกครั้งแรกจะได้ไม่สะดุด
+- ภาพของแมวใส่หมวกสูงกว่าช่องของแพ็ก `skin.Room` แถว โฮสต์ที่วาดเองต้องใช้ความสูง `pack.CellH + skin.Room`
 - รูปแบบไฟล์ กติกาความปลอดภัย และ API: [../MODEL-PACK.md](../MODEL-PACK.md)
 - งานฝั่ง Aura Desk: [../../PROMPT-CAT-MODELS.md](../../PROMPT-CAT-MODELS.md)
 - สร้างภาพต้นแบบท่าทางและแพ็กตัวอย่างใหม่ด้วย `dotnet run --project tools/CatPet.Snapshots -- --guides <dir>` และ `-- --packs <dir>`

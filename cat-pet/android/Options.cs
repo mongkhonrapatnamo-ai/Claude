@@ -88,6 +88,7 @@ sealed class Options
     public void Apply(CatWorld w, bool dropIn = true)
     {
         w.FollowCursor = false;
+        w.KeepInView = true;
         w.Scale = Math.Clamp(Size, .5, 2);
         w.KeepBall = Ball; w.BallLook = BallLook;
         w.Season = Christmas ? Season.Christmas : Season.None;

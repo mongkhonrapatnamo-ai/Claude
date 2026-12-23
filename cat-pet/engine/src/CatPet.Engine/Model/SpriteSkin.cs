@@ -13,8 +13,9 @@ internal sealed class SpriteSkin
     public readonly int Room;
     /// <summary>The memory a cat's frames may take: all of them for a pixel pack, a few poses' worth for a big smooth one.</summary>
     const int MaxBytes = 12 << 20;
-    readonly Dictionary<(string Name, int I), LinkedListNode<((string Name, int I) Key, uint[] Px)>> _made = [];
-    readonly LinkedList<((string Name, int I) Key, uint[] Px)> _lately = [];
+    readonly Dictionary<(string Name, int I), LinkedListNode<Made>> _frames = [];
+    readonly LinkedList<Made> _lately = [];
+    readonly record struct Made((string Name, int I) Key, uint[] Px, (int X0, int Y0, int X1, int Y1) Bounds);
     readonly Dictionary<uint, uint> _map, _cache = [];
     readonly CatProfile _profile;
     readonly Palette _pal;
@@ -44,19 +45,24 @@ internal sealed class SpriteSkin
     /// <summary>The memory this cat's frames take now.</summary>
     internal long Bytes => _lately.Sum(f => (long)f.Px.Length * sizeof(uint));
 
-    /// <summary>The frame as this cat shows it: CellW × (CellH + <see cref="Room"/>) pixels.</summary>
-    public uint[] Frame(SpriteAnimation a, int i)
+    /// <summary>The frame as this cat shows it: CellW × (CellH + <see cref="Room"/>) pixels. They are not changed afterwards.</summary>
+    public uint[] Frame(SpriteAnimation a, int i) => Frame(a, i, out _);
+
+    /// <summary>The same, with the part of it that is not clear.</summary>
+    public uint[] Frame(SpriteAnimation a, int i, out (int X0, int Y0, int X1, int Y1) bounds)
     {
         var key = (a.Name, i);
-        if (_made.TryGetValue(key, out var node))
+        if (_frames.TryGetValue(key, out var node))
         {
             if (node != _lately.First) { _lately.Remove(node); _lately.AddFirst(node); }
+            bounds = node.Value.Bounds;
             return node.Value.Px;
         }
         var f = a.Frames.Read(i, _map.Count == 0 ? null : Recolored);
         if (_dressed) f = Outfit.Dress(Pack, a, i, _map.Count == 0 ? f : a.Frames[i], f, _profile, _pal, _outline, Room);
-        _made[key] = _lately.AddFirst((key, f));
-        while (_lately.Count > 1 && (long)_lately.Count * f.Length * sizeof(uint) > MaxBytes) { _made.Remove(_lately.Last!.Value.Key); _lately.RemoveLast(); }
+        bounds = Raster.BoundsOf(f, Pack.CellW, Pack.CellH + Room);
+        _frames[key] = _lately.AddFirst(new Made(key, f, bounds));
+        while (_lately.Count > 1 && (long)_lately.Count * f.Length * sizeof(uint) > MaxBytes) { _frames.Remove(_lately.Last!.Value.Key); _lately.RemoveLast(); }
         return f;
     }
 

@@ -25,6 +25,34 @@ public sealed class CatFrame
     /// <summary>Tight bounds of the non-transparent pixels inside <see cref="Pixels"/> (inclusive); empty when X1 &lt; X0.</summary>
     public (int X0, int Y0, int X1, int Y1) Content { get; internal set; }
 
+    /// <summary>Where the cat stands (between its paws, on the ground): the corner between pixels in the frame, and that point in world units.</summary>
+    public int AnchorX { get; internal set; }
+    public int AnchorY { get; internal set; }
+    public double WorldX { get; internal set; }
+    public double WorldY { get; internal set; }
+
+    /// <summary>
+    /// Changes whenever <see cref="Pixels"/> did. A cat that only moved, or stands still between two frames of its animation, keeps the
+    /// same picture: a host that remembers this number need not copy it again.
+    /// </summary>
+    public int Version { get; private set; }
+
+    /// <summary>What <see cref="Pixels"/> was made from, while nothing else has been drawn on it.</summary>
+    object? _of;
+    ((int, int, int, int) Bounds, double Scale, int Face) _how;
+
+    /// <summary>Call this after writing into <see cref="Pixels"/> yourself (<see cref="Draw"/> does), so that the cat is drawn afresh next time.</summary>
+    public void Touch() { _of = null; Version++; }
+
+    /// <summary>True when the frame still holds this picture; otherwise it is remembered as the one about to be drawn.</summary>
+    internal bool Holds(object? of, (int, int, int, int) bounds, double scale, int face, bool fits)
+    {
+        if (fits && of is not null && of == _of && _how == (bounds, scale, face)) return true;
+        Version++;
+        (_of, _how) = (of, (bounds, scale, face));
+        return false;
+    }
+
     /// <summary>
     /// Blends a sprite (e.g. a particle from <see cref="Sprites.Particle"/>) whose anchor is at world (x, y) into this frame.
     /// Parts outside the frame are dropped. Returns false when nothing overlapped.
@@ -46,12 +74,14 @@ public sealed class CatFrame
                 Pixels[k] = (Ch(24) << 24) | (Ch(16) << 16) | (Ch(8) << 8) | Ch(0);
                 any = true;
             }
+        if (any) Touch();
         return any;
     }
 
     /// <summary>Clears what would stick out through the walls of a box: everything lower than its rim and left or right of it (world units).</summary>
     internal void CutWalls(double left, double right, double rim)
     {
+        Touch();
         int y0 = Math.Max(0, (int)Math.Round(rim * DeviceScale) - DeviceTop);
         int x0 = Math.Clamp((int)Math.Round(left * DeviceScale) - DeviceLeft, 0, Width), x1 = Math.Clamp((int)Math.Round(right * DeviceScale) - DeviceLeft, 0, Width);
         for (int y = y0; y < Height; y++)
@@ -368,12 +398,15 @@ internal static class Renderer
             outW = Math.Max(1, (int)Math.Ceiling(R.W * s)); outH = Math.Max(1, (int)Math.Ceiling(R.H * s + pad - 1e-6));
             if ((outW & 1) == 1) outW++;
         }
-        if (f.Pixels.Length != outW * outH) f.Pixels = new uint[outW * outH];
-        else Array.Clear(f.Pixels);
+        bool fits = f.Pixels.Length == outW * outH && f.Width == outW;
+        bool same = f.Holds(R.ShowsFrame && !R.Empty ? R.Px : null, (R.X0, R.Y0, R.X1, R.Y1), s, face, fits);
+        if (!fits) f.Pixels = new uint[outW * outH];
+        else if (!same) Array.Clear(f.Pixels);
         f.Width = outW; f.Height = outH;
         double ox = outW / 2.0, oy = R.Oy * s + pad;   // the skeleton origin inside the frame (Ox is the buffer centre)
         f.DeviceLeft = M.Round(x * ds - ox);
         f.DeviceTop = M.Round(y * ds - oy);
+        (f.AnchorX, f.AnchorY, f.WorldX, f.WorldY) = (M.Round(ox), M.Round(oy), x, y);
 
         double ws = k / R.M; // world units per buffer pixel
         if (R.Empty)
@@ -393,6 +426,7 @@ internal static class Renderer
         int u0 = Math.Max(0, (int)Math.Floor(cx0)), u1 = Math.Min(outW - 1, (int)Math.Ceiling(cx1));
         int v0 = Math.Max(0, (int)Math.Floor(R.Y0 * s + pad)), v1 = Math.Min(outH - 1, (int)Math.Ceiling((R.Y1 + 1) * s + pad));
         f.Content = (u0, v0, u1, v1);
+        if (same) return;
         var src = R.Px; int W = R.W, H = R.H;
         var dst = f.Pixels;
         // Buffer x for an output x (mirrored when facing left); the buffer is centred on Ox, the frame on ox.
@@ -400,21 +434,32 @@ internal static class Renderer
 
         if (!smooth)
         {
-            for (int v = v0; v <= v1; v++)
+            // Every pixel becomes a block of q×q: one row of blocks is made, then repeated.
+            int q = (int)s;
+            for (int j = R.Y0; j <= R.Y1; j++)
             {
-                int sj = (int)(v / s);
-                if (sj < 0 || sj >= H) continue;
-                for (int u = u0; u <= u1; u++)
-                {
-                    int si = (int)Math.Floor(BufX(u + .5));
-                    if (si < 0 || si >= W) continue;
-                    dst[v * outW + u] = src[sj * W + si];
-                }
+                var from = src.AsSpan(j * W, W);
+                var row = dst.AsSpan(j * q * outW, outW);
+                for (int i = R.X0; i <= R.X1; i++)
+                    if (from[i] is not 0 and var c) row.Slice((face > 0 ? i : W - 1 - i) * q, q).Fill(c);
+                var made = row[u0..(u1 + 1)];
+                for (int n = 1; n < q; n++) made.CopyTo(dst.AsSpan((j * q + n) * outW + u0));
             }
             return;
         }
 
-        if (s < 1)
+        if (Math.Abs(s - 1) < 1e-9 && ox == Math.Floor(ox))
+        {
+            // As big as it was drawn: a straight copy.
+            int n = R.X1 - R.X0 + 1, u = (int)ox + (face > 0 ? R.X0 - R.Ox : R.Ox - 1 - R.X1);
+            for (int j = R.Y0; j <= R.Y1; j++)
+            {
+                var row = dst.AsSpan((j + (int)pad) * outW + u, n);
+                src.AsSpan(j * W + R.X0, n).CopyTo(row);
+                if (face < 0) row.Reverse();
+            }
+        }
+        else if (s < 1)
         {
             // Area average (box filter) — the anime buffer is drawn 4× and shrunk, which gives clean anti-aliasing.
             double inv = 1 / s;

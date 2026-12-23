@@ -479,8 +479,9 @@ public sealed class SnowField
     /// </summary>
     internal void Cover(Cat c, CatFrame f)
     {
-        if (c.SnowOn > .12) { if (f.Smooth) SettleSoft(c, f); else Settle(c, f); }
+        if (c.SnowOn > .12) { f.Touch(); if (f.Smooth) SettleSoft(c, f); else Settle(c, f); }
         if (BankOf(c) is not { } b) return;
+        f.Touch();
         b.Paint(f.Pixels, f.Width, f.Height, f.DeviceLeft, f.DeviceTop, f.DeviceScale, SnowBank.Mode.Over);
         if (!c.IsAirborne) b.CutBelow(f.Pixels, f.Width, f.Height, f.DeviceLeft, f.DeviceTop, f.DeviceScale);
         if (c.Sunk <= 0) return;

@@ -1,63 +1,68 @@
-<title>บัวลอย แมว 3D</title>
-<meta name="claude:search" content="A 3D cat to turn around and play with: a round, short-legged blue tabby called Bualoy. Drag to spin it, pinch to zoom, and tap one of 18 poses such as walking, sitting, sleeping, yawning or jumping. Thai labels, warm yellow stage. Also known as a 3D model viewer or turntable.">
+<title>แมว 3D สามตัว</title>
+<meta name="claude:search" content="Three toy-like 3D cats to turn around and play with: Bualoy, a round short-legged blue tabby (smooth or furry), Saimai, a fluffy peach cat, and Kalamae, a slim Siamese. Drag to spin, pinch to zoom, tap one of 18 poses such as walking, sitting, sleeping or jumping. Thai labels, one bright stage colour per cat. Also known as a 3D model viewer or turntable.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mitr:wght@400;500;600&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#ffc94f,#222b40);--floor:light-dark(#f2b232,#1a2133);--ink:light-dark(#27304a,#fff3d6);--chip:light-dark(#fff1cc,#33405e);--on:light-dark(#d8402f,#ffc94f);--onink:light-dark(#fff,#27304a)}
+:root[data-cat=saimai]{--bg:light-dark(#a5dccf,#1c3a38);--floor:light-dark(#83c8b8,#152d2b)}:root[data-cat=kalamae]{--bg:light-dark(#f59a7d,#43262b);--floor:light-dark(#e47f61,#351d21)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}html,body{height:100%}
-body{background:linear-gradient(var(--bg) 62%,var(--floor) 62%);color:var(--ink);font:16px/1.5 Mitr,Thonburi,"Leelawadee UI",sans-serif;overflow:hidden;display:flex;flex-direction:column}
+body{background:linear-gradient(var(--bg) 64%,var(--floor) 64%);color:var(--ink);font:16px/1.5 Mitr,Thonburi,"Leelawadee UI",sans-serif;overflow:hidden;display:flex;flex-direction:column}
 header{padding:18px max(5vw,16px,env(safe-area-inset-right,0px)) 0 max(5vw,16px,env(safe-area-inset-left,0px))}
 h1{font-size:clamp(32px,7vw,48px);line-height:1.15;font-weight:600;margin:0}p{margin:2px 0 0}
 #stage{flex:1;position:relative;min-height:0}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block}canvas:active{cursor:grabbing}
 #wait{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px}#wait img{height:min(46vh,300px);object-fit:contain}
-nav{display:flex;gap:8px;overflow-x:auto;padding:10px max(5vw,16px,env(safe-area-inset-right,0px)) calc(18px + env(safe-area-inset-bottom,0px)) max(5vw,16px,env(safe-area-inset-left,0px));scrollbar-width:none}
+nav{display:flex;gap:8px;overflow-x:auto;padding-block:10px;padding:10px max(5vw,16px,env(safe-area-inset-right,0px)) calc(18px + env(safe-area-inset-bottom,0px)) max(5vw,16px,env(safe-area-inset-left,0px));scrollbar-width:none}
 button{flex:none;min-height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--chip);color:var(--ink);font:500 16px/1 inherit;font-family:inherit;cursor:pointer}
 button[aria-pressed=true]{background:var(--on);color:var(--onink)}button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
-@media(min-width:900px){nav{flex-wrap:wrap;justify-content:center;overflow:visible}}
+#cats{padding-block:12px 4px}#cats button{background:none;box-shadow:inset 0 0 0 2px var(--ink)}#cats button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+@media(min-width:900px){#poses{flex-wrap:wrap;justify-content:center;overflow:visible}}
 </style>
-<header><h1>บัวลอย</h1><p>ลากเพื่อหมุน บีบนิ้วหรือเลื่อนล้อเพื่อซูม แตะท่าด้านล่าง</p></header>
-<div id="stage"><div id="wait"><img src="cat.png" alt="บัวลอยนั่งอยู่"><span id="say">กำลังโหลดโมเดล</span></div></div>
+<header><h1 id="name">บัวลอย</h1><p id="about">ขาสั้น ตัวกลม แก้มป่อง</p></header>
+<nav id="cats" aria-label="แมว"></nav>
+<div id="stage"><div id="wait"><span id="say">กำลังโหลดโมเดล</span></div></div>
 <nav id="poses" aria-label="ท่า"></nav>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
-<script src="cat.js"></script>
 <script>{
-const $=id=>document.getElementById(id),say=t=>{$('say').textContent=t}
+const $=id=>document.getElementById(id),say=t=>{$('say').textContent=t;$('wait').hidden=!t}
+const CATS={'bualoy-smooth':['บัวลอย','ขาสั้น ตัวกลม แก้มป่อง ลากเพื่อหมุน','บัวลอย'],'bualoy-3d':['บัวลอย','แบบขนนุ่ม ลากเพื่อหมุน บีบนิ้วเพื่อซูม','บัวลอย ขนนุ่ม'],'saimai-smooth':['สายไหม','หางพวง แก้มฟู มีจุกบนหัว ลากเพื่อหมุน','สายไหม'],'kalamae-smooth':['กาละแม','วิเชียรมาศเพรียว หูใหญ่ ลากเพื่อหมุน','กาละแม']}
 const POSES=[['idle','ยืน'],['walk','เดิน'],['run','วิ่ง'],['sit','นั่ง'],['loaf','หมอบ'],['sleep','นอนหลับ'],['groom','เลียขน'],['stretch','บิดขี้เกียจ'],['yawn','หาว'],['meow','ร้องเหมียว'],['knead','นวดแป้ง'],['crouch','ซุ่ม'],['jump','กระโดด'],['bat','ตะปบ'],['eat','กินข้าว'],['lookup','เงยหน้า'],['pet','ถูกลูบ'],['held','ถูกอุ้ม']]
 const SLOW={jump:.4,bat:.45,meow:.7,stretch:.9}
+const FUR_V='attribute float shell;attribute float _furlen;varying float vS;varying vec3 vR;varying float vL;\n',FUR_F=`varying float vS;varying vec3 vR;varying float vL;
+float h3(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
+`
+const furry=o=>{                                                  // fur: the skin drawn again a little further out each time, with more and more of it left away
+  const N=20,m=o.material.clone(),geo=new THREE.InstancedBufferGeometry().copy(o.geometry);geo.instanceCount=N;geo.setAttribute('shell',new THREE.InstancedBufferAttribute(Float32Array.from({length:N},(_,i)=>(i+1)/N),1))
+  m.onBeforeCompile=s=>{
+    s.vertexShader=FUR_V+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvS=shell;vR=position;vL=_furlen;transformed+=(normal*shell*.92+vec3(-.62,-.5,0.)*shell*shell*.75)*_furlen;')
+    s.fragmentShader=FUR_F+s.fragmentShader.replace('#include <map_fragment>','if(vL<.012)discard;float hair=n3(vR*34.)*.72+n3(vR*61.+7.)*.28;if(hair<.12+.62*vS)discard;\n#include <map_fragment>\ndiffuseColor.rgb*=mix(.80,1.16,vS);')}
+  const f=new THREE.SkinnedMesh(geo,m);f.bind(o.skeleton,o.bindMatrix);f.frustumCulled=false;o.parent.add(f)}
 const start=()=>{
-  if(!window.THREE||!THREE.GLTFLoader||!window.CAT)return say('โหลดตัวแสดงผล 3D ไม่ได้ ลองเปิดใหม่อีกครั้ง')
+  if(!window.THREE||!THREE.GLTFLoader)return say('โหลดตัวแสดงผล 3D ไม่ได้ ลองเปิดใหม่อีกครั้ง')
   const stage=$('stage');let gl
   try{gl=new THREE.WebGLRenderer({antialias:true,alpha:true})}catch(e){return say('เครื่องนี้เปิดภาพ 3D ไม่ได้')}
   gl.outputEncoding=THREE.sRGBEncoding;gl.setPixelRatio(Math.min(2,devicePixelRatio))
   const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(24,1,.1,100),ctl=new THREE.OrbitControls(cam,gl.domElement)
-  ctl.target.set(.1,2.55,0);cam.position.set(-1,4.4,15);ctl.enablePan=false;ctl.enableDamping=true;ctl.minDistance=7;ctl.maxDistance=24;ctl.maxPolarAngle=1.75;ctl.update()
-  scene.add(new THREE.HemisphereLight(0xffffff,0xd9c9a8,.72));const sun=(x,y,z,i,c)=>{const l=new THREE.DirectionalLight(c,i);l.position.set(x,y,z);scene.add(l)};sun(-5,8,7,.85,0xfff4e4);sun(6,4,5,.22,0xe9f0ff);sun(2,6,-8,.5,0xffffff)
-  // a soft shadow on the floor
-  const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d'),r=g.createRadialGradient(64,64,4,64,64,62);r.addColorStop(0,'rgba(40,20,0,.42)');r.addColorStop(1,'rgba(40,20,0,0)');g.fillStyle=r;g.fillRect(0,0,128,128)
+  ctl.target.set(.05,2.55,0);cam.position.set(-1,4.4,15);ctl.enablePan=false;ctl.enableDamping=true;ctl.minDistance=6;ctl.maxDistance=24;ctl.maxPolarAngle=1.75;ctl.update()
+  scene.add(new THREE.HemisphereLight(0xffffff,0xe6d8c8,.66));const sun=(x,y,z,i,c)=>{const l=new THREE.DirectionalLight(c,i);l.position.set(x,y,z);scene.add(l)};sun(-5,8,7,.78,0xfff6ea);sun(6,4,5,.20,0xe9f0ff);sun(2,6,-8,.45,0xffffff)
+  const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d'),r=g.createRadialGradient(64,64,4,64,64,62);r.addColorStop(0,'rgba(40,20,0,.40)');r.addColorStop(1,'rgba(40,20,0,0)');g.fillStyle=r;g.fillRect(0,0,128,128)
   const shade=new THREE.Mesh(new THREE.PlaneGeometry(6.4,3.8),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthWrite:false}));shade.rotation.x=-Math.PI/2;shade.position.y=.005;scene.add(shade)
-  const bin=atob(CAT),buf=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);delete window.CAT
-  new THREE.GLTFLoader().parse(buf.buffer,'',({scene:cat,animations})=>{
-    const LAYERS=20,skins=[];cat.traverse(o=>{if(o.isMesh){o.frustumCulled=false;if(/^skin/.test(o.material.name))skins.push(o)}})
-    for(const o of skins){                                        // fur: the skin drawn again a little further out each time, with more and more of it left away
-      const m=o.material.clone(),geo=new THREE.InstancedBufferGeometry().copy(o.geometry);geo.instanceCount=LAYERS;geo.setAttribute('shell',new THREE.InstancedBufferAttribute(Float32Array.from({length:LAYERS},(_,i)=>(i+1)/LAYERS),1))
-      m.onBeforeCompile=s=>{
-        s.vertexShader='attribute float shell;attribute float _furlen;varying float vS;varying vec3 vR;varying float vL;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvS=shell;vR=position;vL=_furlen;transformed+=(normal*shell*.92+vec3(-.62,-.5,0.)*shell*shell*.75)*_furlen;')
-        s.fragmentShader=`varying float vS;varying vec3 vR;varying float vL;
-float h3(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
-float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
-`+s.fragmentShader.replace('#include <map_fragment>','if(vL<.012)discard;float hair=n3(vR*34.)*.72+n3(vR*61.+7.)*.28;if(hair<.12+.62*vS)discard;\n#include <map_fragment>\ndiffuseColor.rgb*=mix(.80,1.16,vS);')}
-      const f=new THREE.SkinnedMesh(geo,m);f.bind(o.skeleton,o.bindMatrix);f.frustumCulled=false;o.parent.add(f)
-    }
-    cat.rotation.y=-.35;scene.add(cat);const mix=new THREE.AnimationMixer(cat),clip=Object.fromEntries(animations.map(a=>[a.name,a]));let now,name
-    const play=n=>{if(n===name||!clip[n])return;const a=mix.clipAction(clip[n]);a.reset();a.timeScale=SLOW[n]||1;a.play();if(now)a.crossFadeFrom(now,.22,false);now=a;name=n;shade.visible=n!=='held';for(const b of $('poses').children)b.setAttribute('aria-pressed',b.dataset.p===n)}
-    $('poses').innerHTML=POSES.map(([k,t])=>`<button data-p="${k}" id="p-${k}" aria-pressed="false">${t}</button>`).join('');$('poses').onclick=e=>{const b=e.target.closest('button');if(b)play(b.dataset.p)}
-    $('wait').remove();stage.append(gl.domElement);const still=matchMedia('(prefers-reduced-motion: reduce)').matches
-    const fit=()=>{const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;gl.setSize(w,h,false);cam.aspect=w/h;cam.fov=w/h<1?2*Math.atan(Math.tan(12*Math.PI/180)*1/(w/h))*180/Math.PI:24;cam.updateProjectionMatrix()};const ro=new ResizeObserver(fit);ro.observe(stage);fit()
-    play('sit');mix.update(.01);const clock=new THREE.Clock();gl.setAnimationLoop(()=>{const d=Math.min(.05,clock.getDelta());if(!still||name)mix.update(d);ctl.update();gl.render(scene,cam)});window.viewer={play,cam,ctl,mix}
-  },()=>say('เปิดโมเดลไม่ได้'))
+  const got={};let cur,pose='sit'
+  const press=(box,k)=>{for(const b of $(box).children)b.setAttribute('aria-pressed',b.dataset.k===k)}
+  const play=n=>{pose=n;press('poses',n);shade.visible=n!=='held';if(!cur||cur.name===n||!cur.clip[n])return;const a=cur.mix.clipAction(cur.clip[n]);a.reset();a.timeScale=SLOW[n]||1;a.play();if(cur.now)a.crossFadeFrom(cur.now,.22,false);cur.now=a;cur.name=n}
+  const load=id=>got[id]||(got[id]=new Promise((ok,no)=>{const t=document.createElement('script');t.src=id+'.js';t.onerror=()=>{delete got[id];no()};t.onload=()=>{
+    const bin=atob(window['GLB_'+id.replace('-','_')]),buf=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);delete window['GLB_'+id.replace('-','_')]
+    new THREE.GLTFLoader().parse(buf.buffer,'',({scene:cat,animations})=>{const skin=[];cat.traverse(o=>{if(o.isMesh){o.frustumCulled=false;if(/^skin/.test(o.material.name))skin.push(o)}});if(id==='bualoy-3d')skin.forEach(furry);else skin.forEach(o=>{o.material.roughness=.5})
+      cat.rotation.y=-.35;ok({cat,mix:new THREE.AnimationMixer(cat),clip:Object.fromEntries(animations.map(a=>[a.name,a]))})},no)};document.head.append(t)}))
+  const show=id=>{press('cats',id);$('name').textContent=CATS[id][0];$('about').textContent=CATS[id][1];document.documentElement.dataset.cat=id.split('-')[0];say(cur?'':'กำลังโหลดโมเดล')
+    show.last=id;return load(id).then(k=>{if(show.last!==id)return;if(cur)scene.remove(cur.cat);cur=k;scene.add(k.cat);say('');play(pose);k.mix.update(.01)},()=>say('โหลดแมวตัวนี้ไม่ได้ แตะชื่ออีกครั้ง'))}
+  const chips=(box,list,on)=>{$(box).innerHTML=list.map(([k,t])=>`<button id="${box}-${k}" data-k="${k}" aria-pressed="false">${t}</button>`).join('');$(box).onclick=e=>{const b=e.target.closest('button');if(b)on(b.dataset.k)}}
+  chips('cats',Object.entries(CATS).map(([k,v])=>[k,v[2]]),show);chips('poses',POSES,play);stage.prepend(gl.domElement)
+  const fit=()=>{const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;gl.setSize(w,h,false);cam.aspect=w/h;cam.fov=w/h<1?2*Math.atan(Math.tan(12*Math.PI/180)/(w/h))*180/Math.PI:24;cam.updateProjectionMatrix()};const ro=new ResizeObserver(fit);ro.observe(stage);fit()
+  const clock=new THREE.Clock();gl.setAnimationLoop(()=>{const d=Math.min(.05,clock.getDelta());if(cur)cur.mix.update(d);ctl.update();gl.render(scene,cam)});window.viewer={play,show,cam,ctl};show('bualoy-smooth')
 }
 start()
 }</script>

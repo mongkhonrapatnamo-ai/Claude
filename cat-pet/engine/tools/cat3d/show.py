@@ -1,6 +1,8 @@
-"""Pictures made from a finished pack: an overview of all poses, a moving picture (walk, sit, sleep), and the guide sheets for an
-image AI that redraws the cat as pixel art (same cells as design/cat/guides, so ModelTools.ImportGuideSheets reads the result).
-usage: python3 show.py <pack.auracat> <folder>"""
+"""Pictures made from finished packs.
+python3 show.py poses <pack.auracat> <out.png>                one picture of every pose, with Thai names
+python3 show.py moving <out.gif> <pack.auracat> ...           walking, sitting and sleeping, one row per pack
+python3 show.py guides <pack.auracat> <folder> <name>         guide sheets for an image AI that redraws the cat as pixel art (same cells
+                                                              as design/cat/guides, so ModelTools.ImportGuideSheets reads the result)"""
 import io, json, os, sys, zipfile
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -28,24 +30,29 @@ def overview(m, F, path):
         x, y = 20 + k % C * cw, 20 + k // C * ch; d.rounded_rectangle((x + 6, y + 6, x + cw - 6, y + ch - 6), 22, fill=tone[(k + k // C) % 3]); im.alpha_composite(F[a][BEST[a]], (x + 6, y + 12)); t = THAI[a]; d.text((x + cw / 2 - d.textlength(t, font=f) / 2, y + ch - 50), t, font=f, fill=(47, 42, 51))
     im.convert('RGB').save(path)
 
-def moving(m, F, path, n=48, ms=70):
-    w, h = 288, 200; st = m['animations']['walk']['stride']; G = []; f = font(20)
-    def at(a, t):
+TONES = [((255, 214, 122), (223, 232, 243), (227, 220, 242)), ((186, 226, 214), (252, 231, 200), (223, 232, 243)), ((247, 190, 168), (227, 220, 242), (252, 231, 200)), ((223, 232, 243), (252, 231, 200), (227, 220, 242))]
+
+def moving(path, packs, n=48, ms=70):
+    w, h = 288, 190; G = []; f = font(19); P = [read(p) for p in packs]
+    def at(m, F, a, t):
         d = m['animations'][a]; L = d.get('durations') or [1000 / d['fps']] * d['frames']; t = t * sum(L)
         for i, q in enumerate(L):
             t -= q
             if t < 0: return F[a][i]
         return F[a][-1]
     for i in range(n):
-        im = Image.new('RGBA', (w * 3, h + 34), (223, 232, 243, 255)); d = ImageDraw.Draw(im)
-        for k, c in ((1, (252, 231, 200)), (2, (227, 220, 242))): d.rectangle((k * w, 0, (k + 1) * w, h + 34), fill=c)
-        for k, (a, q) in enumerate((('walk', F['walk'][i % 12]), ('sit', at('sit', i / n)), ('sleep', at('sleep', i / n)))):
-            y = 176; d.line((k * w, y, k * w + w - 1, y), fill=(130, 130, 140), width=2)
-            if k == 0:
-                for j in range(-1, 9): x = j * st - i / 12 * st % st; d.line((x, y, x - 5, y + 7), fill=(130, 130, 140), width=2) if 0 < x < w else None
-            im.alpha_composite(q.crop((0, 10, 288, 210)), (k * w, 0)); t = THAI[a]; d.text((k * w + w / 2 - d.textlength(t, font=f) / 2, h + 1), t, font=f, fill=(47, 42, 51))
+        im = Image.new('RGBA', (w * 3, (h + 30) * len(P)), (255, 255, 255, 255)); d = ImageDraw.Draw(im)
+        for r, (m, F) in enumerate(P):
+            y0 = r * (h + 30); st = m['animations']['walk']['stride']
+            for k, (a, q) in enumerate((('walk', F['walk'][i % 12]), ('sit', at(m, F, 'sit', i / n)), ('sleep', at(m, F, 'sleep', i / n)))):
+                d.rectangle((k * w, y0, (k + 1) * w, y0 + h + 30), fill=TONES[r % 4][k]); y = y0 + 176; d.line((k * w, y, k * w + w - 1, y), fill=(120, 116, 126), width=2)
+                if k == 0:
+                    for j in range(-1, 9):
+                        x = j * st - i / 12 * st % st
+                        if 0 < x < w: d.line((x, y, x - 5, y + 7), fill=(120, 116, 126), width=2)
+                im.alpha_composite(q.crop((0, 10, 288, 200)), (k * w, y0)); t = THAI[a]; d.text((k * w + w / 2 - d.textlength(t, font=f) / 2, y0 + h - 3), t, font=f, fill=(47, 42, 51))
         G.append(im.convert('RGB'))
-    big = Image.new('RGB', (G[0].width, G[0].height * 4)); [big.paste(G[j * n // 4], (0, j * G[0].height)) for j in range(4)]; pal = big.quantize(255, method=Image.Quantize.MEDIANCUT, kmeans=2)
+    big = Image.new('RGB', (G[0].width, G[0].height * 3)); [big.paste(G[j * n // 3], (0, j * G[0].height)) for j in range(3)]; pal = big.quantize(255, method=Image.Quantize.MEDIANCUT, kmeans=1)
     G = [g.quantize(palette=pal, dither=Image.Dither.NONE) for g in G]; G[0].save(path, save_all=True, append_images=G[1:], duration=ms, loop=0, optimize=False, disposal=1)
 
 def guides(m, F, folder, name):
@@ -61,8 +68,10 @@ def guides(m, F, folder, name):
         im.convert('RGB').save(f'{folder}/{name}-{s}.png', optimize=True)
 
 def main():
-    pack, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True); m, F = read(pack); n = m['id']
-    overview(m, F, f'{out}/{n}-poses.png'); moving(m, F, f'{out}/{n}-moving.gif'); guides(m, F, out, n)
-    for f in sorted(os.listdir(out)): print(f, os.path.getsize(f'{out}/{f}') // 1024, 'KB')
+    what, *a = sys.argv[1:]
+    if what == 'poses': overview(*read(a[0]), a[1])
+    elif what == 'moving': moving(a[0], a[1:])
+    elif what == 'guides': os.makedirs(a[1], exist_ok=True); guides(*read(a[0]), a[1], a[2])
+    else: sys.exit(__doc__)
 
 if __name__ == '__main__': main()

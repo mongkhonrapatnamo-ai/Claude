@@ -423,7 +423,9 @@ public class PlayAndDecorTests
     public void Toys_wand_and_furniture_have_pictures()
     {
         var w = NewWorld();
-        foreach (var k in Enum.GetValues<ToyKind>()) Assert.True(Opaque(Sprites.Toy(w.AddToy(k)!, 1.5)) > 50, k.ToString());
+        // Snowballs are rolled, not given: SnowPlayTests.
+        Assert.Null(w.AddToy(ToyKind.Snowball));
+        foreach (var k in Enum.GetValues<ToyKind>().Where(k => k != ToyKind.Snowball)) Assert.True(Opaque(Sprites.Toy(w.AddToy(k)!, 1.5)) > 50, k.ToString());
         Assert.True(Opaque(Sprites.ToyMouse(7, -1)) > 50);
         w.SetCursor(400, 300);
         w.ToggleWand();

@@ -77,6 +77,9 @@ public sealed class Cat
     internal double Odo;
     /// <summary>World units per art pixel for movement and size (K) and for drawing (RenderK; differs only for sprite packs).</summary>
     internal double K, RenderK, Half, Hang;
+    /// <summary>With <see cref="CatWorld.Climbs"/>: leaps still to come in a row, and where the last one began.</summary>
+    internal int Leaps;
+    internal string? LeptFrom;
     /// <summary>How far it reaches to either side of X, nose and tail included (world units).</summary>
     internal double Side;
     /// <summary>How far the mouse has stroked the cat lately, and when it last did.</summary>
@@ -98,6 +101,8 @@ public sealed class Cat
     internal double GrassT = -60, SnowT = -90;
     /// <summary>Snow that has settled on it (0..1), how deep it has dived in (world units), and where it left its last paw print (<see cref="Odo"/>).</summary>
     internal double SnowOn, Sunk, PrintAt;
+    /// <summary>For so long the snow stays on it, whatever it does: a snowball has just hit it.</summary>
+    internal double SnowStay;
     /// <summary>Out of sight in a present with the lid shut.</summary>
     public bool IsHidden => State == CatState.Hide && T > .4 && InBox is { Kind: DecorKind.Gift };
     readonly CatFrame _frame = new();

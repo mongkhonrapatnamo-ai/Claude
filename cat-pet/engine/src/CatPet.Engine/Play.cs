@@ -25,7 +25,7 @@ public sealed partial class CatWorld
     public Toy? AddToy(ToyKind kind, double? x = null)
     {
         // Glass balls off the Christmas tree and the ball that is always out do not take up a place.
-        if (_toys.Count(Counts) >= MaxToys || !Enum.IsDefined(kind)) return null;
+        if (_toys.Count(Counts) >= MaxToys || !Enum.IsDefined(kind) || kind == ToyKind.Snowball) return null;
         Toy t = kind == ToyKind.Yarn ? new Yarn(_nextToy++) : new Toy(kind, _nextToy++);
         t.R = kind switch { ToyKind.Ball => 8, ToyKind.Mouse => 7, ToyKind.Bauble => 7.5, _ => 9 };
         t.Look = kind switch { ToyKind.Bauble => Rng.Next(FestiveShapes.BaubleColors.Length), ToyKind.Ball => BallLook, _ => 0 };
@@ -39,7 +39,7 @@ public sealed partial class CatWorld
         return t;
     }
 
-    static bool Counts(Toy t) => t.Home is null && !t.Kept;
+    static bool Counts(Toy t) => t.Home is null && !t.Kept && t.Kind != ToyKind.Snowball;
 
     public bool RemoveToy(Toy t)
     {
@@ -103,6 +103,8 @@ public sealed partial class CatWorld
         double bd = double.MaxValue;
         foreach (var t in _toys)
         {
+            // Not what the user is building.
+            if (t.Kind == ToyKind.Snowball && (t.Calm > 0 || t.Sits is not null || OnTopOf(t) is not null)) continue;
             double d = Math.Abs(t.X - c.X) + Math.Abs(t.Y - c.Y) * .5 + (t.IsHeld ? 5000 : 0);
             if (d < bd) { bd = d; best = t; }
         }
@@ -113,7 +115,9 @@ public sealed partial class CatWorld
 
     void StepToy(Toy t, double dt)
     {
-        if (t.IsHeld) return;
+        if (t.IsHeld || t.Gone) return;
+        bool snow = t.Kind == ToyKind.Snowball;
+        if (snow && StepSnowball(t, dt)) return;
         bool mouse = t.Kind == ToyKind.Mouse;
         if (mouse)
         {
@@ -154,6 +158,7 @@ public sealed partial class CatWorld
                     ToyKind.Ball => t.Vy > 60 ? -t.Vy * (t == _ptr ? .5 : .72) : 0,
                     ToyKind.Bauble => t.Vy > 90 ? -t.Vy * .45 : 0,
                     ToyKind.Mouse => t.Vy > 200 ? -t.Vy * .15 : 0,
+                    ToyKind.Snowball => SnowballLands(t, t.Vy),
                     _ => t.Vy > 120 ? -t.Vy * .35 : 0,
                 };
                 on = best;
@@ -162,7 +167,8 @@ public sealed partial class CatWorld
         t.On = on;
         if (on is not null && t.Vy == 0 && !(mouse && t.Scurry > 0))
             t.Vx *= Math.Pow(t.Kind switch { ToyKind.Ball => t == _ptr ? .12 : .35, ToyKind.Mouse => .04, _ => .2 }, dt);
-        double wall = t.Kind == ToyKind.Ball ? .8 : .6;
+        double wall = t.Kind == ToyKind.Ball ? .8 : snow ? .3 : .6;
+        if (snow && (t.X < MinX + t.R || t.X > MaxX - t.R) && Math.Abs(t.Vx) > 600) t.Gone = true;
         if (t.X < MinX + t.R) { t.X = MinX + t.R; t.Vx = Math.Abs(t.Vx) * wall; t.Facing = 1; }
         if (t.X > MaxX - t.R) { t.X = MaxX - t.R; t.Vx = -Math.Abs(t.Vx) * wall; t.Facing = -1; }
         var g = GroundAt(t.X);
@@ -177,6 +183,12 @@ public sealed partial class CatWorld
         {
             case ToyKind.Ball:
                 t.Vx = c.Facing * Range(180, 360); t.Vy = -Range(260, 520);
+                break;
+            case ToyKind.Snowball:
+                // A big one only rolls on a little, and grows; a small one may fall apart.
+                bool heavy = t.R > 14 * _scale;
+                t.Vx = c.Facing * (heavy ? Range(60, 130) : Range(130, 260)); t.Vy = heavy ? 0 : -Range(70, 190);
+                if (!heavy && Rng.NextDouble() < .18) { t.Gone = true; c.SnowOn = Math.Max(c.SnowOn, .5); }
                 break;
             case ToyKind.Mouse:
                 t.Vx = c.Facing * Range(160, 300); t.Vy = -Range(60, 160); t.Facing = c.Facing;
@@ -207,17 +219,20 @@ public sealed partial class CatWorld
         {
             d.History.Add((t, x, y));
             while (d.History.Count > 2 && t - d.History[0].T > .1) d.History.RemoveAt(0);
+            if (toy.Kind == ToyKind.Snowball) { MoveSnowball(toy, x, y); return true; }
             toy.X = M.Clamp(x, MinX + toy.R, MaxX - toy.R);
             toy.Y = M.Clamp(y, Top + toy.R, GroundAt(toy.X).Y - toy.R);
             return true;
         }
         _toyDrag = null;
         toy.IsHeld = false; toy.Vx = toy.Vy = 0;
+        if (toy.Kind == ToyKind.Snowball && DropSnowball(toy)) return true;
         if (action != PointerAction.Up || !_toys.Contains(toy)) return true;
         var (vx, vy) = Velocity(d.History);
         bool flick = Math.Abs(x - d.Sx) + Math.Abs(y - d.Sy) < 6;
-        if (flick) { toy.Vx = Range(-80, 80); toy.Vy = -260; }
-        else { toy.Vx = M.Clamp(vx * .7, -1100, 1100); toy.Vy = M.Clamp(vy * .7, -1300, 900); }
+        if (flick) { if (toy.Kind != ToyKind.Snowball) { toy.Vx = Range(-80, 80); toy.Vy = -260; } }
+        // A snowball that is only let go stays there, to build with.
+        else if (toy.Kind != ToyKind.Snowball || vx * vx + vy * vy > 380 * 380) { toy.Vx = M.Clamp(vx * .7, -1100, 1100); toy.Vy = M.Clamp(vy * .7, -1300, 900); }
         if (toy.Kind == ToyKind.Mouse && Math.Abs(toy.Vx) > 5) toy.Facing = toy.Vx > 0 ? 1 : -1;
         InviteToPlay(.6);
         return true;

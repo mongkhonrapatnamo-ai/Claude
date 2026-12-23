@@ -82,6 +82,7 @@ public static class Sprites
     /// <summary>Any toy (yarn, ball, toy mouse). Anchor = the toy's centre (<see cref="Toy.X"/>, <see cref="Toy.Y"/>).</summary>
     public static Sprite Toy(Toy t, double deviceScale = 1) => t.Kind switch
     {
+        ToyKind.Snowball => Snowball(t, deviceScale),
         ToyKind.Ball => Ball(t.R, t.Angle, deviceScale, t.Look),
         ToyKind.Mouse => ToyMouse(t.R, t.Facing, Math.Abs(t.Vx) > 30 ? t.X : 0, deviceScale),
         ToyKind.Bauble => Bauble(t.R, t.Look, t.Angle, deviceScale),
@@ -169,7 +170,74 @@ public static class Sprites
     static readonly Rgb CapC = Rgb.Parse("#ffd34f");
     static readonly (Rgb Main, Rgb Dark, Rgb Light)[] BaubleC =
         [.. FestiveShapes.BaubleColors.Select(c => (Rgb.Parse(c.Main), Rgb.Parse(c.Dark), Rgb.Parse(c.Light)))];
-    static readonly Rgb SnowC = Rgb.Parse("#ffffff"), SnowEdge = Rgb.Parse("#b3c8e8");
+    static readonly Rgb SnowC = Rgb.Parse("#ffffff"), SnowEdge = Rgb.Parse("#b3c8e8"), SoftSnow = Rgb.Parse("#e4eefb");
+
+    /// <summary>A snowman of three rolled balls in the soft look: scarf, carrot, coal and twigs. Anchor = the middle of its foot.</summary>
+    static Sprite SoftSnowman(Decor d, double ds, double time)
+    {
+        double[] r = [d.Balls![0] * d.Pixel, d.Balls[1] * d.Pixel, d.Balls[2] * d.Pixel];
+        var (a, b, h) = DecorShapes.RolledAt(r);
+        double lean = d.Shake * Math.Sin(time * 13) * r[2] * .22, w = Math.Max(r[0], r[1] * 2) + 4, neck = (b + h) / 2 + (r[1] - r[2]) * .42;
+        var (wool, woolDk) = WoolSoft[Math.Abs(d.Tint) % WoolSoft.Length];
+        bool hat = d.Tint % 3 == 1;
+        return Make(-w, -(h + r[2] * (hat ? 2.2 : 1.15) + 3), w, 3, ds, p =>
+        {
+            void Ball(double x, double y, double q)
+            {
+                p.FillCircle(x, y, q + .7, SnowEdge);
+                p.FillEllipse(x, y, q, q, (u, v) =>
+                {
+                    double shade = M.Clamp(((u - x) * .5 + (v - y) * .8) / q * .75 + .1, 0, 1);
+                    return new Rgb((int)M.Lerp(255, 206, shade), (int)M.Lerp(255, 219, shade), (int)M.Lerp(255, 243, shade));
+                });
+            }
+            p.LineWidth = Math.Max(1.4, r[1] * .13);
+            foreach (int s in new[] { -1, 1 })
+            {
+                double x0 = s * r[1] * .8, x1 = s * r[1] * 1.6, y0 = -b - r[1] * .1, y1 = -b - r[1] * .62;
+                p.StrokeLine(x0, y0, x1, y1, Twig);
+                p.StrokeLine(M.Lerp(x0, x1, .68), M.Lerp(y0, y1, .68), M.Lerp(x0, x1, .86), M.Lerp(y0, y1, .68) - r[1] * .42, Twig);
+                p.StrokeLine(M.Lerp(x0, x1, .68), M.Lerp(y0, y1, .68), x1, M.Lerp(y0, y1, .68) + r[1] * .06, Twig);
+            }
+            Ball(0, -a, r[0]); Ball(0, -b, r[1]);
+            foreach (double v in new[] { -.12, .38 }) p.FillCircle(0, -b + v * r[1], Math.Max(1, r[1] * .1), Button);
+            Ball(lean, -h, r[2]);
+            p.LineWidth = r[2] * .46;
+            p.StrokePolyline([(r[2] * .42, -neck + r[2] * .1), (r[2] * .56, -neck + r[2] * .95)], woolDk);
+            p.FillEllipse(lean * .4, -neck, r[2] * .98, r[2] * .32, wool);
+            p.FillEllipse(lean * .4, -neck + r[2] * .12, r[2] * .8, r[2] * .13, woolDk, .5);
+            double e = Math.Max(1, r[2] * .115), fy = -h - r[2] * .14;
+            p.FillCircle(lean - r[2] * .34, fy, e, Button); p.FillCircle(lean + r[2] * .34, fy, e, Button);
+            p.FillPolygon([(lean - r[2] * .05, fy + r[2] * .12), (lean + r[2] * .52, fy + r[2] * .3), (lean - r[2] * .05, fy + r[2] * .42)], CarrotSoft);
+            p.LineWidth = Math.Max(.8, r[2] * .09);
+            p.StrokeArc(lean, fy + r[2] * .4, r[2] * .3, .5, 2.4, Button);
+            foreach (int s in new[] { -1, 1 }) p.FillEllipse(lean + s * r[2] * .58, fy + r[2] * .3, r[2] * .14, r[2] * .09, Blush, .7);
+            if (!hat) return;
+            double hy = -h - r[2] * .58;
+            p.FillPolygon([(lean - r[2] * .72, hy), (lean - r[2] * .5, hy - r[2] * .85), (lean, hy - r[2] * 1.15), (lean + r[2] * .5, hy - r[2] * .85), (lean + r[2] * .72, hy)], wool);
+            p.LineWidth = r[2] * .34; p.StrokeLine(lean - r[2] * .68, hy, lean + r[2] * .68, hy, SnowC);
+            p.FillCircle(lean, hy - r[2] * 1.2, r[2] * .24, SnowC);
+        });
+    }
+
+    static readonly (Rgb Main, Rgb Dark)[] WoolSoft = [(Rgb.Parse("#e8747c"), Rgb.Parse("#c9545f")), (Rgb.Parse("#58b487"), Rgb.Parse("#3f9069")), (Rgb.Parse("#6c9fe6"), Rgb.Parse("#4c7dc4"))];
+    static readonly Rgb Twig = Rgb.Parse("#6b4a3a"), Button = Rgb.Parse("#4a4f63"), CarrotSoft = Rgb.Parse("#f28b3c"), Blush = Rgb.Parse("#f5a9b4");
+
+    /// <summary>A snowball in the look of the snow it was rolled from. Anchor = centre.</summary>
+    static Sprite Snowball(Toy t, double deviceScale)
+    {
+        if (!(deviceScale > 0)) deviceScale = 1;
+        if (t.Look == (int)SnowStyle.Soft)
+            return Make(-t.R - 2, -t.R - 2, t.R + 2, t.R + 2, deviceScale, p =>
+            {
+                p.FillCircle(0, 0, t.R + .8, SnowEdge); p.FillCircle(0, 0, t.R, SoftSnow); p.FillCircle(-t.R * .12, -t.R * .16, t.R * .8, SnowC);
+                for (int i = 0; i < 3; i++) p.FillCircle(Math.Cos(t.Angle + i * 2.1) * t.R * .5, Math.Sin(t.Angle + i * 2.1) * t.R * .5, t.R * .09, SoftSnow);
+            });
+        var c = FestiveShapes.Snowball(t.R / t.Px, t.Angle);
+        var s = c.ToSprite(t.Px * deviceScale);
+        // The canvas counts from the foot; the ball from its middle.
+        return new Sprite { Pixels = s.Pixels, Width = s.Width, Height = s.Height, AnchorX = s.AnchorX, AnchorY = s.AnchorY - (c.H - 2) / 2 * t.Px * deviceScale };
+    }
 
     /// <summary>The grey toy mouse with a pink tail, facing ±1. <paramref name="wiggle"/> (any changing number) swings the tail. Anchor = centre.</summary>
     public static Sprite ToyMouse(double r, int facing, double wiggle = 0, double deviceScale = 1) => Make(-r * 2.8, -r * 1.1, r * 2.8, r + 2, deviceScale, p =>
@@ -227,7 +295,7 @@ public static class Sprites
     /// </summary>
     public static Sprite DecorBack(Decor d, double deviceScale = 1, double time = 0)
     {
-        var s = DecorShapes.Back(d, time).ToSprite(d.Pixel * deviceScale);
+        var s = d is { Balls: not null, Soft: true } ? SoftSnowman(d, deviceScale > 0 ? deviceScale : 1, time) : DecorShapes.Back(d, time).ToSprite(d.Pixel * deviceScale);
         d.World?.Snow.Fit(d, s, deviceScale, front: false);
         return s;
     }

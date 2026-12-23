@@ -309,6 +309,75 @@ internal static class FestiveShapes
         return c;
     }
 
+    /// <summary>One ball of snow with light from the top left. The specks turn with it when it rolls.</summary>
+    static void Ball(DecorShapes.Canvas c, double cx, double cy, double r, double angle)
+    {
+        for (int y = (int)Math.Floor(cy - r); y <= cy + r; y++)
+            for (int x = (int)Math.Floor(cx - r); x <= cx + r; x++)
+            {
+                double u = (x + .5 - cx) / r, v = (y + .5 - cy) / r, d = u * u + v * v;
+                if (d > 1) continue;
+                double light = -u * .55 + v * .75;
+                c.Set(x, y, light > .2 || d < .12 ? SnowHi : light > -.45 ? Snow : SnowDk);
+            }
+        for (int i = 0; i < 4; i++)
+        {
+            double a = -angle + i * 1.7, q = r * (.3 + .14 * i);
+            c.Set((int)Math.Floor(cx + Math.Cos(a) * q), (int)Math.Floor(cy + Math.Sin(a) * q), i % 2 == 0 ? SnowDk : Snow);
+        }
+    }
+
+    /// <summary>A snowball of <paramref name="r"/> decor pixels.</summary>
+    public static DecorShapes.Canvas Snowball(double r, double angle)
+    {
+        int n = 2 * (int)Math.Ceiling(r) + 2;
+        var c = new DecorShapes.Canvas(n, n);
+        Ball(c, 0, n / 2, r, angle);
+        c.AddOutline();
+        return c;
+    }
+
+    static readonly (uint Main, uint Dark)[] Woolly = [(Scarf, ScarfDk), (Hex("#2fa36b"), Hex("#1f7a4f")), (Hex("#4f8fe0"), Hex("#2f66b0"))];
+
+    /// <summary>A snowman of three balls the user has rolled, with a hat and scarf in one of three colours.</summary>
+    public static DecorShapes.Canvas Rolled(double[] r, int tint, double time, double shake)
+    {
+        var (a, b, h) = DecorShapes.RolledAt(r);
+        var (wool, woolDk) = Woolly[Math.Abs(tint) % Woolly.Length];
+        var c = new DecorShapes.Canvas(2 * (int)Math.Ceiling(Math.Max(r[0], r[1] + 6)) + 4, (int)Math.Ceiling(DecorShapes.RolledHeight(r)) + 3);
+        int lean = (int)Math.Round(shake * Math.Sin(time * 13) * 1.4), mid = (int)Math.Round(b), top = (int)Math.Round(h), w = Math.Max(2, (int)Math.Round(r[2]));
+        // Twigs for arms, behind the middle ball.
+        foreach (int s in new[] { -1, 1 })
+        {
+            int from = (int)Math.Round(r[1] * .8);
+            for (int i = 0; i < 6; i++) c.Set(s > 0 ? from + i : -from - 1 - i, mid + 1 + i * 2 / 3, Stick);
+            c.Set(s > 0 ? from + 4 : -from - 5, mid + 5, Stick);
+        }
+        Ball(c, 0, a, r[0], 0); Ball(c, 0, b, r[1], 1); Ball(c, lean, h, r[2], 2);
+        c.Set(0, mid + 1, Coal); c.Set(0, mid - 2, Coal);
+        // The scarf between body and head, one end hanging down.
+        int neck = (int)Math.Round((b + r[1] * .82 + h - r[2] * .82) / 2);
+        c.Rect(-w, neck - 1, w + 1, neck + 1, wool); c.Rect(-w, neck - 1, w + 1, neck, woolDk);
+        c.Rect(1, neck - 5, 3, neck - 1, wool); c.Set(2, neck - 5, woolDk);
+        c.Set(lean - 2, top + 1, Coal); c.Set(lean + 1, top + 1, Coal);
+        c.Rect(lean, top - 1, lean + 3, top, Carrot); c.Set(lean, top - 1, CarrotDk);
+        // A knitted hat with a pompom, or a top hat.
+        int brim = (int)Math.Round(h + r[2] * .55);
+        if (tint % 3 == 1)
+        {
+            c.Rect(lean - w, brim, lean + w + 1, brim + 1, Hat); c.Rect(lean - w + 2, brim + 1, lean + w - 1, brim + 5, Hat);
+            c.Rect(lean - w + 2, brim + 1, lean + w - 1, brim + 2, wool); c.Rect(lean - w + 3, brim + 2, lean - w + 4, brim + 5, HatHi);
+        }
+        else
+        {
+            c.Rect(lean - w + 1, brim, lean + w, brim + 1, SnowHi); c.Rect(lean - w + 1, brim + 1, lean + w, brim + 3, wool);
+            c.Rect(lean - w + 2, brim + 3, lean + w - 1, brim + 4, wool); c.Rect(lean + w - 2, brim + 1, lean + w, brim + 2, woolDk);
+            c.Rect(lean - 1, brim + 4, lean + 1, brim + 6, SnowHi);
+        }
+        c.AddOutline();
+        return c;
+    }
+
     // ------------------------------------------------------------------ fairy lights on a cable
 
     /// <summary>One drop of the light cable is this wide, in light pixels.</summary>

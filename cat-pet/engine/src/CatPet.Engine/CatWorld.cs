@@ -333,6 +333,8 @@ public sealed partial class CatWorld
                     }
                 }
                 if (_toyDrag is not null) ToyPointer(PointerAction.Cancel, x, y, t);
+                if (_manDrag is not null) SnowmanPointer(PointerAction.Cancel, x, y);
+                _wipe = null;
                 var c = HitTest(x, y);
                 if (c is not null)
                 {
@@ -341,7 +343,8 @@ public sealed partial class CatWorld
                     c.TagTime = 2;
                     return true;
                 }
-                if (GrabToy(x, y, isTouch, t)) return true;
+                if (GrabToy(x, y, isTouch, t) || GrabSnowman(x, y, isTouch)) return true;
+                if (HitTestSnow(x, y, isTouch) is { } snow) { StartWipe(snow, x, t); return true; }
                 if (Laser.On) { Laser.Visible = true; Laser.X = x; Laser.Y = y; }
                 return false;
             }
@@ -349,6 +352,8 @@ public sealed partial class CatWorld
             {
                 if (Laser.On && _drag is null) { Laser.Visible = true; Laser.X = x; Laser.Y = y; }
                 if (_toyDrag is not null) return ToyPointer(action, x, y, t);
+                if (_manDrag is not null) { SnowmanPointer(action, x, y); return true; }
+                if (_wipe is not null) { Wipe(action, x, y, t); return true; }
                 if (_drag is null) return false;
                 _drag.History.Add((t, x, y));
                 while (_drag.History.Count > 2 && t - _drag.History[0].T > .1) _drag.History.RemoveAt(0);
@@ -370,6 +375,8 @@ public sealed partial class CatWorld
             {
                 if (Laser.On && isTouch) Laser.Visible = false;
                 if (_toyDrag is not null) return ToyPointer(action, x, y, t);
+                if (_manDrag is not null) { SnowmanPointer(action, x, y); return true; }
+                if (_wipe is not null) { Wipe(action, x, y, t); return true; }
                 var d = _drag;
                 _drag = null;
                 if (d is null) return false;
@@ -554,6 +561,7 @@ public sealed partial class CatWorld
         foreach (var c in _cats.ToArray()) StepCat(c, dt);
         UpdateMischief(dt);
         UpdateBall(dt);
+        UpdateSnowPlay(dt);
         StepWand(dt);
         UpdateMeals(dt);
         UpdateGrass(dt);

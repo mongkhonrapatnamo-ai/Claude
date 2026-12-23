@@ -111,6 +111,11 @@ public enum CatEventKind
     /// show the user a Stop button (<see cref="Mischief.Closing"/>, <see cref="Mischief.Stop"/>).
     /// </summary>
     PrankWarning,
+    /// <summary>
+    /// The user's hand packs, stacks or breaks snow: a tick to feel or a crunch to hear, as strong as <see cref="CatEvent.Pitch"/>
+    /// (0..1; 1 = a snowman is done). There is no cat in this one.
+    /// </summary>
+    Snow,
     /// <summary>A cat has pressed <see cref="CatEvent.Target"/>: do now what that button does (close = ask the window to close, never kill it).</summary>
     Prank,
 }
@@ -137,6 +142,8 @@ public enum ToyKind
     Mouse,
     /// <summary>A glass ball off the Christmas tree (ลูกบอลประดับต้นคริสต์มาส). It hangs itself back on the tree after a while.</summary>
     Bauble,
+    /// <summary>A snowball the user has rolled (ก้อนหิมะ). <see cref="CatWorld.AddToy"/> does not make these; see <see cref="CatWorld.SnowPlay"/>.</summary>
+    Snowball,
 }
 
 /// <summary>A toy on the desktop: centre (X, Y), radius R, rolling angle. Cats bat it; the user can pick it up and throw it.</summary>
@@ -165,6 +172,10 @@ public class Toy
     internal Decor? Home;
     internal int HomeIndex;
     internal double Left;
+    /// <summary>A snowball: the one it rests on, the one it is held over, seconds in which cats leave it alone, and that it has broken.</summary>
+    internal Toy? Sits, Onto;
+    internal double Calm, Px = 3;
+    internal bool Gone;
 }
 
 /// <summary>The ball of yarn from <see cref="CatWorld.ToggleYarn"/> (one of <see cref="CatWorld.Toys"/>).</summary>
@@ -225,8 +236,17 @@ public sealed class Decor
     public double Y { get; internal set; }
     /// <summary>World units per decor pixel (3 × the world's size setting).</summary>
     public double Pixel { get; internal set; } = 3;
-    public double Width => DecorShapes.Size(Kind).W * Pixel;
-    public double Height => DecorShapes.Size(Kind).H * Pixel;
+    public double Width => (Balls is { } b ? 2 * b[0] + 2 : DecorShapes.Size(Kind).W) * Pixel;
+    public double Height => (Balls is { } b ? DecorShapes.RolledHeight(b) : DecorShapes.Size(Kind).H) * Pixel;
+    /// <summary>A snowman the user has built. It is not part of the saved layout, and melts when the snow is turned off.</summary>
+    public bool IsRolled => Balls is not null;
+    /// <summary>Its balls from the bottom up, as radii in decor pixels, how big the lowest was at first, and which hat and scarf it has.</summary>
+    internal double[]? Balls;
+    internal double Whole, Vy, PokeT;
+    internal int Tint, Pokes;
+    internal bool Soft;
+    /// <summary>In the user's hand or falling, and falling.</summary>
+    internal bool Aloft, Falls;
     /// <summary>The cat inside (box) or on the cushion (bed), if any.</summary>
     public Cat? Occupant { get; internal set; }
     /// <summary>1 right after a cat swats the grass or the tree, fading to 0. <see cref="Sprites.DecorBack"/> draws it.</summary>

@@ -22,6 +22,10 @@ internal static class DecorShapes
         _ => (16, 21),
     };
 
+    /// <summary>A snowman the user has built: the middle of each ball above the floor, and its height with the hat on.</summary>
+    public static (double A, double B, double C) RolledAt(double[] r) => (r[0], r[0] + (r[0] + r[1]) * .8, r[0] + (r[0] + 2 * r[1] + r[2]) * .8);
+    public static double RolledHeight(double[] r) => RolledAt(r).C + r[2] + 4;
+
     /// <summary>Shelves a cat can stand on: (x0, x1, height). The cat tree's go up in steps of 30 so a cat fits under the next.</summary>
     public static (int X0, int X1, int Y)[] Shelves(DecorKind k) => k switch
     {
@@ -175,7 +179,7 @@ internal static class DecorShapes
     {
         DecorKind.XmasTree => FestiveShapes.Tree(time, d.Shake, d.Fallen, front: false),
         DecorKind.Gift => FestiveShapes.Gift(time, d.Shake, d.Open, front: false),
-        _ => Back(d.Kind, time, d.Shake),
+        _ => d.Balls is { } b ? FestiveShapes.Rolled(b, d.Tint, time, d.Shake) : Back(d.Kind, time, d.Shake),
     };
 
     /// <summary>The part of it in front of a cat inside.</summary>
@@ -234,7 +238,7 @@ public sealed partial class CatWorld
     /// </summary>
     public Decor? AddDecor(DecorKind kind, double? x = null, string? id = null)
     {
-        if (_decor.Count(d => !IsSeasonal(d.Id)) >= MaxDecor && !(id is not null && IsSeasonal(id)) || !Enum.IsDefined(kind)) return null;
+        if (_decor.Count(d => !IsSeasonal(d.Id) && !d.IsRolled) >= MaxDecor && !(id is not null && IsSeasonal(id)) || !Enum.IsDefined(kind)) return null;
         if (id is null || !DecorId.IsMatch(id) || _decor.Any(d => d.Id == id))
         {
             do id = "d" + _nextDecor++; while (_decor.Any(d => d.Id == id));
@@ -284,7 +288,7 @@ public sealed partial class CatWorld
     }
 
     /// <summary>The layout to save (ids, kinds, places).</summary>
-    public IReadOnlyList<DecorPlacement> SaveDecor() => _decor.Select(d => new DecorPlacement(d.Id, d.Kind, Math.Round(d.X, 1))).ToList();
+    public IReadOnlyList<DecorPlacement> SaveDecor() => _decor.Where(d => !d.IsRolled).Select(d => new DecorPlacement(d.Id, d.Kind, Math.Round(d.X, 1))).ToList();
 
     /// <summary>Replaces the furniture with a saved layout. Unknown kinds and bad places are skipped; at most <see cref="MaxDecor"/>.</summary>
     public void LoadDecor(IEnumerable<DecorPlacement>? items)
@@ -379,7 +383,7 @@ public sealed partial class CatWorld
         var g = GroundAt(dec.X);
         double half = dec.Width / 2;
         dec.X = g.EdgeX1 - g.EdgeX0 > 2 * half ? M.Clamp(dec.X, g.EdgeX0 + half, g.EdgeX1 - half) : (g.EdgeX0 + g.EdgeX1) / 2;
-        dec.Y = g.Y;
+        dec.Y = dec.Aloft ? Math.Min(dec.Y, g.Y) : g.Y;
         dec.Monitor = g.Monitor;
         var shelves = DecorShapes.Shelves(dec.Kind);
         for (int i = 0; i < shelves.Length; i++)

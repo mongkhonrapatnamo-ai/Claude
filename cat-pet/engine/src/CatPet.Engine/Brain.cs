@@ -40,7 +40,7 @@ public sealed partial class CatWorld
         double calm = ReducedMotion ? .4 : 1;
         bool inBox = c.InBox is not null;
         var cur = c.PlatformId is null ? null : Plat(c.PlatformId);
-        bool onDecor = cur?.Decor is not null;
+        bool onDecor = cur?.Decor is not null, perch = cur is { Decor: null } && cur.Width < c.Half * 3;
         var o = new List<(CatState S, double W, Action? Go)>();
         void Add(CatState s, double w, Action? go = null)
         {
@@ -48,6 +48,7 @@ public sealed partial class CatWorld
             if (w <= 0) return;
             if (go is null && s == c.State) w *= .3;
             if (go is null && inBox && InBoxOk(s)) w *= 2.5; // a cat in a box likes to stay a while
+            if (perch && s is CatState.Walk or CatState.Run or CatState.Hunt or CatState.Stretch) w *= .1; // no room for that on an icon
             o.Add((s, w, go));
         }
         Add(CatState.Sleep, Math.Pow((100 - n.Energy) / 100, 1.5) * 4 * (.5 + P.Lazy) * (_night ? 2 : 1));
@@ -58,9 +59,9 @@ public sealed partial class CatWorld
         Add(CatState.Meow, .5 * P.Talk + (n.Food < 30 ? 1.2 * P.Talk + .4 : 0));
         Add(CatState.Knead, .3 * P.Cuddle * (n.Love > 50 ? 1 : .4));
         Add(CatState.Hunt, .35 * P.Play * (n.Energy > 35 ? 1 : .2) * calm);
-        if ((c.PlatformId is null || onDecor) && !inBox && UpTargets(c).Count > 0)
-            Add(CatState.JumpUp, (onDecor ? 1.1 : .55) * P.Curious * (n.Energy > 30 ? 1 : .3) * calm);
-        if (c.PlatformId is not null) Add(CatState.JumpDown, onDecor ? .3 : .6);
+        if ((c.PlatformId is null || onDecor || Climbs) && !inBox && UpTargets(c).Count > 0)
+            Add(CatState.JumpUp, (Climbs && !onDecor ? 1.9 : onDecor ? 1.1 : .55) * P.Curious * (n.Energy > 30 ? 1 : .3) * calm);
+        if (c.PlatformId is not null) Add(CatState.JumpDown, onDecor ? .3 : Climbs ? .22 : .6);
         else if (!inBox && DownSide(c) != 0) Add(CatState.JumpDown, .15 * calm);
         if (Bowl is { Food: > 0 }) Add(CatState.Eat, Math.Pow((100 - n.Food) / 100, 1.2) * 5);
         if (_toys.Count > 0) Add(CatState.Play, ((100 - n.Fun) / 100 + .2) * 3 * P.Play * (n.Energy > 20 ? 1 : .2));
@@ -87,7 +88,18 @@ public sealed partial class CatWorld
         SetState(c, CatState.Sit);
     }
 
-    /// <summary>Higher surfaces within jumping range that overlap (roughly) the cat's current span.</summary>
+    /// <summary>
+    /// Cats go on from one platform to the next, up, down and across, instead of only coming back down: for a screen full of small ones,
+    /// such as the icons on a phone.
+    /// </summary>
+    public bool Climbs { get; set; }
+    /// <summary>With <see cref="Climbs"/>: the highest leap, and the widest gap between two platforms.</summary>
+    const double Leap = 178, Gap = 92;
+
+    /// <summary>
+    /// Higher surfaces within jumping range that overlap (roughly) the cat's current span. With <see cref="Climbs"/> also those beside it
+    /// and a little lower.
+    /// </summary>
     List<Span> UpTargets(Cat c)
     {
         var cur = SurfOf(c);
@@ -96,6 +108,16 @@ public sealed partial class CatWorld
         {
             if (s == cur) continue;
             double rise = cur.Y - s.Y;
+            if (Climbs && s.Decor is null)
+            {
+                double gap = Math.Max(s.EdgeX0 - cur.EdgeX1, cur.EdgeX0 - s.EdgeX1);
+                if (s.IsGround || rise > Math.Min(Leap, MaxJumpUp) || rise < -Leap * .6 || gap > Gap || (gap < 0 && Math.Abs(rise) < 30) || s.Width < 40) continue;
+                // Far across and far up at once is too much.
+                if (gap > 0 && gap / Gap + Math.Max(0, rise) / Leap > 1.35) continue;
+                list.Add(s);
+                continue;
+            }
+            if (s.Decor is not null && !cur.IsGround && cur.Decor is null) continue;
             if (s.Decor is { } dec)
             {
                 // Furniture is climbed one shelf at a time; a bed is a small hop.
@@ -168,7 +190,16 @@ public sealed partial class CatWorld
             case CatState.JumpUp:
             {
                 var ts = UpTargets(c);
-                if (ts.Count == 0) { d.No = true; break; }
+                if (ts.Count == 0) { d.No = true; c.Leaps = 0; break; }
+                if (Climbs)
+                {
+                    // Often several leaps one after the other, right across the screen, and not straight back.
+                    d.LookUp = c.Leaps > 0;
+                    c.Leaps = c.Leaps > 0 ? c.Leaps - 1 : Rng.NextDouble() < .6 ? Rng.Next(2, 6) : 0;
+                    if (ts.Count > 1) ts.RemoveAll(s => s.Id == c.LeptFrom);
+                    c.LeptFrom = SurfOf(c).Id;
+                    if (c.Leaps > 0) c.After = CatState.JumpUp;
+                }
                 d.Target = ts[Rng.Next(ts.Count)].Id;
                 break;
             }
@@ -294,7 +325,7 @@ public sealed partial class CatWorld
             case CatState.JumpUp:
             {
                 if (d.No || FindSpan(d.Target) is not { } w) return true;
-                double tx = M.Clamp(c.X, w.EdgeX0 + 24, w.EdgeX1 - 24);
+                double tx = w.Width > 48 ? M.Clamp(c.X, w.EdgeX0 + 24, w.EdgeX1 - 24) : (w.EdgeX0 + w.EdgeX1) / 2;
                 if (d.Jumped) return false;
                 if (!d.At)
                 {
@@ -303,7 +334,7 @@ public sealed partial class CatWorld
                     return false;
                 }
                 c.Facing = (w.EdgeX0 + w.EdgeX1) / 2 > c.X ? 1 : -1;
-                if (c.T > .4)
+                if (c.T > (Climbs && d.LookUp ? .16 : .4))
                 {
                     d.Jumped = true;
                     double inset = Math.Min(24, w.Width * .3), rise = c.Y - w.Y;

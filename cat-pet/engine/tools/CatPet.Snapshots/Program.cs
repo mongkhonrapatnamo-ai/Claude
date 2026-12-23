@@ -13,6 +13,21 @@ if (args.Length > 0 && args[0] == "--outfits") { OutfitTool.Write(args[1], args[
 if (args.Length > 0 && args[0] == "--xmas-art") { XmasArt.Write(args[1], args[2]); return; }
 if (args.Length > 0 && args[0] == "--xmas") { XmasScene.Write(args[1], args[2], args.Length > 3 ? args[3] : null); return; }
 if (args.Length > 0 && args[0] == "--mischief") { MischiefScene.Write(args[1], args[2], args[3]); return; }
+if (args.Length > 0 && args[0] == "--thumbs")
+{
+    // A sitting cat of each model in its own colours, for a list of models.
+    Directory.CreateDirectory(args[1]);
+    foreach (var file in args[2..])
+    {
+        var pack = ModelPack.LoadZip(file);
+        var world = new CatWorld(1); world.Models.Add(pack);
+        var cat = world.AddCat(Desk.Moji(pack), 500); world.Force(cat, CatState.Sit); cat.Facing = 1;
+        for (int i = 0; i < 20; i++) world.Step(.02);
+        var f = cat.Render(1.5);
+        var sheet = new Sheet(f.Width, f.Height); sheet.Blit(f.Pixels, f.Width, f.Height, 0, 0); sheet.Save(Path.Combine(args[1], pack.Id + ".png"));
+    }
+    return;
+}
 if (args.Length > 0 && args[0] == "--reel") { ReelScene.Write(args[1], args[2]); return; }
 if (args.Length > 0 && args[0] == "--eat") { ReelScene.WriteEat(args[1], args[2]); return; }
 if (args.Length > 0 && args[0] == "--grass") { ReelScene.WriteGrass(args[1], args[2]); return; }

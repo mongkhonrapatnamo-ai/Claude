@@ -47,5 +47,6 @@ dotnet publish -c Release -p:AndroidSdkDirectory=$ANDROID_HOME -p:JavaSdkDirecto
 
 - **ห้าม commit ไฟล์กุญแจ** (`.gitignore` กัน `*.keystore` และ `*.jks` ไว้แล้ว) กุญแจหายแล้วจะอัปเดตทับไม่ได้ ต้องถอนแอปก่อน
 - ดูว่าแมวทำอะไรอยู่และใช้เวลาวาดเท่าไร: `adb shell setprop log.tag.Mewander DEBUG` ก่อนปล่อยแมว แล้ว `adb logcat -s Mewander:D`
+- แจกไฟล์ให้คนอื่นติดตั้งเอง: กฎใหม่ของ Google ที่นักพัฒนาต้องลงทะเบียน เริ่ม 30 ก.ย. 2026 ในไทย แต่ยังใช้เฉพาะแอปที่ลงผ่านร้านที่เข้าร่วม และจะขยายในปี 2027 (บัญชีแจกจำกัด 50 เครื่องสมัครฟรี: https://developer.android.com/developer-verification)
 - ภาพไอคอนและภาพโมเดลทำใหม่ด้วย `tools/make_art.py`
 - ชื่อแพ็กเกจ `app.mewander.cat` รองรับ Android 8 ขึ้นไป

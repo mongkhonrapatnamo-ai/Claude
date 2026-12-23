@@ -91,6 +91,10 @@ def tail_pos(P, s):
     return t, np.sqrt(((P - a - t[:, None] * ab) ** 2).sum(1))
 
 
+def on_tail(t, r, s):
+    """Points on the tail, not on the rump behind it."""
+    return (t > .02) & (r < np.interp(t, np.linspace(0, 1, len(s.tail_r)), s.tail_r) * 1.18 + .06)
+
 def paint(P, part, s):
     """(colour 0..1 sRGB, group) at the points P of a part's skin ('body' or 'head', head points around the head's centre)."""
     c = s.coat; n = len(P)
@@ -153,7 +157,7 @@ def pattern_cream(P, W, part, s, fine):
         cap = step(-.10, .30, z - .30 - .55 * np.clip(x, 0, 1) + .25 * np.clip(y - .25, 0, 1) + fine * .06)
         up = (P * V(1, 1, 1))[:, 2]; ear = step(.55, .85, up - .1 * np.abs(P[:, 1]))
         return np.maximum(cap * .8, ear), step(-.05, .12, .10 - z + .30 * np.clip(x, 0, 1) - y * .25 + fine * .04) * step(-.2, .3, x), inner_ear(P, s)
-    t, r = tail_pos(W, s); tail = (t > 0) & (r < .5)
+    t, r = tail_pos(P, s); tail = on_tail(t, r, s)
     top = step(1.62, 2.10, z + fine * .10) * step(1.0, .3, x)
     return np.where(tail, step(.0, .25, t + fine * .05), top * .75), np.maximum(step(.35, .75, x + .25 * (1.6 - z) + fine * .05), step(.50, .36, z + fine * .03)) * ~tail, None
 
@@ -164,5 +168,5 @@ def pattern_siamese(P, W, part, s, fine):
         d = np.sqrt(((x - 1.02) / .72) ** 2 + (y / .66) ** 2 + ((z + .16) / .66) ** 2)
         q = P.copy(); q[:, 1] = np.abs(q[:, 1]); up = (q - s.ear_c) @ (s.ear_up / np.linalg.norm(s.ear_up))
         return np.maximum(step(1.12, .72, d + fine * .06), step(.10, .42, up + fine * .05) * (q[:, 1] > .25)), np.zeros(len(P)), inner_ear(P, s)
-    t, r = tail_pos(W, s); tail = (t > -.02) & (r < .4)
+    t, r = tail_pos(P, s); tail = on_tail(t, r, s)
     return np.where(tail, step(-.02, .22, t + fine * .03), step(1.22, .62, z + fine * .05)), np.zeros(len(P)), None

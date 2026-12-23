@@ -57,7 +57,7 @@ def hang(s):
     for n, sy in (('L', 1), ('R', -1)):
         p.foot('f' + n, at=(k['fx'], sy * s.fpaw[1] * .92, k['fz']), r=(-52, 0, 0)); p.foot('h' + n, at=(k['hx'], sy * s.hpaw[1] * .9, k['hz']), r=(-58, sy * 6, 0))
         p.feet['h' + n]['bend'] = (1, 0, .4); p.feet['f' + n]['bend'] = (-.3, 0, -1)
-    p.ears = dict(L=(16, 14), R=(16, 14)); p.tail_curve((-64, -88, -80, -40, 14), (0, 0, 0, 0, 0)); return p
+    p.ears = dict(L=(16, 14), R=(16, 14)); p.tail_curve((-62, -74, -40, 10, 52), (0, 0, 0, 0, 0)); return p
 
 
 # ---------------------------------------------------------------- moving pictures
@@ -170,8 +170,8 @@ def f_jump(s, i, n):
         p = low(s); p.hips = p.hips + V(-.12, 0, -.16); p.hips_r = (10, 0, 0); p.spine_r = (14, 0, 0); p.chest_r = (16, 0, 0); p.head = p.head + V(-.10, 0, .10); p.head_r = (20, FACE, 0); p.ears = dict(L=(14, 0), R=(14, 0)); p.tail_curve((-14, -8, 0, 8, 16), (0, -6)); return p
     p = stand(s); p.yaw = -16; p.wide = 1.04
     pitch, lift, f, h, fa, ha, tail = ((36, .52, (.62, .98), (-.52, -.16), 24, -58, (-34, -26, -14, -4, 6)), (4, .55, (.62, .60), (-.55, .42), 8, -52, (22, 30, 34, 34, 30)), (-26, .62, (.50, .02), (-.20, .62), -24, -30, (52, 66, 74, 78, 76)))[i - 1]
-    p.hips = V(0, 0, lift - .25 * math.sin(math.radians(pitch))); p.hips_r = (pitch, 0, 0); p.spine_r = (pitch, 0, 0); p.chest_r = (pitch * .85, 0, 0); p.neck_r = (pitch * .3, FACE * .3, 0); p.head = V(.10, 0, -.04); p.head_r = (pitch * .42, FACE + 2, 0)
-    for n_, sy in (('L', 1), ('R', -1)): p.foot('f' + n_, by=(f[0] + .10 * sy, 0, f[1] + .06 * sy), r=(fa, 0, 0)); p.foot('h' + n_, by=(h[0] - .08 * sy, 0, h[1] + .05 * sy), r=(ha, 0, 0))
+    dz = k.get('dz', 0) if i == 1 else 0; p.hips = V(0, 0, lift + dz - .25 * math.sin(math.radians(pitch))); p.hips_r = (pitch, 0, 0); p.spine_r = (pitch, 0, 0); p.chest_r = (pitch * .85, 0, 0); p.neck_r = (pitch * .3, FACE * .3, 0); p.head = V(.10, 0, -.04); p.head_r = (pitch * .42, FACE + 2, 0)
+    for n_, sy in (('L', 1), ('R', -1)): p.foot('f' + n_, by=(f[0] + .10 * sy, 0, f[1] + dz + .06 * sy), r=(fa, 0, 0)); p.foot('h' + n_, by=(h[0] - .08 * sy, 0, h[1] + dz * .6 + .05 * sy), r=(ha, 0, 0))
     p.ears = dict(L=(20, 0), R=(20, 0)) if i == 1 else dict(L=(8, 0), R=(8, 0)); p.tail_curve(tail, (0, -4)); return p
 
 def f_bat(s, i, n):
@@ -181,11 +181,12 @@ def f_bat(s, i, n):
     p.tail_curve((10, 14, 24, 40, 56), (0, -4, -8, -10, -10)); return sway(p, t * .5, 16)
 
 def f_eat(s, i, n):
-    """0-3 eats, 4-5 chews with the head a little up, 6-7 looks up happily, 8-9 goes back down."""
+    """0 sniffs at the food with the head drawn back (the engine measures from this frame how far to stand from the bowl), 1-4 eats
+    with the mouth in the bowl, 5-6 chews with the head a little up, 7 looks up happily, 8-9 goes back down."""
     k = s.eat; dn = stand(s); dn.hips = V(-.05, 0, -.03); dn.hips_r = (-k['tip'] * .6, 0, 0); dn.spine_r = (-k['tip'], 0, 0); dn.chest_r = (-k['tip'] * 1.4, 0, 0); dn.neck_r = (k['neck'], FACE * .2, 0); dn.head = V(*k['head']); dn.head_r = (k['nod'], FACE + 8, 0)
     dn.ears = dict(L=(14, 4), R=(14, 4)); dn.tail_curve((6, 16, 34, 52, 66), (0, -8)); up = stand(s); up.head = V(.10, 0, -.16); up.head_r = (-4, FACE + 2, 0); up.tail_curve((6, 16, 34, 52, 66), (0, -8))
-    h = (0, .0, 0, .0, .55, .60, 1, 1, .7, .25)[i]; p = mix(dn, up, h); bob = (0, .07, .01, .06, 0, .02, 0, .015, 0, 0)[i]; p.head = p.head + V(0, 0, bob); p.mouth = (.30, .05, .34, .05, .22, 0, 0, 0, 0, .2)[i]
-    p.lid = 'happy' if i in (4, 5, 6, 7) else None; p.eye = [.62, .62] if i in (0, 1, 2, 3, 9) else [1., 1.]; return sway(p, i / n, 9)
+    h = (.30, 0, 0, 0, 0, .55, .60, 1, .7, .35)[i]; p = mix(dn, up, h); bob = (0, 0, .07, .01, .06, 0, .02, 0, 0, 0)[i]; p.head = p.head + V(-k['back'] if i == 0 else -k['back'] * .4 if i == 9 else 0, 0, bob); p.mouth = (0, .30, .05, .34, .05, .22, 0, 0, 0, 0)[i]
+    p.lid = 'happy' if i in (5, 6, 7) else None; p.eye = [.62, .62] if i in (1, 2, 3, 4) else [.85, .85] if i in (0, 9) else [1., 1.]; return sway(p, i / n, 9)
 
 def f_lookup(s, i, n):
     t = i / n; p = breathe(sit(s), t); p.head_r = (27 + 2 * sin(t), FACE + 4 + 5 * sin(t), 2 * sin(t + .2)); p.neck_r = (p.neck_r[0] + 10, FACE * .3, 0); p.head = p.head + V(-.05, 0, .02); p.wide = 1.05; p.ears = dict(L=(-4, 0), R=(-4, 0)); m = len(p.tail)
@@ -205,6 +206,6 @@ ANIMS = dict(
     idle=dict(frames=14, ms=[210] * 10 + [130] + [210] * 3), walk=dict(frames=12, fps=14), run=dict(frames=10, fps=20), sit=dict(frames=14, ms=[210] * 9 + [130] + [210] * 4),
     loaf=dict(frames=10, ms=[420, 420, 420, 260, 140, 900, 420, 160, 260, 420]), sleep=dict(frames=10, fps=3), groom=dict(frames=12, fps=9), stretch=dict(frames=14, fps=5, loop=False),
     yawn=dict(frames=12, fps=6.7, loop=False), meow=dict(frames=8, fps=11.4, loop=False), knead=dict(frames=12, fps=9), crouch=dict(frames=8, fps=9), jump=dict(frames=4, fps=8, loop=False),
-    bat=dict(frames=8, fps=26, loop=False), eat=dict(frames=10, ms=[480, 330, 480, 330, 420, 420, 900, 500, 240, 200]), lookup=dict(frames=8, fps=4), pet=dict(frames=10, fps=7), held=dict(frames=10, fps=8))
+    bat=dict(frames=8, fps=26, loop=False), eat=dict(frames=10, ms=[360, 480, 330, 480, 330, 420, 420, 1200, 220, 180]), lookup=dict(frames=8, fps=4), pet=dict(frames=10, fps=7), held=dict(frames=10, fps=8))
 
 def pose(s, name, i): return globals()['f_' + name](s, i, ANIMS[name]['frames'])

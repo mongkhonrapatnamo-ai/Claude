@@ -134,15 +134,18 @@ def smooth_colours(s, src):
             S = np.clip(np.stack([np.zeros_like(al), *np.moveaxis(g1, -1, 0), *np.moveaxis(g2, -1, 0), g('g3')[..., 0] / m[..., 0]], -1), 0, 1); S[..., 0] = np.clip(1 - S.sum(-1), 0, 1)
             c = g('Combined') / m; coat = S[..., :4].sum(-1); L, near = blur(lum(c), (coat > .97) & (al > .9)); F[a].append((c, al, S, coat, np.where(near > 1e-4, L, np.median(L[coat > .97])) ))
     allf = [f for L in F.values() for f in L]
+    def usual(v, n):
+        """The light most of the skin is in, looking only at the brighter half: the own colour goes there."""
+        h, e = np.histogram(v, 300, tuple(np.percentile(v, [.5, 99.5]))); k = np.exp(-(np.arange(-30, 31) / (300 / n * .6)) ** 2); h = np.convolve(h, k, 'same'); c = (e[1:] + e[:-1]) / 2; lo, hi = np.percentile(v, [42, 88]); h[(c < lo) | (c > hi)] = 0; return c[h.argmax()]
     light = lambda *gs: np.concatenate([srgb(f[4])[(f[2][..., list(gs)].sum(-1) > .97) & (f[1] > .97)][::5] for f in allf])
-    K = {k: getattr(s, 'shades', dict(base=19, second=19, white=12, earin=4)).get(k, 0) for k in KEYS[:4]}; pal, slot, own, T, ref = [], [], {}, {}, {}
+    K = {k: getattr(s, 'shades', dict(base=20, second=12, white=18, earin=4)).get(k, 0) for k in KEYS[:4]}; pal, slot, own, T, ref = [], [], {}, {}, {}
     # How strongly the light shows on each group, and the light in which it has its own colour: the same for coat and stripes, softer on
     # white and in the ears.
-    soft = {0: s.contrast, 1: s.contrast, 2: s.contrast * .95, 3: s.contrast * .5}; lit = lambda v, g: 1 + (v / ref[g] - 1) * soft[g]
+    soft = {0: s.contrast, 1: s.contrast, 2: s.contrast * .78, 3: s.contrast * .5}; lit = lambda v, g: 1 + (v / ref[g] - 1) * soft[g]
     for g, k in enumerate(KEYS[:4]):
         n = K[k]; v = light(0, 1) if g < 2 else light(g)
         if not n or len(v) < 50: continue
-        ref[g] = np.percentile(v, 66); t0, t1 = (lit(q, g) for q in np.percentile(v, [.4, 99.7])); dark = [.36, .54] if g == 2 else []; n -= len(dark)       # the extra dark whites only soften the edge of a line
+        ref[g] = usual(v, n); t0, t1 = (lit(q, g) for q in np.percentile(v, [.4, 99.7])); dark = [.36, .54] if g == 2 else []; n -= len(dark)       # the extra dark whites only soften the edge of a line
         up = max(1, round((n - 1) * (t1 - 1) / (t1 - t0))); T[g] = np.concatenate([dark, np.linspace(t0, 1, n - up), np.linspace(1, t1, up + 1)[1:]]); own[g] = len(dark) + n - up - 1; c0 = np.array([int(s.coat[k][i:i + 2], 16) for i in (1, 3, 5)]) / 255
         for t in T[g]:
             q = np.round(shade(c0, t) * 255).astype(int)
@@ -184,11 +187,11 @@ def smooth_colours(s, src):
     test = [index(f)[0][f[1] > .97] for f in allf[::6]]
     for g, o in own.items():
         k = np.where(slot == g)[0]
-        for dead[g] in np.arange(.5, 5, .25):
+        for dead[g] in np.arange(0, 5, .25):
             n = np.zeros(len(pal), int)
             for f in allf[::6]: q, ai = index(f); n += np.bincount(q[ai == 7], minlength=len(pal))
-            if n[k[o]] > 1.1 * np.delete(n[k], o).max(): break
-    count = np.zeros(len(pal), int); IX = {a: [index(f) for f in L] for a, L in F.items()}
+            if n[k[o]] > 1.06 * np.delete(n[k], o).max(): break
+    print('own shade widened by', {KEYS[g]: float(d) for g, d in dead.items()}); count = np.zeros(len(pal), int); IX = {a: [index(f) for f in L] for a, L in F.items()}
     for L in IX.values():
         for q, ai in L: count += np.bincount(q[ai == 7], minlength=len(pal))
     # soft edge pixels use fewer colours, so everything fits 256

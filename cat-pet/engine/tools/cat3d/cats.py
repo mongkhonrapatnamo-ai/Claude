@@ -39,10 +39,10 @@ def bualoy():
     s.tail_up = (18, 40, 66, 84, 96)
     s.walk = dict(reach=.50, lift=.27, shift=.03, narrow=.10); s.run = dict(front=(.55, -.47, .36), hind=(.54, -.48, .38), stride=3.4)          # stride = travel on the floor / share of the loop on the floor
     s.low = dict(x=-.05, hips=1.36, tip=-9, neck=-22, head=(.16, 0, -.38), fx=.26, hx=.10)
-    s.hang = dict(x=.10, z=1.52, head=(.12, 0, -.06), fx=1.08, fz=2.17, hx=.50, hz=.39)
+    s.hang = dict(x=.10, z=1.18, head=(.12, 0, -.06), fx=1.08, fz=1.83, hx=.50, hz=.05)
     s.groom = dict(hx=.06, hz=-.16, nod=-20, paw=(1.62, -.30, 1.72)); s.bow = dict(x=-.10, up=.06, tip=27, head=(.02, 0, .08), fx=.66)
     s.knead = dict(x=0, hips=1.36, tip=2, hx=.05, hz=-.05); s.jump = dict(); s.bat = dict(path=((1.25, -.50, .55), (1.75, -.62, 1.75), (2.35, -.50, 1.05), (1.20, -.52, .25)))
-    s.eat = dict(tip=13, neck=-50, head=(.12, 0, -.66), nod=-30)
+    s.eat = dict(back=.62, tip=13, neck=-50, head=(.14, 0, -.66), nod=-30)
     s.sit = dict(hips=30, spine=33, chest=27, neck=8, x=-.12, z=.98, head=(.10, 0, .02), fx=.70, fw=.86, hx=.02, hw=.80, hyaw=16, tail_el=(-36, -8, 0, 3, 8), tail_az=(-34, -92, -138, -160, -172))
     s.loaf = dict(hips=0, spine=0, chest=3, neck=0, x=0, z=1.07, head=(.02, 0, -.04), nod=0, fat=1.04, fx=.95, fy=.34, fsize=.5, hx=-.55, hy=.45, hsize=.5, tail_el=(-42, -14, 0, 2, 6), tail_az=(-34, -92, -138, -162, -178))
     s.curl = dict(chest=-4, neck=-52, head=(.18, 0, -.62), nod=-6, tilt=8, fx=1.75, fy=.42, tail_el=(-42, -14, 0, 2, 4), tail_az=(-34, -92, -138, -164, -188))
@@ -69,7 +69,7 @@ def saimai():
     s.fur = dict(body=.36, chest=.58, belly=.42, leg=.13, paw=.075, tail=.62, head=.13, cheek=.42, face=.05, ear=.07, tuft=.30)
     s.coat = dict(base='#ffeedd', second='#fad9c0', white='#fffdf8', earin='#ffe3dd', nose='#ee8f92', eye='#3f9fe6', eye2='#9fe0ff', collar='#7a6be0')
     s.pattern = coat.pattern_cream; s.comb, s.clump = 1.9, .45; s.hairs, s.children, s.hair_r = (6500, 3200, 6000), 40, (.0125, .0025)
-    s.collar_at, s.collar_out = .52, .30
+    s.collar_at, s.collar_out = .52, .30; s.hat = (.12, 1.05)
     s.sit = dict(s.sit, z=1.02, x=-.12, hips=38, spine=42, chest=34, fx=.62, head=(.12, 0, -.05)); s.loaf = dict(s.loaf, z=1.08, fat=1.); s.curl = dict(s.curl, head=(.26, 0, -.80), chest=-6, neck=-60)
     return s
 
@@ -98,16 +98,31 @@ def kalamae():
     s.pattern = coat.pattern_siamese; s.collar_at, s.collar_out = .42, .11; s.weight_size = dict(hips=.62, spine=.60, chest=.62, neck=.55, uparm=.75, forearm=.7, ffoot=.7, thigh=.72, shin=.7, hfoot=.7)
     s.body_box, s.head_box = ((-4.6, -1.2, -.12), (2.2, 1.2, 4.4)), ((-1.5, -1.7, -1.3), (1.7, 1.7, 2.3))
     s.sit = dict(hips=52, spine=60, chest=52, neck=14, x=-.05, z=.86, head=(.16, 0, -.02), fx=.60, fw=.8, hx=.10, hw=.44, hyaw=12, tail_el=(-30, -6, 0, 2, 6), tail_az=(-30, -80, -130, -165, -190))
-    s.loaf = dict(s.loaf, z=.78, fx=.8, fy=.2, hy=.25, head=(.06, 0, -.10)); s.curl = dict(s.curl, head=(.20, 0, -.72), nod=-8, chest=-6, neck=-62, fx=1.5, fy=.25)
-    s.tail_up = (14, 30, 58, 84, 110)
+    s.loaf = dict(s.loaf, z=.90, chest=6, fx=1.42, fy=.27, fsize=1., hx=-.30, hy=.40, hsize=1., fat=1.06, head=(.06, 0, -.10)); s.curl = dict(s.curl, head=(.26, 0, -.62), nod=-8, chest=-4, neck=-58, fx=1.62, fy=.36)
+    s.tail_up = (14, 30, 58, 84, 110); s.hat, s.ear_slant = (.10, .86), -6.
+    s.walk = dict(reach=.60, lift=.32, shift=.03, narrow=.05); s.run = dict(front=(.62, -.58, .46), hind=(.62, -.58, .48), stride=4.0)
+    s.low = dict(x=-.05, hips=1.50, tip=-9, neck=-22, head=(.16, 0, -.30), fx=.22, hx=.16); s.jump = dict(dz=-.45); s.hang = dict(x=.10, z=.92, head=(.12, 0, -.06), fx=1.34, fz=1.50, hx=.52, hz=-.46)
+    s.groom = dict(hx=.06, hz=-.16, nod=-20, paw=(1.42, -.24, 2.42)); s.bow = dict(x=-.10, up=.02, tip=31, head=(.04, 0, .02), fx=.86); s.knead = dict(x=0, hips=1.78, tip=2, hx=.05, hz=-.05)
+    s.bat = dict(path=((1.25, -.32, .80), (1.75, -.42, 2.30), (2.55, -.32, 1.45), (1.20, -.33, .30))); s.eat = dict(back=.55, tip=25, neck=-52, head=(.22, 0, -.72), nod=-32)
     return s
 
 
 # ---------------------------------------------------------------- the same cats with a smooth skin, like a vinyl toy: no hair at all
 
 def smooth(s, id, name, name_th):
-    s.id, s.name, s.name_th, s.style = id, name, name_th, 'smooth'; s.dish = .25; s.collar_out = s.collar_out * .45 + .02; s.whisker = 0; s.contrast = .80; s.eye_r = s.eye_r * V(.72, 1, 1); return s
+    s.id, s.name, s.name_th, s.style = id, name, name_th, 'smooth'; s.dish = .25; s.collar_out = .04; s.whisker = 0; s.contrast = .80; s.eye_r = s.eye_r * V(.72, 1, 1); return s
 
 def bualoy_smooth():
     s = smooth(bualoy(), 'bualoy-smooth', 'Bualoy (3D, smooth)', 'บัวลอย (3D ผิวเรียบ)')
     s.coat = dict(s.coat, base='#a9bcdf', second='#5f7099', white='#f3f1f6', earin='#f5c6c4'); return s
+
+def saimai_smooth():
+    """Without hair, the long coat is in the shape: pointed locks on the cheeks and chest, a curl on the forehead, a tail like a plume."""
+    s = smooth(saimai(), 'saimai-smooth', 'Saimai (3D, smooth)', 'สายไหม (3D ผิวเรียบ)'); s.tail_r = [.24, .33, .43, .51, .54, .50, .38, .13]
+    s.head_tufts = [(V(.10, .95, -.42), V(-.12, 1.66, -.62), .40, .07), (V(.12, .88, -.66), V(-.02, 1.42, -1.04), .34, .07), (V(-.05, .98, -.12), V(-.34, 1.52, -.18), .30, .07), (V(.34, 0, .96), V(.92, 0, 1.30), .24, .07), (V(.10, .06, 1.00), V(.40, .16, 1.42), .20, .07)]
+    s.body_tufts = [(V(1.00, 0, 1.62), V(1.46, 0, 1.06), .46, .07), (V(.92, .34, 1.66), V(1.24, .50, 1.12), .36, .07), (V(.80, .56, 1.78), V(.88, .84, 1.36), .30, .06), (V(-1.00, .44, 1.20), V(-1.42, .66, .86), .30, .06)]
+    s.coat = dict(s.coat, base='#ffe9d6', second='#f4b491', white='#fbf8f6', earin='#f7c3bf', collar='#7f7be6'); return s
+
+def kalamae_smooth():
+    s = smooth(kalamae(), 'kalamae-smooth', 'Kalamae (3D, smooth)', 'กาละแม (3D ผิวเรียบ)'); s.paw_group = 'second'; s.shades = dict(base=24, second=24, white=0, earin=4)
+    s.coat = dict(s.coat, base='#f6e6cf', second='#7a5848', earin='#e8b3aa', collar='#f0b429'); return s

@@ -2,6 +2,7 @@
 so one builder makes very different cats. Units: 1 = 10 art pixels of a 96x80 cell. The cat stands at the origin, facing +X,
 its left side is +Y, up is +Z."""
 import numpy as np
+from scipy.interpolate import PchipInterpolator
 from skimage import measure
 
 A = np.asarray
@@ -52,14 +53,13 @@ def body_sdf(P, s):
     h = smin(h, limb(Q, s.hock, s.hpaw + V(-.12, 0, .02), s.hr[1], s.hr[1] * .92), .1)
     h = smin(h, paw(Q, s.hpaw, s.hpaw_r), .12)
     d = smin(d, f, s.leg_k); d = smin(d, h, s.leg_k)
+    for a, b, ra, rb in getattr(s, 'body_tufts', ()): d = smin(d, limb(Q, a, b, ra, rb), .12)
     return smin(d, tail_sdf(P, s), .22)
 
 def tail_sdf(P, s):
-    d = None
-    for i in range(len(s.tail) - 1):
-        e = limb(P, s.tail[i], s.tail[i + 1], s.tail_r[i], s.tail_r[i + 1])
-        d = e if d is None else np.minimum(d, e)
-    return d
+    """The standing cat's tail is straight; its thickness runs smoothly through the values of tail_r."""
+    a, b = s.tail[0], s.tail[-1]; ab = b - a; t = np.clip((P - a) @ ab / (ab @ ab), 0, 1); r = PchipInterpolator(np.linspace(0, 1, len(s.tail_r)), s.tail_r)(t)
+    return np.sqrt(((P - a - t[..., None] * ab) ** 2).sum(-1)) - r
 
 def paw(Q, c, r):
     """A rounded foot with four toes at its front."""
@@ -82,6 +82,7 @@ def head_sdf(P, s, ears=True):
     e = ell(Q, s.eye_c + V(s.dish, .02, 0), V(.34, .42, .44))
     d = smax(d, -e, .22)
     if ears: d = smin(d, ear_sdf(Q, s), .16)
+    for a, b, ra, rb in getattr(s, 'head_tufts', ()): d = smin(d, limb(Q, a, b, ra, rb), .12)          # locks of a long coat, for a cat without hair
     return d
 
 def ear_frame(s):

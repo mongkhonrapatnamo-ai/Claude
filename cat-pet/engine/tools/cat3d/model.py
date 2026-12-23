@@ -231,15 +231,20 @@ def build(s, fur=True, tex=1024, h=(.055, .038), painted_fur=False):
     M = {}
     if s.style == 'fur' or painted_fur is None: M['skin'] = [material('skin-body', image=bi, ids=bg, rough=.9 if s.style == 'fur' else .42, spec=.1 if s.style == 'fur' else .5), material('skin-head', image=hi, ids=hg, rough=.9 if s.style == 'fur' else .42, spec=.1 if s.style == 'fur' else .5)]
     # a smooth cat is drawn in plain grey: only the light is taken from the picture, the coat colours are put on it by pack.py
-    else: M['skin'] = [material(f'skin-{n}', colour=(.70, .70, .70), ids=g, rough=.46, spec=.5, coat_=.22) for n, g in (('body', bg), ('head', hg))]
+    else: M['skin'] = [material(f'skin-{n}', colour=(.70, .70, .70), ids=g, rough=.46, spec=.5, coat_=.38) for n, g in (('body', bg), ('head', hg))]
     M['hair'] = [material('hair-body', image=bi, ids=bg, rough=.62, spec=.25, hair=True), material('hair-head', image=hi, ids=hg, rough=.62, spec=.25, hair=True)]
     M['line'] = material('line', coat.hexc(C.get('line', '#3a2a2e')), rough=.7); M['nose'] = material('nose', coat.hexc(C['nose']), 'nose', rough=.35, spec=.5, sub=.1)
     M['maw'] = material('maw', coat.hexc('#7a2433'), rough=.6); M['tongue'] = material('tongue', coat.hexc('#f08c93'), rough=.4, spec=.5); M['tooth'] = material('tooth', coat.hexc('#ffffff'), rough=.3)
     M['whisker'] = material('whisker', coat.hexc('#ffffff'), rough=.5, emit=.25); M['collar'] = material('collar', coat.hexc(C['collar']), 'collar', rough=.5, spec=.4)
     M['bell'] = material('bell', coat.hexc('#ffc53d'), rough=.28, metal=.35, spec=.6, coat_=.5); M['bean'] = material('bean', coat.hexc(C['nose']), 'nose', rough=.5, sub=.1)
-    # pads show only on a lifted paw: what would stick out under a standing one is cut off at the floor
-    nt = M['bean'].node_tree; N, K = nt.nodes, nt.links; b = N['Principled BSDF']; pos = N.new('ShaderNodeNewGeometry'); sep = N.new('ShaderNodeSeparateXYZ'); gt = N.new('ShaderNodeMath'); gt.operation = 'GREATER_THAN'; gt.inputs[1].default_value = .012
-    if painted_fur is False: K.new(pos.outputs['Position'], sep.inputs[0]); K.new(sep.outputs['Z'], gt.inputs[0]); K.new(gt.outputs[0], b.inputs['Alpha'])
+    # pads show only on a lifted paw: what would stick out under a standing one takes the look of the paw
+    if painted_fur is False:
+        nt = M['bean'].node_tree; N, K = nt.nodes, nt.links; b = N['Principled BSDF']; pg = getattr(s, 'paw_group', 'white')
+        pos = N.new('ShaderNodeNewGeometry'); sep = N.new('ShaderNodeSeparateXYZ'); gt = N.new('ShaderNodeMath'); gt.operation = 'GREATER_THAN'; gt.inputs[1].default_value = .03
+        K.new(pos.outputs['Position'], sep.inputs[0]); K.new(sep.outputs['Z'], gt.inputs[0])
+        def pick(low, high, to): x = N.new('ShaderNodeMix'); x.data_type = 'RGBA'; x.inputs[6].default_value, x.inputs[7].default_value = low, high; K.new(gt.outputs[0], x.inputs[0]); K.new(x.outputs[2], to)
+        pick(lin((.70, .70, .70)) if s.style == 'smooth' else lin(coat.hexc(C[pg])), lin(coat.hexc(C['nose'])), b.inputs['Base Color'])
+        for k, o in enumerate([n for n in N if n.type == 'OUTPUT_AOV']): pick((*GROUP[pg][k], 1), (*GROUP['nose'][k], 1), o.inputs['Color'])
     ep, em = eye_picture(s); z = np.zeros_like(em)
     ids = [image('eye-g0', np.stack([z, z, z], -1), True), image('eye-g1', np.stack([em, z, z], -1), True), image('eye-g2', np.stack([1 - em, z, z], -1), True)]
     M['eye'] = material('eye', image=image('eye', ep), ids=ids, rough=.25, spec=.5 if s.style == 'fur' else .2, coat_=.35 if s.style == 'fur' else 0)

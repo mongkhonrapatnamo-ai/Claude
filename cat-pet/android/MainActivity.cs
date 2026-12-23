@@ -163,10 +163,10 @@ public sealed class MainActivity : Activity
         card.SetPadding(_ui.Dp(16), _ui.Dp(14), _ui.Dp(16), _ui.Dp(14));
         card.AddView(_ui.Text(Lang.T("One permission first", "ขออนุญาตก่อนหนึ่งอย่าง"), 16, _ui.Ink, bold: true));
         card.AddView(_ui.Text(Lang.T("To walk over other apps the cats need “Appear on top” (“Display over other apps” on some phones). Find Mewander in the list and turn it on.",
-            "แมวจะเดินทับแอปอื่นได้ต้องเปิดสิทธิ์ “แสดงอยู่ด้านบน” (บางเครื่องเรียก “แสดงทับแอปอื่น”) หา Mewander ในรายการแล้วเปิดสวิตช์"), 14, _ui.Faint), _ui.Wide(4));
+            "แมวจะเดินทับแอปอื่นได้ต้องเปิดสิทธิ์แสดงทับแอปอื่น (Samsung ภาษาอังกฤษเรียก “Appear on top”) กดปุ่มข้างล่าง หา Mewander ในรายการแล้วเปิดสวิตช์"), 14, _ui.Faint), _ui.Wide(4));
         card.AddView(_ui.Button(Lang.T("Open the setting", "เปิดหน้าตั้งค่า"), false, AskForOverlay), _ui.Wide(10));
-        card.AddView(_ui.Text(Lang.T("“Restricted setting” instead of a switch? Try the switch once, then open App info, tap ⋮ at the top right and “Allow restricted settings”, and come back here.",
-            "ถ้าขึ้นว่า “การตั้งค่าที่จำกัด” ให้ลองแตะสวิตช์หนึ่งครั้งก่อน แล้วเปิดข้อมูลแอป แตะ ⋮ มุมขวาบน เลือก “อนุญาตการตั้งค่าที่จำกัด” แล้วกลับมากดใหม่"), 13, _ui.Faint), _ui.Wide(12));
+        card.AddView(_ui.Text(Lang.T("The switch does not work and the phone says “Restricted setting”? Tap the button below, then ⋮ at the top right and “Allow restricted settings”, and come back to turn the switch on.",
+            "ถ้าเปิดสวิตช์ไม่ได้ และขึ้นเตือนเรื่องการตั้งค่าที่จำกัด (Restricted setting) ให้กดปุ่มข้างล่าง แตะ ⋮ มุมขวาบน เลือกอนุญาตการตั้งค่าที่จำกัด (Allow restricted settings) แล้วกลับมาเปิดสวิตช์อีกครั้ง"), 13, _ui.Faint), _ui.Wide(12));
         card.AddView(_ui.Button(Lang.T("App info", "ข้อมูลแอป"), false, () => Open(Android.Provider.Settings.ActionApplicationDetailsSettings)), _ui.Wide(8));
         _help.AddView(card, _ui.Wide(14));
     }

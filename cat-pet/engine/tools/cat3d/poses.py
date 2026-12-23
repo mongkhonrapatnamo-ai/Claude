@@ -238,6 +238,7 @@ def f_climbup(s, i, n):
     p = Pose(s); p.pads = False; p.yaw = -14; p.wall = E; p.hips_r = (pitch, 0, 0); p.spine_r = (pitch, 0, 0); p.chest_r = (pitch * .9, 0, 0); p.neck_r = (pitch * .45, 0, 0); p.hips = V(hx, 0, hz) - V(s.hips[0], 0, s.hips[2]); p.head = V(*k['head']) * (pitch / 84); p.face = 0; p.head_r = (14, -40, 0); p.ears = dict(L=(14, 2), R=(14, 2))
     for sy, a, z in ((1, 'L', hz_l), (-1, 'R', hz_r)):
         p.foot('f' + a, at=(fx + .10 * sy, sy * s.fpaw[1], top), r=(0, 0, 0)); p.foot('h' + a, at=(E - e if z < -.2 else E + .10, sy * s.hpaw[1], L + (z if z < -.2 else .22)), r=(80 if z < -.2 else 20, 0, 0)); p.feet['h' + a]['bend'] = (-.2, sy * .5, 1)
+    if i == 0: p.tail_len = min(1, (2.6 if s.style == 'smooth' else 2.2) / np.linalg.norm(s.tail[-1] - s.tail[0]))          # a very long tail would leave the picture
     p.tail_curve(((-34, -6, 22, 50, 74), (-62, -68, -60, -30, 6), (-30, -44, -46, -30, -4))[i], (0, 0, 0, 0, 0)); return p
 
 def on_front(s, z):

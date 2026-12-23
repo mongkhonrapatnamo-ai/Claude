@@ -102,7 +102,7 @@ public sealed partial class CatWorld
                 if (gap > 24 * _scale) break;
             }
         }
-        var dec = new Decor(id, kind, this) { X = x };
+        var dec = new Decor(id, kind, this) { X = x, Order = _order++ };
         _decor.Add(dec);
         LayoutDecor(dec);
         RebuildAll();

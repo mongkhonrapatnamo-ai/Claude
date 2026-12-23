@@ -34,7 +34,7 @@ public sealed class SnowFlake
 
 /// <summary>
 /// The snow lying on one surface: a depth for every few units along it. Cats and toys press trails into it, and new snow fills
-/// them again. Draw it with <see cref="Sprites.Snow"/>: first the snow on windows and widgets, then the furniture, bowl and toys, then
+/// them again. Draw it with <see cref="Sprites.Snow(SnowBank, double)"/>: first the snow on windows and widgets, then the furniture, bowl and toys, then
 /// the snow on the ground (<see cref="IsGround"/>), then the cats.
 /// </summary>
 public sealed class SnowBank
@@ -235,22 +235,26 @@ public sealed class SnowBank
     }
 
     Sprite? _sprite;
-    (int Version, double Ds, double Width, SnowStyle Style, double Frac, double Hang) _drawn;
+    (int Version, double Ds, double From, double Width, SnowStyle Style, double Frac, double Hang) _drawn;
 
-    internal Sprite Sprite(double ds)
+    /// <summary>The picture of the snow, or only of the part between two places of the world (a little more, so that it can be used again when they move).</summary>
+    internal Sprite Sprite(double ds, double x0 = double.MinValue, double x1 = double.MaxValue)
     {
-        int room = (int)Math.Ceiling((Deep * 1.7 + 4 * Step) * ds), w = (int)Math.Ceiling(Width * ds) + 2;
+        const double block = 96;
+        double a = x0 <= X ? 0 : Math.Min(Math.Floor((x0 - X) / block) * block, Width), b = x1 >= X + Width ? Width : Math.Max(a, Math.Min(Width, Math.Ceiling((x1 - X) / block) * block));
+        int first = M.Round((X + a) * ds);
+        int room = (int)Math.Ceiling((Deep * 1.7 + 4 * Step) * ds), w = (int)Math.Ceiling((b - a) * ds) + 2;
         int h = room + (Hang > 0 ? (int)Math.Ceiling((Hang + 2 * Step + 4) * ds) : 0);
         double frac = X * ds - M.Round(X * ds);
-        var now = (Version, ds, Width, Style, Math.Round(frac, 3), Behind ? -Hang : Hang);
+        var now = (Version, ds, a, Width, Style, Math.Round(frac, 3), Behind ? -Hang : Hang);
         if (_sprite is { } old && old.Width == w && old.Height == h && now == _drawn) return old;
         var px = _sprite is { } o && o.Pixels.Length == w * h ? o.Pixels : new uint[w * h];
         Array.Clear(px);
         // One column of margin; the bottom row is the row just above the line.
-        Paint(px, w, h, M.Round(X * ds) - 1, M.Round(Y * ds) - room, ds, Mode.All);
-        if (Hang > 0) PaintHang(px, w, h, M.Round(X * ds) - 1, room, ds);
+        Paint(px, w, h, first - 1, M.Round(Y * ds) - room, ds, Mode.All);
+        if (Hang > 0) PaintHang(px, w, h, first - 1, room, ds);
         _drawn = now;
-        return _sprite = new Sprite { Pixels = px, Width = w, Height = h, AnchorX = 1, AnchorY = room };
+        return _sprite = new Sprite { Pixels = px, Width = w, Height = h, AnchorX = 1 + M.Round(X * ds) - first, AnchorY = room };
     }
 }
 
@@ -318,6 +322,32 @@ public sealed class SnowField
     /// <summary>Whether it settles on windows, widgets, the dock and the island too, not only on the ground.</summary>
     public bool OnWindows { get; set; } = true;
 
+    // ------------------------------------------------------------------ a moving view, and putting it away
+
+    bool _noBanks, _noFlakes;
+    readonly Dictionary<string, SnowBank> _stored = [];
+
+    /// <summary>The snow that lies about or falls is put away for a while (<see cref="CatWorld.PackAway"/>) and comes back with its trails.</summary>
+    internal void PutAway(bool banks, bool flakes)
+    {
+        if (banks && !_noBanks)
+        {
+            foreach (var (id, b) in _banks) _stored[id] = b;
+            _banks.Clear();
+        }
+        else if (!banks && _noBanks)
+        {
+            foreach (var (id, b) in _stored) _banks.TryAdd(id, b);
+            _stored.Clear();
+        }
+        _noBanks = banks;
+        if (flakes) _flakes.Clear();
+        _noFlakes = flakes;
+    }
+
+    /// <summary>The view has moved over the world by this much. Flakes far away move less than the ground: they come along with the view a little.</summary>
+    internal void Pan(double dx) { foreach (var f in _flakes) f.X += dx * f.Layer switch { 0 => .55, 1 => .3, _ => .08 }; }
+
     /// <summary>How heavily it is falling right now, 0..1.</summary>
     public double Level { get; private set; }
 
@@ -359,7 +389,7 @@ public sealed class SnowField
         b.Goal = new float[n];
         for (int i = 0; i < n; i++)
         {
-            double x = i * 3, v = b.Deep * (.72 + .36 * Wave(x / 52, 3 + b.Salt) + .16 * (Wave(x / 15, 8 + b.Salt) - .5));
+            double x = i * 3 + (b.IsGround ? b.X / _w.Scale : 0), v = b.Deep * (.72 + .36 * Wave(x / 52, 3 + b.Salt) + .16 * (Wave(x / 15, 8 + b.Salt) - .5));
             if (b.Kind != SurfaceKind.Ground)
             {
                 double end = (Math.Min(i, n - 1 - i) + .6) * 3 / 12;
@@ -376,7 +406,7 @@ public sealed class SnowField
     {
         if (!_on && Level <= 0 && _banks.Count == 0) return;
         Level = _on ? Math.Min(1, Level + dt / 1.6) : Math.Max(0, Level - dt);
-        StepBanks(dt);
+        if (!_noBanks) StepBanks(dt);
         if (_lay && _banks.Count > 0)
         {
             foreach (var b in _banks.Values) { Array.Copy(b.Goal, b.H, b.H.Length); b.Age = Quick; }
@@ -425,6 +455,20 @@ public sealed class SnowField
                 // Shaken off by a window that is dragged quickly.
                 Spill(b, .35);
                 for (int i = 0; i < b.H.Length; i++) b.H[i] *= .72f;
+            }
+            if (s.IsGround && b.H.Length > 0 && (resized || Math.Abs(dx) > .5))
+            {
+                // The floor begins somewhere else or is longer now: the trails stay where they are, and where it is new it has snowed too.
+                var (h0, x0, step0) = (b.H, b.X, b.Step);
+                b.X = s.EdgeX0; b.Width = s.Width; b.H = [];
+                Shape(b);
+                for (int i = 0; i < b.H.Length; i++)
+                {
+                    int j = (int)Math.Floor((b.X + (i + .5) * b.Step - x0) / step0);
+                    b.H[i] = j >= 0 && j < h0.Length ? h0[j] : b.Age >= Quick ? b.Goal[i] : 0;
+                }
+                b.Version++;
+                resized = false;
             }
             b.X = s.EdgeX0; b.Y = s.Y; b.Width = s.Width;
             if (resized) Shape(b);
@@ -539,7 +583,7 @@ public sealed class SnowField
     {
         bool rests = !c.IsAirborne && c.Moving <= 0 && c.State is CatState.Sit or CatState.Loaf or CatState.Sleep or CatState.Idle or CatState.Knead;
         if (c.SnowStay > 0) c.SnowStay -= dt;
-        else if (rests && Level > .5 && !_w.ReducedMotion && c.InBox is not { Kind: DecorKind.Gift }) c.SnowOn = Math.Min(1, c.SnowOn + dt / 34);
+        else if (rests && Level > .5 && !(_noBanks && _noFlakes) && !_w.ReducedMotion && c.InBox is not { Kind: DecorKind.Gift }) c.SnowOn = Math.Min(1, c.SnowOn + dt / 34);
         else if (c.SnowOn > 0 && (c.IsAirborne || c.Moving > 0 || !_on || c.State is CatState.Held or CatState.Pet or CatState.Stretch or CatState.Groom))
         {
             if (c.SnowOn > .3)
@@ -746,8 +790,9 @@ public sealed class SnowField
 
     void StepFlakes(double dt)
     {
-        if (_w.ReducedMotion || Level <= 0) { _flakes.Clear(); return; }
-        double w = Math.Max(100, _w.MaxX - _w.MinX), floor = _w.PrimaryGround.Y, h = Math.Max(100, floor - _w.Top);
+        if (_w.ReducedMotion || Level <= 0 || _noFlakes) { _flakes.Clear(); return; }
+        var (left, right) = Sky;
+        double w = Math.Max(100, right - left), floor = _w.PrimaryGround.Y, h = Math.Max(100, floor - _w.Top);
         int want = (int)Math.Round(Math.Min(MostFlakes, _amount * w * h / Area));
         while (_on && _flakes.Count < want)
         {
@@ -772,7 +817,8 @@ public sealed class SnowField
                 double dx = f.X - _w.CurX, dy = f.Y - _w.CurY, d2 = dx * dx + dy * dy;
                 if (d2 < 55 * 55 && d2 > 1) { double d = Math.Sqrt(d2), k = (1 - d / 55) * 95 * dt; f.X += dx / d * k; f.Y += dy / d * k * .5; }
             }
-            if (f.X < _w.MinX - 12) f.X += w + 24; else if (f.X > _w.MaxX + 12) f.X -= w + 24;
+            if (f.X < left - 12) f.X += w + 24; else if (f.X > right + 12) f.X -= w + 24;
+            if (f.X < left - 12 || f.X > right + 12) f.X = _w.Range(left, right);      // the view is somewhere else altogether
             f.Alpha = Level * f.Fresh * (f.Layer == 0 ? .6 : f.Layer == 1 ? .85 : 1);
             foreach (var b in _banks.Values)
             {
@@ -788,6 +834,9 @@ public sealed class SnowField
         }
     }
 
+    /// <summary>Where it snows: over the whole world, or only where the user looks.</summary>
+    (double X0, double X1) Sky => _w.View ?? (_w.MinX, _w.MaxX);
+
     void Respawn(SnowFlake f)
     {
         var r = _w.Rng;
@@ -798,7 +847,8 @@ public sealed class SnowField
         f.Crystal = f.Layer == 2 && r.NextDouble() < .4;
         f.Settles = r.NextDouble() < .55;
         f.Phase = r.NextDouble() * 6.3; f.Sway = _w.Range(.6, 1.5);
-        f.X = _w.Range(_w.MinX, _w.MaxX); f.Y = _w.Top - _w.Range(4, 40);
+        var (left, right) = Sky;
+        f.X = _w.Range(left, right); f.Y = _w.Top - _w.Range(4, 40);
         f.Fresh = 1;
     }
 

@@ -231,7 +231,7 @@ public sealed partial class CatWorld
     void BuildSnowman(Toy a, Toy b, Toy c)
     {
         double px = 3 * _scale;
-        var man = new Decor("rolled-" + _nextDecor++, DecorKind.Snowman, this) { X = a.X, Balls = [a.R / px, b.R / px, c.R / px], Whole = a.R / px, Tint = Rng.Next(3), Soft = Snow.Style == SnowStyle.Soft };
+        var man = new Decor("rolled-" + _nextDecor++, DecorKind.Snowman, this) { Order = _order++, X = a.X, Balls = [a.R / px, b.R / px, c.R / px], Whole = a.R / px, Tint = Rng.Next(3), Soft = Snow.Style == SnowStyle.Soft };
         foreach (var t in new[] { a, b, c }) RemoveToy(t);
         _decor.Add(man);
         LayoutDecor(man);

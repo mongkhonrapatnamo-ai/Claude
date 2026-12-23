@@ -29,8 +29,7 @@ public sealed partial class CatWorld
         Toy t = kind == ToyKind.Yarn ? new Yarn(_nextToy++) : new Toy(kind, _nextToy++);
         t.R = kind switch { ToyKind.Ball => 8, ToyKind.Mouse => 7, ToyKind.Bauble => 7.5, _ => 9 };
         t.Look = kind switch { ToyKind.Bauble => Rng.Next(FestiveShapes.BaubleColors.Length), ToyKind.Ball => BallLook, _ => 0 };
-        var g = PrimaryGround;
-        t.X = x is double v && double.IsFinite(v) ? M.Clamp(v, MinX + t.R, MaxX - t.R) : Range(g.X0 + g.Width * .3, g.X0 + g.Width * .7);
+        t.X = x is double v && double.IsFinite(v) ? M.Clamp(v, MinX + t.R, MaxX - t.R) : Range(Seen(.3), Seen(.7));
         t.Y = Top + 30;
         t.Vx = Range(-90, 90);
         t.Facing = t.Vx >= 0 ? 1 : -1;
@@ -68,7 +67,7 @@ public sealed partial class CatWorld
         Wand.On = !Wand.On;
         if (!Wand.On) { Wand.Visible = false; return; }
         if (Laser.On) ToggleLaser();
-        double ax = _curIn ? _curX : (PrimaryGround.X0 + PrimaryGround.X1) / 2, ay = _curIn ? _curY : PrimaryGround.Y - 300;
+        double ax = _curIn ? _curX : Seen(.5), ay = _curIn ? _curY : PrimaryGround.Y - 300;
         Wand.AnchorX = ax; Wand.AnchorY = ay;
         Wand.X = ax; Wand.Y = ay + Wand.Length; Wand.Vx = Wand.Vy = 0;
         Wand.Visible = _curIn;

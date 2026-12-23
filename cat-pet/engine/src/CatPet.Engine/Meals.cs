@@ -33,7 +33,7 @@ public sealed partial class CatWorld
             var g = GroundAt(b.X);
             b.SpanId = g.Id; b.Y = g.Y; b.X = M.Clamp(b.X, Math.Min(g.X0 + 40, g.X1), Math.Max(g.X1 - 40, g.X0));
         }
-        if (!_autoFeed || _cats.Count == 0) return;
+        if (!_autoFeed || _cats.Count == 0 || _stored is { Stays.Bowl: false }) return;
         if (Bowl is null) PutBowl(PrimaryGround, 0);
         _mealIn -= dt;
         if (_mealIn > 0) return;
@@ -43,12 +43,12 @@ public sealed partial class CatWorld
         // Every free cat is on another monitor: serve it there. Furniture put on the bowl: move the bowl.
         var ground = _grounds.FirstOrDefault(g => g.Id == Bowl!.SpanId) ?? PrimaryGround;
         if (free.All(c => GroundAt(c.X).Id != ground.Id)) PutBowl(GroundAt(Pick(free.ToArray()).X), 0);
-        else if (BowlGap(Bowl!.X, ground) < 0) PutBowl(ground, 0);
+        else if (BowlGap(Bowl!.X, ground) < 0 || Toward(Bowl.X, -30) != 0) PutBowl(ground, 0);
 
         int first = Rng.Next(free.Count);
         for (int i = 0; i < free.Count; i++)
             if (i == first || Rng.NextDouble() < .7) free[i].Needs.Food = Math.Min(free[i].Needs.Food, Range(35, 60));
-        Feed(Bowl!.X);
+        Serve(Bowl!.X);
         _autoBowl = Bowl;
         _mealIn = Range(240, 480) * MealGap;
     }
@@ -58,11 +58,12 @@ public sealed partial class CatWorld
 
     void PutBowl(Span g, double food)
     {
-        double want = g.X0 + g.Width * .16, best = want, bestGap = double.MinValue;
+        var (x0, x1) = g == PrimaryGround ? FloorInView : (g.X0, g.X1);
+        double want = x0 + (x1 - x0) * .16, best = want, bestGap = double.MinValue;
         for (int i = 0; i <= 80; i++)
         {
-            double x = want + (i % 2 == 0 ? 1 : -1) * ((i + 1) / 2) * g.Width * .02;
-            if (x < g.X0 + 40 || x > g.X1 - 40) continue;
+            double x = want + (i % 2 == 0 ? 1 : -1) * ((i + 1) / 2) * (x1 - x0) * .02;
+            if (x < x0 + 40 || x > x1 - 40) continue;
             double gap = BowlGap(x, g);
             if (gap > bestGap) { bestGap = gap; best = x; }
             if (gap > 90) break;   // room for a cat between the bowl and the furniture

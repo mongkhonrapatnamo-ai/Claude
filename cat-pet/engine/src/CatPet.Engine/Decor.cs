@@ -224,6 +224,10 @@ public sealed partial class CatWorld
     /// <summary>Most furniture at once.</summary>
     public const int MaxDecor = 12;
 
+    /// <summary>How much there may be at once in this world: more than <see cref="MaxDecor"/> for one with several pages, each with its own.</summary>
+    public int DecorLimit { get; set; } = MaxDecor;
+    int _order;
+
     readonly List<Decor> _decor = [];
     readonly Dictionary<string, Span> _decorSpans = [];
     int _nextDecor = 1;
@@ -238,12 +242,12 @@ public sealed partial class CatWorld
     /// </summary>
     public Decor? AddDecor(DecorKind kind, double? x = null, string? id = null)
     {
-        if (_decor.Count(d => !IsSeasonal(d.Id) && !d.IsRolled) >= MaxDecor && !(id is not null && IsSeasonal(id)) || !Enum.IsDefined(kind)) return null;
+        if (_decor.Count(d => !IsSeasonal(d.Id) && !d.IsRolled) >= DecorLimit && !(id is not null && IsSeasonal(id)) || !Enum.IsDefined(kind)) return null;
         if (id is null || !DecorId.IsMatch(id) || _decor.Any(d => d.Id == id))
         {
             do id = "d" + _nextDecor++; while (_decor.Any(d => d.Id == id));
         }
-        var dec = new Decor(id, kind, this) { X = x is double v && double.IsFinite(v) ? v : FreeDecorX(kind) };
+        var dec = new Decor(id, kind, this) { X = x is double v && double.IsFinite(v) ? v : FreeDecorX(kind), Order = _order++ };
         _decor.Add(dec);
         LayoutDecor(dec);
         RebuildAll();
@@ -362,12 +366,12 @@ public sealed partial class CatWorld
     /// <summary>A place on the main floor, away from other furniture and the edges.</summary>
     double FreeDecorX(DecorKind kind)
     {
-        var g = PrimaryGround;
+        var g = FloorInView;
         double w = DecorShapes.Size(kind).W * 3 * _scale;
         double best = (g.X0 + g.X1) / 2, bestGap = -1;
         for (int i = 0; i < 24; i++)
         {
-            double x = g.X0 + w + Rng.NextDouble() * Math.Max(1, g.Width - 2 * w);
+            double x = g.X0 + w + Rng.NextDouble() * Math.Max(1, g.X1 - g.X0 - 2 * w);
             double gap = _decor.Count == 0 ? 1e9 : _decor.Min(d => Math.Abs(d.X - x) - (d.Width + w) / 2);
             if (gap > bestGap) { bestGap = gap; best = x; }
         }
@@ -412,7 +416,7 @@ public sealed partial class CatWorld
     IEnumerable<Decor> DecorNear(Cat c, DecorKind kind, double within = 1400)
     {
         var g = GroundAt(c.X);
-        return _decor.Where(d => d.Kind == kind && GroundAt(d.X) == g && Math.Abs(d.X - c.X) < within).OrderBy(d => Math.Abs(d.X - c.X));
+        return _decor.Where(d => d.Kind == kind && GroundAt(d.X) == g && Math.Abs(d.X - c.X) < within && Close(d.X)).OrderBy(d => Math.Abs(d.X - c.X));
     }
 
     // ------------------------------------------------------------------ favourite spots

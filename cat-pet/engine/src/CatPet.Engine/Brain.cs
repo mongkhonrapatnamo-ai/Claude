@@ -42,6 +42,7 @@ public sealed partial class CatWorld
 
     void Choose(Cat c)
     {
+        if ((c.Outside || c.Lost > 0) && ComesAlong(c)) return;
         var n = c.Needs; var P = c.Profile;
         double calm = ReducedMotion ? .4 : 1;
         bool inBox = c.InBox is not null;
@@ -172,11 +173,22 @@ public sealed partial class CatWorld
         {
             case CatState.Walk:
                 d.Tx = c.X + (Rng.NextDouble() < .5 ? -1 : 1) * Range(60, 280);
+                if (c.Outside) d.Tx = WayIn(c);
+                else if (_view is { } v && c.Lost <= 0 && c.PlatformId is null)
+                {
+                    // Mostly it stays on this page. Now and then it takes a stroll to the next.
+                    double to = Rng.NextDouble();
+                    if (to < .2)
+                    {
+                        double far = (v.X1 - v.X0) * Range(.6, 1.1) * Math.Sign(d.Tx - c.X);
+                        d.Tx = c.X + (c.X + far > MinX && c.X + far < MaxX ? far : -far);
+                    }
+                    else if (to < .6) d.Tx = M.Clamp(d.Tx, v.X0 + c.Side, v.X1 - c.Side);
+                }
                 break;
             case CatState.Run:
             {
-                var s = SurfOf(c);
-                d.Tx = c.X < (s.X0 + s.X1) / 2 ? s.X1 - 10 : s.X0 + 10;
+                d.Tx = c.Outside ? WayIn(c) : RunTo(c, SurfOf(c));
                 c.After = Pick(CatState.Sit, CatState.Groom, CatState.Idle, CatState.Loaf);
                 break;
             }
@@ -248,8 +260,9 @@ public sealed partial class CatWorld
                 break;
             case CatState.Come:
             {
-                var g = PrimaryGround;
-                d.Tx = CursorRecent(5) ? CurX : (g.X0 + g.X1) / 2 + Range(-60, 60);
+                // By itself it only comes after the user to the page in view, without a word.
+                d.No = c.Lost > 0 && Time - c.CalledT > 12;
+                d.Tx = d.No || c.Outside ? WayIn(c) : CursorRecent(5) ? CurX : Seen(.5) + Range(-60, 60);
                 break;
             }
         }
@@ -536,6 +549,7 @@ public sealed partial class CatWorld
                     if (Go(c, d.Tx, c.K * (Math.Abs(d.Tx - c.X) > 120 ? 44 : 14), dt))
                     {
                         d.At = true; c.T = 0;
+                        if (d.No) return true;
                         Say(c, Lang.T("Mew?", "เมี้ยว?"));
                         Meow(c);
                     }

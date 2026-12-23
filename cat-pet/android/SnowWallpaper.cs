@@ -37,9 +37,9 @@ public sealed class SnowWallpaper : WallpaperService
     /// <summary>
     /// Draws the winter behind the icons: the picture, falling snow, what stands on the ground, and the snow on the icons, which moves with
     /// them when the page is turned. While the cats are out it shows their world. When they are not, or the phone is locked, the cats
-    /// themselves are drawn here as well. (It is inside the service because Java wants it so.)
+    /// themselves are drawn here as well.
     /// </summary>
-    internal sealed class SnowPaper : WallpaperService.Engine, Choreographer.IFrameCallback
+    internal sealed class SnowPaper : App.Mewander.Cat.PaperEngine, Choreographer.IFrameCallback
     {
         readonly Context _ctx;
         readonly Options _o;

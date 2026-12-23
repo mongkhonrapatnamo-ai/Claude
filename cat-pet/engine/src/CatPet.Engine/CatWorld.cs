@@ -97,7 +97,7 @@ public sealed partial class CatWorld
     {
         var c = new Cat(this, profile, _nextId++);
         var g = PrimaryGround;
-        c.X = x ?? Range(g.X0 + g.Width * .25, g.X0 + g.Width * .75);
+        c.X = x ?? Range(Seen(.25), Seen(.75));
         c.Y = g.Y;
         c.Facing = Rng.NextDouble() < .5 ? 1 : -1;
         c.Needs.Energy = Range(60, 90); c.Needs.Food = Range(55, 85); c.Needs.Fun = Range(40, 70); c.Needs.Love = Range(50, 80);
@@ -117,7 +117,7 @@ public sealed partial class CatWorld
         if (_drag?.Cat == c) _drag = null;
         if (c.InBox is { } bx && bx.Occupant == c) bx.Occupant = null;
         c.InBox = c.IntoBox = null;
-        bool ok = _cats.Remove(c);
+        bool ok = _cats.Remove(c) || _stored?.Cats.RemoveAll(q => q.Cat == c) > 0;
         UpdatePurr();
         return ok;
     }
@@ -447,8 +447,14 @@ public sealed partial class CatWorld
     /// <summary>Fills the bowl (placed at <paramref name="x"/> on the ground, or near the left of the main screen) and calls hungry cats.</summary>
     public void Feed(double? x = null)
     {
+        FetchAll();
+        Serve(x);
+    }
+
+    void Serve(double? x)
+    {
         var g = x is double xx ? GroundAt(xx) : PrimaryGround;
-        double bx = M.Clamp(x ?? g.X0 + g.Width * .16, g.X0 + 40, g.X1 - 40);
+        double bx = M.Clamp(x ?? Seen(.16), g.X0 + 40, g.X1 - 40);
         Bowl = new Bowl { X = bx, Y = g.Y, Food = 1, SpanId = g.Id };
         foreach (var c in _cats)
             if (c.Needs.Food < 85 && c.State is not (CatState.Sleep or CatState.Held) && !c.IsAirborne) SetState(c, CatState.Eat);
@@ -469,8 +475,10 @@ public sealed partial class CatWorld
     /// <summary>Calls every cat to the cursor (sleeping cats stretch first).</summary>
     public void Call()
     {
+        FetchAll();
         foreach (var c in _cats)
         {
+            c.CalledT = Time;
             if (c.State == CatState.Held || c.IsAirborne) continue;
             if (c.State == CatState.Sleep) { c.After = CatState.Come; SetState(c, CatState.Stretch); }
             else SetState(c, CatState.Come);
@@ -565,6 +573,7 @@ public sealed partial class CatWorld
                 if (Rng.NextDouble() < dt * (comfy ? .25 : 2) * (.3 + c.Profile.Play)) SetState(c, CatState.Wand);
             }
         foreach (var t in _toys) StepToy(t, dt);
+        UpdatePages(dt);
         UpdateDay(dt);
         foreach (var c in _cats.ToArray()) StepCat(c, dt);
         UpdateMischief(dt);
@@ -683,7 +692,13 @@ public sealed partial class CatWorld
         {
             var g = GroundAt(c.X);
             c.Y = g.Y;
-            if (c.X < g.X0 || c.X > g.X1) c.X = M.Clamp(c.X, g.X0 + 1, g.X1 - 1);
+            if (c.Outside)
+            {
+                // On its way in from the next page.
+                if (c.X > g.X0 + c.Side * .8 && c.X < g.X1 - c.Side * .8) c.Outside = false;
+                else if (c.State is not (CatState.Walk or CatState.Run or CatState.Come or CatState.Eat)) SetState(c, CatState.Walk);
+            }
+            else if (c.X < g.X0 || c.X > g.X1) c.X = M.Clamp(c.X, g.X0 + 1, g.X1 - 1);
         }
         c.T += dt; c.Moving = 0;
         bool done = Upd(c, dt);

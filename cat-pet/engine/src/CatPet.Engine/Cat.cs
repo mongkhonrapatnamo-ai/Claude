@@ -86,6 +86,11 @@ public sealed class Cat
     internal Ascent? Wall;
     /// <summary>It has just leapt off a wall at the side of the screen, and may be closer to that than <see cref="CatWorld.KeepInView"/> allows.</summary>
     internal bool OffWall;
+    /// <summary>Seconds since the user has last had it in view (<see cref="CatWorld.View"/>), and that it is still on its way in from the side.</summary>
+    internal double Lost;
+    internal bool Outside;
+    /// <summary>World time when it was last called.</summary>
+    internal double CalledT = -99;
     /// <summary>How far it reaches to either side of X, nose and tail included (world units).</summary>
     internal double Side;
     /// <summary>How far the mouse has stroked the cat lately, and when it last did.</summary>

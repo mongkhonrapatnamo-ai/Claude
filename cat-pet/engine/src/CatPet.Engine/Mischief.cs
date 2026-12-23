@@ -481,7 +481,7 @@ public sealed partial class CatWorld
     // ------------------------------------------------------------------ the ball that is always out
 
     Toy? _keptBall;
-    double _ballT;
+    double _ballT, _ballLost;
     int _ballLook;
 
     /// <summary>
@@ -504,10 +504,17 @@ public sealed partial class CatWorld
             if (_keptBall is not null) { RemoveToy(_keptBall); _keptBall = null; }
             return;
         }
-        if (_keptBall is { } b && _toys.Contains(b)) { _ballT = 1; return; }
+        if (_stored is { Stays.Ball: false }) return;
+        if (_keptBall is { } b && _toys.Contains(b))
+        {
+            // Left behind on another page: after a while it drops in again where the user is.
+            _ballT = 1;
+            _ballLost = Toward(b.X, 20) == 0 || b.IsHeld ? 0 : _ballLost + dt;
+            if (_ballLost > 9) { _ballLost = 0; b.X = Range(Seen(.3), Seen(.7)); b.Y = Top + 30; b.Vx = Range(-90, 90); b.Vy = 0; b.On = null; }
+            return;
+        }
         if ((_ballT -= dt) > 0) return;
-        var g = PrimaryGround;
-        _keptBall = new Toy(ToyKind.Ball, _nextToy++) { R = 11, Look = _ballLook, Kept = true, X = Range(g.X0 + g.Width * .3, g.X0 + g.Width * .7), Y = Top + 30, Vx = Range(-90, 90) };
+        _keptBall = new Toy(ToyKind.Ball, _nextToy++) { R = 11, Look = _ballLook, Kept = true, X = Range(Seen(.3), Seen(.7)), Y = Top + 30, Vx = Range(-90, 90) };
         _toys.Insert(0, _keptBall);
         InviteToPlay(.5);
     }

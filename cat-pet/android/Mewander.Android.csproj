@@ -17,9 +17,6 @@
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
     <!-- Works without the network; no debugging parts in the file people install. -->
     <InvariantGlobalization>true</InvariantGlobalization>
-    <!-- The trimmer drops the names of parameters, and it is by the name of one that the build knows that the class which draws the
-         wallpaper belongs inside its service. -->
-    <_ExtraTrimmerArgs>--keep-metadata parametername $(_ExtraTrimmerArgs)</_ExtraTrimmerArgs>
   </PropertyGroup>
 
   <!-- Phones of the last years are arm64; some cheaper ones still run 32-bit Android. -->

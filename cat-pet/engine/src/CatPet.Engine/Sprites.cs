@@ -338,6 +338,9 @@ public static class Sprites
     /// </summary>
     public static Sprite Snow(SnowBank bank, double deviceScale = 1) => bank.Sprite(deviceScale > 0 ? deviceScale : 1);
 
+    /// <summary>Only the part of it between two places of the world, for a bank much longer than the screen. It is drawn at the same point.</summary>
+    public static Sprite Snow(SnowBank bank, double deviceScale, double x0, double x1) => bank.Sprite(deviceScale > 0 ? deviceScale : 1, x0, x1);
+
     static readonly Dictionary<(int, int, int, int), Sprite> _flakes = [];
     static readonly string[] Star = ["..#..", "#.#.#", ".###.", "#####", ".###.", "#.#.#", "..#.."];
 

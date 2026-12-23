@@ -261,6 +261,8 @@ public sealed class Decor
     internal int Fallen;
     internal readonly List<Span> Spans = [];
     internal int Monitor;
+    /// <summary>Counts up with each new piece, so that the order stays the same when things are put away and brought back.</summary>
+    internal int Order;
 }
 
 /// <summary>Where a piece of furniture stands, for saving and loading the layout (see <see cref="CatWorld.SaveDecor"/>).</summary>

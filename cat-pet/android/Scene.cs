@@ -43,7 +43,7 @@ static unsafe class Pixels
 /// </summary>
 sealed class Scene(float density) : IDisposable
 {
-    readonly Paint _plain = new(), _soft = new(PaintFlags.FilterBitmap), _flake = new(PaintFlags.AntiAlias) { Color = Color.White };
+    readonly Paint _plain = new() { FilterBitmap = false }, _soft = new(PaintFlags.FilterBitmap), _flake = new(PaintFlags.AntiAlias) { Color = Color.White };
     readonly Paint _fill = new(PaintFlags.AntiAlias), _line = new(PaintFlags.AntiAlias) { StrokeWidth = 1.5f * density };
     readonly Paint _text = new(PaintFlags.AntiAlias | PaintFlags.SubpixelText) { TextAlign = Paint.Align.Center };
     readonly Dictionary<string, (object Key, Bitmap Bmp, Sprite At)> _kept = [];
@@ -75,18 +75,32 @@ sealed class Scene(float density) : IDisposable
         c.DrawBitmap(b, px, py, _plain);
     }
 
-    /// <summary>Draws a picture that seldom changes: made again only when <paramref name="key"/> does.</summary>
-    void PutKept(Canvas c, string id, object key, Func<Sprite> make, double x, double y)
+    /// <summary>
+    /// Draws a picture that seldom changes: made again only when <paramref name="key"/> does. It is made of blocks of
+    /// <paramref name="unit"/> world units (0 = it is not): then the graphics chip can enlarge them, where it is able to without blurring them.
+    /// </summary>
+    void PutKept(Canvas c, string id, object key, Func<double, Sprite> make, double x, double y, double unit = 0)
     {
+        double scale = unit > 0 && OperatingSystem.IsAndroidVersionAtLeast(31) ? 1 / unit : density;
         if (!_kept.TryGetValue(id, out var k) || !k.Key.Equals(key))
         {
-            var s = make();
+            var s = make(scale);
             if (k.Bmp is null || k.Bmp.Width != s.Width || k.Bmp.Height != s.Height) { k.Bmp?.Recycle(); k.Bmp = Pixels.New(s.Width, s.Height); }
             Pixels.Copy(s.Pixels, s.Width, s.Height, 0, 0, k.Bmp);
             _kept[id] = k = (key, k.Bmp, s);
         }
-        var (px, py) = k.At.DevicePosition(x, y, density);
-        c.DrawBitmap(k.Bmp, px, py, _plain);
+        if (scale == density)
+        {
+            var (px, py) = k.At.DevicePosition(x, y, density);
+            c.DrawBitmap(k.Bmp, px, py, _plain);
+            return;
+        }
+        float zoom = (float)(density / scale);
+        c.Save();
+        c.Translate(MathF.Round((float)(x * density - k.At.AnchorX * zoom)), MathF.Round((float)(y * density - k.At.AnchorY * zoom)));
+        c.Scale(zoom, zoom);
+        c.DrawBitmap(k.Bmp, 0, 0, _plain);
+        c.Restore();
     }
 
     /// <summary>Snow, furniture and the bowl; falling flakes behind it all when wanted.</summary>
@@ -102,9 +116,10 @@ sealed class Scene(float density) : IDisposable
             }
         int tick = (int)(w.Time * 8);
         foreach (var d in w.Furniture)
-            PutKept(c, "d:" + d.Id, d.Shake > 0 || d.Open > 0 ? w.Time : tick, () => Sprites.DecorBack(d, density, w.Time), d.X, d.Y);
-        if (w.Bowl is { } bowl) PutKept(c, "bowl", (int)Math.Ceiling(bowl.Food * 40), () => Sprites.Bowl(bowl.Food, density), bowl.X, bowl.Y);
-        foreach (var bank in w.Snow.Banks) PutKept(c, "s:" + bank.Id, bank.Version, () => Sprites.Snow(bank, density), bank.X, bank.Y);
+            PutKept(c, "d:" + d.Id, d.Shake > 0 || d.Open > 0 ? w.Time : tick, s => Sprites.DecorBack(d, s, w.Time), d.X, d.Y, d.Pixel);
+        if (w.Bowl is { } bowl) PutKept(c, "bowl", (int)Math.Ceiling(bowl.Food * 40), s => Sprites.Bowl(bowl.Food, s), bowl.X, bowl.Y);
+        foreach (var bank in w.Snow.Banks)
+            PutKept(c, "s:" + bank.Id, (bank.Version, bank.X, bank.Width), s => Sprites.Snow(bank, s), bank.X, bank.Y, w.Snow.Style == SnowStyle.Pixel ? 3 * w.Scale : 0);
     }
 
     public void Toys(Canvas c, CatWorld w) { foreach (var t in w.Toys) Put(c, Sprites.Toy(t, density), t.X, t.Y); }

@@ -11,9 +11,11 @@ sealed class Stage : View, Choreographer.IFrameCallback
 {
     readonly Options _o;
     readonly CatWorld _w = new();
-    readonly Scene _scene;
+    Scene _scene;
     readonly Voice _voice;
-    readonly float _density;
+    readonly float _screen;
+    /// <summary>Screen pixels for each world unit. The room is seen from further away while tall furniture is in it.</summary>
+    float _density;
     readonly Paint _sky = new(), _ground = new(PaintFlags.AntiAlias), _mark = new(PaintFlags.AntiAlias);
     readonly Color _top, _bottom;
     bool _on, _ready, _running;
@@ -26,7 +28,8 @@ sealed class Stage : View, Choreographer.IFrameCallback
     public Stage(Context c, Options o, Voice voice, bool dark) : base(c)
     {
         _o = o; _voice = voice;
-        _density = c.Resources!.DisplayMetrics!.Density;
+        _screen = c.Resources!.DisplayMetrics!.Density;
+        _density = Far;
         _scene = new Scene(_density);
         (_top, _bottom) = dark ? (Color.Rgb(28, 58, 66), Color.Rgb(20, 38, 46)) : (Color.Rgb(196, 232, 226), Color.Rgb(236, 247, 240));
         _ground.Color = dark ? Color.Rgb(43, 33, 27) : Color.Rgb(255, 236, 208);
@@ -34,23 +37,33 @@ sealed class Stage : View, Choreographer.IFrameCallback
         ClipToOutline = true;
     }
 
+    float Far => _o.Christmas || _o.Tree ? _screen * .72f : _screen;
     double WorldW => Width / (double)_density;
     double WorldH => Height / (double)_density;
-    double Floor => WorldH - 26;
+    double Floor => WorldH - 26 * _screen / _density;
 
     protected override void OnSizeChanged(int w, int h, int oldw, int oldh)
     {
         base.OnSizeChanged(w, h, oldw, oldh);
         _sky.SetShader(new LinearGradient(0, 0, 0, h, _top, _bottom, Shader.TileMode.Clamp!));
-        _w.SetScreens([new ScreenArea(0, new RectD(0, 0, WorldW, WorldH), new RectD(0, 0, WorldW, Floor))]);
+        Arrange();
         Refresh();
     }
+
+    void Arrange() => _w.SetScreens([new ScreenArea(0, new RectD(0, 0, WorldW, WorldH), new RectD(0, 0, WorldW, Floor))]);
 
     /// <summary>Shows the options as they are now.</summary>
     public async void Refresh()
     {
         if (Width == 0) return;
         await Models.Ready(Context!, _w, _o.Cats);
+        if (_density != Far)
+        {
+            _density = Far;
+            _scene.Dispose();
+            _scene = new Scene(_density);
+            Arrange();
+        }
         double wide = _o.Width;
         _o.Width = WorldW;
         _o.Apply(_w, dropIn: _ready);
@@ -91,7 +104,7 @@ sealed class Stage : View, Choreographer.IFrameCallback
         _scene.Front(canvas, _w, WorldW);
         // A dot under the cat being dressed.
         if (_w.Cats.Count > 1 && Dressed < _w.Cats.Count)
-            canvas.DrawCircle((float)_w.Cats[Dressed].X * _density, (float)(Floor + 13) * _density, 4 * _density, _mark);
+            canvas.DrawCircle((float)_w.Cats[Dressed].X * _density, Height - 13 * _screen, 4 * _screen, _mark);
     }
 
     public override bool OnTouchEvent(MotionEvent? e)

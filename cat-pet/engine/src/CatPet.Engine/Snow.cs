@@ -101,6 +101,10 @@ public sealed class SnowBank
         if (H.Length == 0) return;
         int line = M.Round(Y * ds) - top;                      // the row just below the snow
         int x0 = Math.Max(0, (int)Math.Floor(X * ds) - left - 1), x1 = Math.Min(w - 1, (int)Math.Ceiling((X + Width) * ds) - left + 1);
+        // Which row of snow blocks, counted from the ground, each row of the picture is in.
+        int above = Math.Clamp(line - (int)Math.Ceiling((MaxDepth / Step + 2) * Step * ds), 0, h);
+        var rowOf = Style == SnowStyle.Pixel ? new int[Math.Max(0, Math.Min(line, h) - above)] : [];
+        for (int i = 0; i < rowOf.Length; i++) rowOf[i] = (int)Math.Floor((line - (above + i) - .5) / ds / Step);
         for (int x = x0; x <= x1; x++)
         {
             double wx = (left + x + .5) / ds;
@@ -111,11 +115,10 @@ public sealed class SnowBank
                 int n = (int)Math.Round(H[col] / Step);
                 if (n <= 0) continue;
                 int nl = col > 0 ? (int)Math.Round(H[col - 1] / Step) : 0, nr = col + 1 < H.Length ? (int)Math.Round(H[col + 1] / Step) : 0;
-                int rows = (int)Math.Ceiling((n + 1) * Step * ds);
-                for (int y = Math.Max(0, line - rows); y < line && y < h; y++)
+                for (int y = above + rowOf.Length - 1; y >= above; y--)
                 {
-                    int row = (int)Math.Floor((line - y - .5) / ds / Step), q = n - 1 - row;
-                    if (q < -1) continue;
+                    int row = rowOf[y - above], q = n - 1 - row;
+                    if (q < -1) break;
                     int k = y * w + x;
                     if (onlyOver && px[k] >> 24 < 40) continue;
                     if (mode == Mode.Hole) { px[k] = 0; continue; }

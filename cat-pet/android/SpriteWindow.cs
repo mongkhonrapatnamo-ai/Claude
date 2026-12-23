@@ -123,7 +123,12 @@ static class OnTop
             flags | WindowManagerFlags.LayoutInScreen | WindowManagerFlags.LayoutNoLimits | WindowManagerFlags.HardwareAccelerated, Format.Translucent)
         { Gravity = GravityFlags.Top | GravityFlags.Left, WindowAnimations = 0 };
         if (OperatingSystem.IsAndroidVersionAtLeast(30)) { p.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.Always; p.FitInsetsTypes = 0; }
-        else if (OperatingSystem.IsAndroidVersionAtLeast(28)) p.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
+        else
+        {
+            // Older phones put the keyboard only just in front of the topmost window that has both flags, so all of them get the second one.
+            p.Flags |= WindowManagerFlags.AltFocusableIm;
+            if (OperatingSystem.IsAndroidVersionAtLeast(28)) p.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
+        }
         if (OperatingSystem.IsAndroidVersionAtLeast(34)) p.SetCanPlayMoveAnimation(false);
         else NoMoveAnimation(p);
         return p;

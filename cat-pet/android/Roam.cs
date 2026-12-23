@@ -55,9 +55,13 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
     public async void Start()
     {
         Measure();
-        var p = OnTop.Params(1, ViewGroup.LayoutParams.MatchParent, WindowManagerFlags.NotFocusable | WindowManagerFlags.NotTouchable);
-        p.Alpha = 0; p.Title = "Mewander edges";
+        // These two flags together put the keyboard in front of the cats, so that they never lie on its keys, and tell this window about it.
+        var p = OnTop.Params(1, ViewGroup.LayoutParams.MatchParent, WindowManagerFlags.NotFocusable | WindowManagerFlags.AltFocusableIm | WindowManagerFlags.NotTouchable);
+        p.Alpha = 0; p.SoftInputMode = SoftInput.AdjustResize; p.Title = "Mewander edges";
         if (!OnTop.Add(_wm, _probe, p)) return;
+        // First of all, so that the cats' windows, which come later, are in front of it.
+        _back.Visibility = ViewStates.Gone;
+        _backOn = OnTop.Add(_wm, _back, _backAt);
         await Apply();
         if (_closed) return;
         _ready = true;
@@ -257,7 +261,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         double reach = Flakes ? _screenH / (double)_density : Scene.Reach(_w, _floor);
         if (reach <= 0)
         {
-            if (_backOn && _back.Visibility != ViewStates.Gone) _back.Visibility = ViewStates.Gone;
+            if (_back.Visibility != ViewStates.Gone) _back.Visibility = ViewStates.Gone;
             return;
         }
         // In steps, and smaller again only after a while, so that the window seldom changes.
@@ -265,12 +269,8 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         if (top > _backTop && now < _shrinkAt) top = _backTop; else if (top != _backTop) _shrinkAt = now + 3;
         int y = (int)(top * _density), h = _screenH - y;
         _back.Top0 = y;
-        if (!_backOn)
-        {
-            (_backAt.Y, _backAt.Width, _backAt.Height) = (y, _screenW, h);
-            _backOn = OnTop.Add(_wm, _back, _backAt);
-        }
-        else if (_backAt.Y != y || _backAt.Height != h || _backAt.Width != _screenW)
+        if (!_backOn) return;
+        if (_backAt.Y != y || _backAt.Height != h || _backAt.Width != _screenW)
         {
             (_backAt.Y, _backAt.Width, _backAt.Height) = (y, _screenW, h);
             _wm.UpdateViewLayout(_back, _backAt);
@@ -283,7 +283,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
     void HideAll()
     {
         foreach (var s in _sprites.Values) s.Hide();
-        if (_backOn) _back.Visibility = ViewStates.Gone;
+        _back.Visibility = ViewStates.Gone;
         _voice.Quiet();
     }
 

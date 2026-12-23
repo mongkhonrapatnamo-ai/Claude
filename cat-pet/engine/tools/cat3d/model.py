@@ -160,8 +160,9 @@ def face_parts(s):
         out.append((f'eye.{n}', A(v), fc, 'eye', f'eye.{n}', A(uvs))); marks[f'eye.{n}'] = (p, nn, up)
         pts = []
         for u in np.linspace(-1, 1, 15):
-            q = p + ax * u * ew * .84 + up * eh * (-.36 * (1 - u * u) + .06); pts.append(hit(f, q + nn, -nn) + nn * .045)
-        out.append((f'lid.{n}', *tube(pts, .044 * np.sqrt(1.10 - np.linspace(-1, 1, 15) ** 2) + .008), 'line', f'lid.{n}', None))
+            q = p + ax * u * ew * s.lid_w + up * eh * (-.36 * (1 - u * u) + .06); pts.append(hit(f, q + nn, -nn) + nn * .045)
+        w = .044 * np.sqrt(1.10 - np.linspace(-1, 1, 15) ** 2) + .008; out.append((f'lid.{n}', *tube(pts, w), 'line', f'lid.{n}', None))
+        happy = [hit(f, p + ax * u * ew * s.lid_w + up * eh * (.36 * (1 - u * u) - .10) + nn, -nn) + nn * .045 for u in np.linspace(-1, 1, 15)]; out.append((f'glad.{n}', *tube(happy, w), 'line', f'glad.{n}', None))
     front = lambda y, z, o=0.: hit(f, V(3, y, z), V(-1, 0, 0)) + V(o, 0, 0)
     nz = s.nose_z; q = front(0, nz); nn = unit(grad(f, q[None])[0] * .5 + V(.5, 0, 0))
     v, fc = ball(V(0, 0, 0), V(.085, .135, .088)); v[:, 1] *= 1 + 3.2 * v[:, 2]; v = v * s.nose_size + q + V(-.01, 0, 0)
@@ -211,15 +212,16 @@ def bones(s):
         m = V(1, sy, 1)
         B[f'uparm.{n}'] = (s.shoulder * m, s.elbow * m, 'chest'); B[f'forearm.{n}'] = (s.elbow * m, s.wrist * m, f'uparm.{n}'); B[f'ffoot.{n}'] = (s.wrist * m, s.fpaw * m + V(.15, 0, -.06), f'forearm.{n}')
         B[f'thigh.{n}'] = (s.hipj * m, s.knee * m, 'hips'); B[f'shin.{n}'] = (s.knee * m, s.hock * m, f'thigh.{n}'); B[f'hfoot.{n}'] = (s.hock * m, s.hpaw * m + V(.2, 0, -.05), f'shin.{n}')
+        for ft in ('ffoot', 'hfoot'): a, b, _ = B[f'{ft}.{n}']; B[f'pad_{ft}.{n}'] = (a, b, f'{ft}.{n}')
         o = H + s.ear_c * m; B[f'ear.{n}'] = (o, o + unit(s.ear_up) * m * s.ear_h * .8, 'head')
-        for k in ('eye', 'lid'):
+        for k in ('eye', 'lid', 'glad'):
             p, nn, up = s.marks[f'eye.{n}']; B[f'{k}.{n}'] = (H + p, H + p + nn * .3, 'head')
     B['jaw'] = (H + V(.30, 0, -.42), H + V(.95, 0, -.62), 'head')
     for k in ('maw', 'lick'): p = s.marks[k][0]; B[k] = (H + p, H + p + V(.3, 0, 0), 'head')
     for i in range(len(s.tail) - 1): B[f'tail{i + 1}'] = (s.tail[i], s.tail[i + 1], 'hips' if i == 0 else f'tail{i}')
     return B
 
-ONLY_FACE = ('eye', 'lid', 'jaw', 'maw', 'lick', 'ear', 'root', 'head')
+ONLY_FACE = ('eye', 'lid', 'glad', 'pad', 'jaw', 'maw', 'lick', 'ear', 'root', 'head')
 
 def build(s, fur=True, tex=1024, h=(.055, .038), painted_fur=False):
     """Makes the cat in a new scene, standing. Returns a dict with the armature and the parts."""
@@ -267,7 +269,7 @@ def build(s, fur=True, tex=1024, h=(.055, .038), painted_fur=False):
         for foot, c, r in (('ffoot', s.fpaw, s.fpaw_r), ('hfoot', s.hpaw, s.hpaw_r)):
             c = c * V(1, sy, 1); tuck = 1 if s.style == 'fur' else .80; P = [ball(c + V(-.06, 0, -r[2] + .030), V(r[0] * .32, r[1] * .40, .036))]
             for i in range(4): u = (i - 1.5) / 1.5; P.append(ball(c + V(r[0] * (.46 - .16 * u * u) * tuck, r[1] * .58 * u * tuck, -r[2] + .030), V(r[0] * .13, r[1] * .15, .036), seg=12, rings=8))
-            rigid.append((add(f'beans-{foot}.{n}', *join(P), [M['bean']]), f'{foot}.{n}'))
+            rigid.append((add(f'beans-{foot}.{n}', *join(P), [M['bean']]), f'pad_{foot}.{n}'))
 
     # skeleton
     B = bones(s); ad = bpy.data.armatures.new('skeleton'); arm = bpy.data.objects.new(s.id, ad); sc.collection.objects.link(arm); bpy.context.view_layer.objects.active = arm

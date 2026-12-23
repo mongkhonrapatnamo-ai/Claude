@@ -34,7 +34,7 @@ def loaf(s):
     p = Pose(s); k = s.loaf; p.yaw = -24; p.hips = V(k['x'], 0, k['z'] - s.hips[2]); p.hips_r = (k['hips'], 0, 0); p.spine_r = (k['spine'], 0, 0); p.chest_r = (k['chest'], 0, 0); p.neck_r = (k['neck'], FACE * .3, 0)
     p.head = V(*k['head']); p.head_r = (k['nod'], FACE + 2, 0); p.fat = p.fat_hips = k['fat']
     for n, sy in (('L', 1), ('R', -1)):
-        p.foot('f' + n, at=(k['fx'], sy * k['fy'], s.fpaw[2] * .9), size=k['fsize']); p.foot('h' + n, at=(k['hx'], sy * k['hy'], s.hpaw[2] * .9), size=k['hsize'])
+        p.foot('f' + n, at=(k['fx'], sy * k['fy'], s.fpaw[2] * .9), size=k['fsize']); p.feet['f' + n]['bend'] = (-.5, 0, 1); p.foot('h' + n, at=(k['hx'], sy * k['hy'], s.hpaw[2] * .9), size=k['hsize'])
     p.tail_curve(k['tail_el'], k['tail_az']); return p
 
 def curl(s):
@@ -201,11 +201,86 @@ def f_held(s, i, n):
     p.tail = [(e + 13 * sin(t - .3 * u) * u, z + 10 * sin(t - .3 * u) * u) for (e, z), u in zip(p.tail, np.linspace(0, 1, len(p.tail)))]; return blink(p, i, 7)
 
 
+# ---------------------------------------------------------------- climbing: extra poses the engine does not know yet
+# The wall and the ledge stand where the climbing guides have them (tools/guides): side view, wall at x 1.4, pulling up at x -1.1 onto
+# a ledge 1.4 high; back view, the cat in front of the wall, the same ledge.
+
+def on_wall(s, z, X, yaw=-14):
+    """Upright against a wall on the right, belly to it. z: height of the middle of the body, X: the wall."""
+    p = Pose(s); k = s.climb; p.yaw = yaw; a = math.radians(yaw); p.hips_r = (86, 0, 0); p.spine_r = (84, 0, 0); p.chest_r = (76, 0, 0); p.neck_r = (38, 0, 0); p.wall = X; p.pads = False
+    p.hips = V(X - k['off'], 0, z - k['mid']) - V(s.hips[0], 0, s.hips[2]); p.head = V(*k['head']); p.face = 0; p.head_r = (16, -44, 0); p.ears = dict(L=(8, 2), R=(8, 2))
+    p.tail_curve((-66, -84, -86, -46, 0), (0, 0, 0, 0, 0))
+    for leg in p.feet: grip(p, leg, 0, 0)
+    return p
+
+def grip(p, leg, up, off, a=0):
+    """A paw flat on the wall, up units above its rest place and off units away from it."""
+    s, k = p.s, p.s.climb; fr = leg[0] == 'f'; sy = 1 if leg[1] == 'L' else -1; y = sy * (s.fpaw if fr else s.hpaw)[1] * .92; t = math.radians(p.yaw)
+    x = (p.wall - (s.fpaw if fr else s.hpaw)[2] - off + y * math.sin(t)) / math.cos(t); z = s.hips[2] + p.hips[2] + (k['fz'] if fr else k['hz']) + up; p.foot(leg, at=(x, y, z), r=(84 + a, 0, 0)); p.feet[leg]['bend'] = (-.2, sy * .35, -1) if fr else (-.2, sy * .5, 1)
+
+GAIT = (('hR', 0), ('fL', .04), ('hL', .5), ('fR', .54))
+def f_climb(s, i, n):
+    t = i / n; k = s.climb; p = on_wall(s, 2.2, 1.4)
+    for leg, o in GAIT: x, z, a = step_path((t - o) % 1, k['reach'], .26); grip(p, leg, x, z, a * .5)
+    w = sin(t + .02); p.hips_r = (86, 0, 3 * w); p.chest_r = (76, 0, -4 * w); p.head = p.head + V(0, 0, .02 * cos(2 * t)); p.head_r = (18, -44, 2 * w); return sway(p, t, 10, .3, 10)
+
+def f_climbhold(s, i, n):
+    t = i / n; p = breathe(on_wall(s, 2.2, 1.4), t, .8)
+    for leg, u in (('fR', .16), ('fL', -.10), ('hR', -.10), ('hL', .12)): grip(p, leg, u, 0)
+    sway(p, t, 14, .3, 12); return blink(p, i, n - 1)
+
+def f_climbup(s, i, n):
+    """Paws over the edge, chest up, a scramble with the hind legs, and a crouch on top with the tail over the edge."""
+    k = s.climb; E, L = -1.1, 1.4; top = L + s.fpaw[2]; e = s.hpaw[2]
+    if i == 3:
+        p = low(s); p.at = V(E + 1.32 + (.25 if s.hips[2] > 1.9 else 0), 0, L); p.yaw = -20; p.tail_curve((-30, -66, -84, -80, -62), (0, 0, 0, 0, 0)); return p
+    pitch, hx, hz, fx, hz_l, hz_r = ((84, E - k['off'], L - 1.62 * k['tall'], E + .30, -1.86, -1.62), (56, E - k['off'] * .82, L - .55 * k['tall'], E + .62, -.92, -.46), (30, E - .55, L + .55 * k['tall'], E + 1.35, -.30, .02))[i]
+    p = Pose(s); p.pads = False; p.yaw = -14; p.wall = E; p.hips_r = (pitch, 0, 0); p.spine_r = (pitch, 0, 0); p.chest_r = (pitch * .9, 0, 0); p.neck_r = (pitch * .45, 0, 0); p.hips = V(hx, 0, hz) - V(s.hips[0], 0, s.hips[2]); p.head = V(*k['head']) * (pitch / 84); p.face = 0; p.head_r = (14, -40, 0); p.ears = dict(L=(14, 2), R=(14, 2))
+    for sy, a, z in ((1, 'L', hz_l), (-1, 'R', hz_r)):
+        p.foot('f' + a, at=(fx + .10 * sy, sy * s.fpaw[1], top), r=(0, 0, 0)); p.foot('h' + a, at=(E - e if z < -.2 else E + .10, sy * s.hpaw[1], L + (z if z < -.2 else .22)), r=(80 if z < -.2 else 20, 0, 0)); p.feet['h' + a]['bend'] = (-.2, sy * .5, 1)
+    if i == 0: p.tail_len = min(1, (2.6 if s.style == 'smooth' else 2.2) / np.linalg.norm(s.tail[-1] - s.tail[0]))          # a very long tail would leave the picture
+    p.tail_curve(((-34, -6, 22, 50, 74), (-62, -68, -60, -30, 6), (-30, -44, -46, -30, -4))[i], (0, 0, 0, 0, 0)); return p
+
+def on_front(s, z):
+    """Seen from behind, climbing the face of a window."""
+    p = Pose(s); k = s.climb; p.yaw = 90; p.hips_r = (86, 0, 0); p.spine_r = (86, 0, 0); p.chest_r = (84, 0, 0); p.neck_r = (66, 0, 0); p.hips = V(-k['off'], 0, z - k['mid']) - V(s.hips[0], 0, s.hips[2]); p.head = V(*k['headb']); p.face = 90; p.head_r = (34, 0, 0); p.wall = 0; p.pads = False
+    p.tail_curve((-60, -56, -18, 18, 48), (0, 22, 64, 88, 96)); [cling(p, leg, 0, 0) for leg in p.feet]; return p
+
+def cling(p, leg, up, off, out=0., a=0):
+    s, k = p.s, p.s.climb; fr = leg[0] == 'f'; sy = 1 if leg[1] == 'L' else -1; c = s.fpaw if fr else s.hpaw
+    p.foot(leg, at=(p.wall - c[2] - off, sy * ((k['fyb'] if fr else c[1] * 1.55) + out), s.hips[2] + p.hips[2] + (k['fzb'] if fr else k['hz']) + up), r=(84 + a, 0, 0)); p.feet[leg]['bend'] = (-.2, sy * 1., -.6) if fr else (-.1, sy * 1., .5)
+
+def f_climbback(s, i, n):
+    t = i / n; k = s.climb; p = on_front(s, 1.6)
+    for leg, o in GAIT: x, z, a = step_path((t - o) % 1, k['reach'], .26); cling(p, leg, x, z, 0, a * .5)
+    w = sin(t + .02); p.hips_r = (86, 0, 5 * w); p.spine_r = (86, 0, 1 * w); p.chest_r = (84, 0, -5 * w); p.head = p.head + V(0, 0, .02 * cos(2 * t)); p.head_r = (34, 0, 3 * w); m = len(p.tail)
+    p.tail = [(e, z + 16 * sin(t - .3 * u) * u) for (e, z), u in zip(p.tail, np.linspace(0, 1, m))]; return p
+
+def f_climbbackhold(s, i, n):
+    t = i / n; p = breathe(on_front(s, 1.6), t, .8); m = len(p.tail); p.tail = [(e + 10 * sin(t - .3 * u) * u, z + 20 * sin(t - .3 * u) * u) for (e, z), u in zip(p.tail, np.linspace(0, 1, m))]
+    if i == 2: p.ears['R'] = (22, 12)
+    return p
+
+def f_climbbackup(s, i, n):
+    """The same onto the top edge of the window, ending as a loaf up there with the back to us and the tail hanging down."""
+    k = s.climb; L = 1.4
+    if i == 3:
+        p = loaf(s); p.yaw = 90; p.face = 90; p.head_r = (6, 16, 0); p.neck_r = (p.neck_r[0], 0, 0); p.at = V(0, 1.15, L); p.tail_curve((-50, -80, -92, -86, -60), (0, 0, 8, 18, 26)); return p
+    z, lean = ((L - 1.02 * k['tall'], 0), (L - .42 * k['tall'], 10), (L + .22 * k['tall'], 34))[i]; p = on_front(s, z); p.hips_r = (86 - lean, 0, (0, 6, -8)[i]); p.spine_r = (86 - lean * 1.3, 0, 0); p.chest_r = (84 - lean * 1.6, 0, 0); p.neck_r = (60 - lean, 0, 0); p.head_r = (22, 0, (0, -4, 6)[i])
+    if i < 2: p.tail_curve(((-8, 12, 26, 44, 64), (-44, -24, 6, 34, 60))[i], ((36, 68, 88, 94, 98), (0, 40, 80, 92, 98))[i])
+    for a, sy in (('L', 1), ('R', -1)):
+        p.foot('f' + a, at=(.10 + (0, .12, .45)[i], sy * k['fyb'] * (.98, .88, .66)[i], L + s.fpaw[2] * .8), r=(10, 0, 0)); low_z = (L - 1.9 * k['tall'], L - 1.18 * k['tall'], L - .62 * k['tall'])[i] + (.0, .34 * sy, .5 * sy)[i]; cling(p, 'h' + a, 0, 0); p.feet['h' + a]['at'][2] = min(low_z, L - .1)
+    return p
+
+
 # name: frames, frames a second or milliseconds per frame, loops?
 ANIMS = dict(
     idle=dict(frames=14, ms=[210] * 10 + [130] + [210] * 3), walk=dict(frames=12, fps=14), run=dict(frames=10, fps=20), sit=dict(frames=14, ms=[210] * 9 + [130] + [210] * 4),
     loaf=dict(frames=10, ms=[420, 420, 420, 260, 140, 900, 420, 160, 260, 420]), sleep=dict(frames=10, fps=3), groom=dict(frames=12, fps=9), stretch=dict(frames=14, fps=5, loop=False),
     yawn=dict(frames=12, fps=6.7, loop=False), meow=dict(frames=8, fps=11.4, loop=False), knead=dict(frames=12, fps=9), crouch=dict(frames=8, fps=9), jump=dict(frames=4, fps=8, loop=False),
     bat=dict(frames=8, fps=26, loop=False), eat=dict(frames=10, ms=[360, 480, 330, 480, 330, 420, 420, 1200, 220, 180]), lookup=dict(frames=8, fps=4), pet=dict(frames=10, fps=7), held=dict(frames=10, fps=8))
+# wall and ledge: where they are in the picture (column, row of a 288x240 frame), for the engine to line the cat up with a window
+SCENE = dict(climb=dict(wall=186), climbhold=dict(wall=186), climbup=dict(wall=111, ledge=144), climbback=dict(), climbbackhold=dict(), climbbackup=dict(ledge=142))
+CLIMBS = dict(climb=dict(frames=8, fps=10), climbup=dict(frames=4, fps=5, loop=False), climbhold=dict(frames=4, ms=[600, 600, 600, 160]), climbback=dict(frames=8, fps=10), climbbackup=dict(frames=4, fps=5, loop=False), climbbackhold=dict(frames=4, ms=[500, 500, 180, 500]))
 
-def pose(s, name, i): return globals()['f_' + name](s, i, ANIMS[name]['frames'])
+def pose(s, name, i): return globals()['f_' + name](s, i, (ANIMS.get(name) or CLIMBS[name])['frames'])

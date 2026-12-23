@@ -1,7 +1,8 @@
 """Rendered frames → a .auracat pack: at most 64 coat colours in clean ramps (so any coat colour works), soft edges, 8-bit pictures,
 and the place of the head and neck in every frame, taken from the skeleton. A furry cat keeps the colours of its picture; a smooth cat
 is painted here, light by light (see Smooth).
-usage: python3 pack.py <cat> <folder with .exr frames> <out.auracat> [pixelSize]"""
+usage: python3 pack.py <cat> <folder with .exr frames> <out.auracat> [pixelSize] [<out with climbing poses.auracat>]
+The engine skips poses it does not know with a warning, so the climbing poses go into a second file until it knows them."""
 import colorsys, io, json, os, sys, zipfile
 import numpy as np, OpenEXR
 from PIL import Image
@@ -10,6 +11,7 @@ import cats, poses
 W, H = 288, 240
 SHADES = dict(base=24, second=11, white=14, earin=4, eye=5, nose=2, collar=4)
 KEYS = list(SHADES)
+KNOWN = list(poses.ANIMS)          # without the climbing poses: every colour choice must hold for these alone and for all
 ALPHA = np.array([0, 44, 80, 116, 152, 188, 224, 255])
 
 def srgb(x): x = np.clip(x, 0, 1); return np.where(x <= .0031308, x * 12.92, 1.055 * x ** (1 / 2.4) - .055)
@@ -96,8 +98,9 @@ def fur_colours(s_, src):
     for g, want in ((0, .80), (1, .78), (2, .70), (6, .70)):
         k = np.where(slot == g)[0]; k = k[np.argsort(lum(P[k]))]; m = S[:, g] > .8; c = C[m]; c = c[:: max(1, len(c) // 40000)]
         if len(k) == 0 or len(c) < 30: continue
+        kn = np.concatenate([np.full(int((f[1] > .97).sum()), a in KNOWN) for a, L in F.items() for f in L])[m]; kn = kn[:: max(1, len(kn) // 40000)]          # which of them are in poses the engine knows
         d = ((c[:, None] - P[k][None]) ** 2 * [.9, 1.2, .7]).sum(-1); n = np.bincount(d.argmin(1), minlength=len(k)); own = int(np.searchsorted(np.cumsum(n) / n.sum(), want)); b = np.zeros(len(k))
-        while (n := np.bincount((d - b).argmin(1), minlength=len(k)))[own] < 1.12 * np.delete(n, own).max(): b[own] += 1e-5
+        while any((n := np.bincount((d[q] - b).argmin(1), minlength=len(k)))[own] < 1.12 * np.delete(n, own).max() for q in (kn, slice(None))): b[own] += 1e-5
         bias[k] = b
     count[:] = 0; I = {a: [index(f) for f in L] for a, L in F.items()}
     return pal, slot, table, full, count, I
@@ -184,13 +187,11 @@ def smooth_colours(s, src):
             q = srgb(np.maximum(black, other[m] / np.maximum(1 - coat[m], .05)[:, None])); ok = S[m][:, slot] >= np.minimum(.34, S[m][:, 4:].max(1, keepdims=True) * .999); ok &= slot >= 4; K_[m] = np.where(ok, ((q[:, None] - P[None]) ** 2 * [.9, 1.2, .7]).sum(-1), 9).argmin(1)
         return K_, ai
     # the own colour of every group must be its most used one: that is what the engine measures new colours from
-    test = [index(f)[0][f[1] > .97] for f in allf[::6]]
+    sets = [[f for a in KNOWN if a in F for f in F[a]][::5], allf[::5]]
     for g, o in own.items():
         k = np.where(slot == g)[0]
         for dead[g] in np.arange(0, 5, .25):
-            n = np.zeros(len(pal), int)
-            for f in allf[::6]: q, ai = index(f); n += np.bincount(q[ai == 7], minlength=len(pal))
-            if n[k[o]] > 1.06 * np.delete(n[k], o).max(): break
+            if all(n[k[o]] > 1.08 * np.delete(n[k], o).max() for n in (sum(np.bincount(q[ai == 7], minlength=len(pal)) for q, ai in map(index, L)) for L in sets)): break
     print('own shade widened by', {KEYS[g]: float(d) for g, d in dead.items()}); count = np.zeros(len(pal), int); IX = {a: [index(f) for f in L] for a, L in F.items()}
     for L in IX.values():
         for q, ai in L: count += np.bincount(q[ai == 7], minlength=len(pal))
@@ -203,26 +204,28 @@ def smooth_colours(s, src):
     return pal, slot, table, full, count, I
 
 def main():
-    cat, src, out = sys.argv[1:4]; px = float(sys.argv[4]) if len(sys.argv) > 4 else 2.
+    cat, src, out = sys.argv[1:4]; px = float(sys.argv[4]) if len(sys.argv) > 4 else 2.; more = sys.argv[5] if len(sys.argv) > 5 else None; known = list(poses.ANIMS)
+    if more: poses.ANIMS.update(poses.CLIMBS)
     pal, slot, table, full, count, I = (smooth_colours if getattr(cats, cat)().style == 'smooth' else fur_colours)(getattr(cats, cat)(), src)
-    names = KEYS; rec = {'#%02x%02x%02x' % tuple(pal[k]): names[slot[k]] for k in range(table)}
-    for g in range(7):
-        k = np.where(slot == g)[0]; k = k[k < table]
-        if len(k): b = k[count[k].argmax()]; print(f'{names[g]:7} own #{"%02x%02x%02x" % tuple(pal[b])}  {count[k].sum()} px, {len(k)} shades')
-    pts = json.load(open(f'{src}/points.json')); info = json.load(open(f'{src}/info.json')); files, anims = {}, {}
-    PL = np.array(full, np.uint8)
+    rec = {'#%02x%02x%02x' % tuple(pal[k]): KEYS[slot[k]] for k in range(table)}
+    # the engine takes the most used colour of a group as its own: the same one with and without the climbing poses?
+    def own(names): n = sum(np.bincount(q.ravel(), minlength=256) for a in names for q in I[a])[1:len(pal) + 1]; return {KEYS[g]: '#%02x%02x%02x' % tuple(pal[(k := np.where(slot[:table] == g)[0])[n[k].argmax()]]) for g in range(7) if (slot[:table] == g).any()}
+    print('own colours', own(known)); assert own(known) == own(I), own(I)
+    pts = json.load(open(f'{src}/points.json')); info = json.load(open(f'{src}/info.json')); PL = np.array(full, np.uint8)
     def png(ix):
         im = Image.fromarray(ix, 'P'); im.putpalette(PL[:, :3].tobytes()); b = io.BytesIO(); im.save(b, 'PNG', optimize=True, transparency=bytes(PL[:, 3].tolist())); return b.getvalue()
-    for a, d in poses.ANIMS.items():
-        files[f'{a}.png'] = png(np.concatenate(I[a], 1)); o = dict(sheet=f'{a}.png', frames=d['frames'], loop=d.get('loop', True))
-        if 'ms' in d: o['durations'] = d['ms']
-        else: o['fps'] = d['fps']
-        if a in info['stride']: o['stride'] = info['stride'][a]
-        o['points'] = pts[a]; anims[a] = o
-    files['preview.png'] = png(I['sit'][0])
-    meta = dict(format=1, id=info['id'], name=info['name'], name_th=info['name_th'], author='Aura Desk', license='Free to use and change', kind='sprite', cell=dict(w=W, h=H), anchor=dict(x=144, y=186), smooth=True, faces='right', pixelSize=px, recolorMode='shade', recolor=rec, animations=anims)
-    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
-        z.writestr('pack.json', json.dumps(meta, ensure_ascii=False, indent=1)); [z.writestr(k, v) for k, v in files.items()]
-    print(f'{out}: {len(anims)} poses, {sum(d["frames"] for d in poses.ANIMS.values())} frames, {table} coat colours, {len(full)} in all, {os.path.getsize(out) / 1e6:.2f} MB')
+    sheets = {a: png(np.concatenate(L, 1)) for a, L in I.items()}
+    def write(path, names):
+        anims = {}
+        for a in names:
+            d = poses.ANIMS[a]; o = dict(sheet=f'{a}.png', frames=d['frames'], loop=d.get('loop', True)); o.update(dict(durations=d['ms']) if 'ms' in d else dict(fps=d['fps']))
+            if a in info['stride']: o['stride'] = info['stride'][a]
+            o.update(poses.SCENE.get(a, {})); o['points'] = pts[a]; anims[a] = o
+        meta = dict(format=1, id=info['id'], name=info['name'], name_th=info['name_th'], author='Aura Desk', license='Free to use and change', kind='sprite', cell=dict(w=W, h=H), anchor=dict(x=144, y=186), smooth=True, faces='right', pixelSize=px, recolorMode='shade', recolor=rec, animations=anims)
+        with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('pack.json', json.dumps(meta, ensure_ascii=False, indent=1)); [z.writestr(f'{a}.png', sheets[a]) for a in names]; z.writestr('preview.png', png(I['sit'][0]))
+        print(f'{path}: {len(names)} poses, {sum(poses.ANIMS[a]["frames"] for a in names)} frames, {table} coat colours, {len(full)} in all, {os.path.getsize(path) / 1e6:.2f} MB')
+    write(out, known)
+    if more: write(more, list(I))
 
 if __name__ == '__main__': main()

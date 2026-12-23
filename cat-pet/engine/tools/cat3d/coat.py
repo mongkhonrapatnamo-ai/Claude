@@ -80,8 +80,8 @@ def tabby_head(s):
         # from the corner of the eye across the cheek
         L.append(on(f, [ray(53 * sy, 0, .012), ray(66 * sy, 1, .06), ray(84 * sy, 3, .055), ray(106 * sy, 6, .012)]))
         L.append(on(f, [ray(50 * sy, -17, .010), ray(64 * sy, -19, .055), ray(84 * sy, -17, .055), ray(108 * sy, -12, .012)]))
-        L.append(on(f, [ray(118 * sy, 34, .012), ray(136 * sy, 24, .07), ray(158 * sy, 14, .07), ray(176 * sy, 10, .012)]))
-        L.append(on(f, [ray(116 * sy, 4, .012), ray(138 * sy, -4, .06), ray(166 * sy, -12, .012)]))
+        L.append(on(f, [ray(118 * sy, 34, .012), ray(136 * sy, 29, .07), ray(158 * sy, 29, .07), ray(180 * sy, 31, .05)]))
+        L.append(on(f, [ray(116 * sy, 4, .012), ray(138 * sy, 3, .06), ray(160 * sy, 5, .06), ray(180 * sy, 7, .045)]))
     return L
 
 def tail_pos(P, s):
@@ -124,7 +124,9 @@ def inner_ear(P, s):
     Q = P.copy(); Q[:, 1] = np.abs(Q[:, 1])
     o, ax, nn, up = ear_frame(s); q = Q - o; u, v, w = q @ ax, q @ nn, q @ up
     edge = s.ear_w * .70 * (1 - w / (s.ear_h * .90)) + .02
-    return step(.02, .07, edge - np.abs(u)) * step(-.02, .05, v - .02) * step(-.12, .02, w) * (w < s.ear_h)
+    m = step(.02, .07, edge - np.abs(u)) * step(-.02, .05, v - .02) * step(-.12, .02, w) * (w < s.ear_h)
+    if getattr(s, 'ear_trim', 0): m = m * step(s.ear_trim, s.ear_trim + .05, head_sdf(P, s, ears=False))      # only where the ear stands clear of the head
+    return m
 
 def white_patches(P, W, part, s, fine):
     """A white muzzle and blaze, chest, belly and socks."""
@@ -159,13 +161,13 @@ def pattern_cream(P, W, part, s, fine):
         return np.maximum(cap * .8, ear), step(-.05, .12, .10 - z + .30 * np.clip(x, 0, 1) - y * .25 + fine * .04) * step(-.2, .3, x), inner_ear(P, s)
     t, r = tail_pos(P, s); tail = on_tail(t, r, s)
     top = step(1.62, 2.10, z + fine * .10) * step(1.0, .3, x)
-    return np.where(tail, step(.0, .25, t + fine * .05), top * .75), np.maximum(step(.35, .75, x + .25 * (1.6 - z) + fine * .05), step(.50, .36, z + fine * .03)) * ~tail, None
+    return np.where(tail, step(.0, .25, t + fine * .05) if s.style == 'fur' else np.ones(len(P)), top * .75), np.maximum(step(.35, .75, x + .25 * (1.6 - z) + fine * .05), step(.50, .36, z + fine * .03)) * ~tail, None
 
 def pattern_siamese(P, W, part, s, fine):
     """Dark mask, ears, legs and tail that fade into a cream body."""
     x, y, z = W[:, 0], np.abs(W[:, 1]), W[:, 2]
     if part == 'head':
-        d = np.sqrt(((x - 1.02) / .72) ** 2 + (y / .66) ** 2 + ((z + .16) / .66) ** 2)
+        c, r = (V(1.02, 0, -.16), V(.72, .66, .66)) if s.style == 'fur' else (V(1.02, 0, -.27), V(.72, .52, .56)); d = np.sqrt((((np.stack([x, y, z], -1) - c) / r) ** 2).sum(-1))
         q = P.copy(); q[:, 1] = np.abs(q[:, 1]); up = (q - s.ear_c) @ (s.ear_up / np.linalg.norm(s.ear_up))
         return np.maximum(step(1.12, .72, d + fine * .06), step(.10, .42, up + fine * .05) * (q[:, 1] > .25)), np.zeros(len(P)), inner_ear(P, s)
     t, r = tail_pos(P, s); tail = on_tail(t, r, s)

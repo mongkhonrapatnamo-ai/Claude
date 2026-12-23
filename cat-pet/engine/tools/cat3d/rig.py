@@ -33,6 +33,8 @@ class Pose:
             p.feet[k] = dict(at=c.copy(), r=(0, 0, 0), size=1.); p.feet[k[0] + 'R'] = dict(at=c * V(1, -1, 1), r=(0, 0, 0), size=1.)
         p.eye = [1., 1.]; p.wide = 1.; p.lid = None       # None, 'sleep' (closed, curved down), 'happy' (curved up)
         p.mouth = 0.; p.lick = 0.; p.jaw = None
+        p.pads = True                                     # the soft pads under the paws; hidden while they press on a wall
+        p.face = None                                     # which way the face looks, whatever way the body is turned (None = with the body)
     def copy(p): s = p.s; p.s = None; q = copy.deepcopy(p); p.s = q.s = s; return q
     def foot(p, k, at=None, by=None, r=None, size=None):
         f = p.feet[k]
@@ -76,7 +78,7 @@ class Rig:
         Qs = root @ rot(*p.spine_r); put('spine', of('hips', B['spine'][0]), Qs, [(p.fat + p.fat_hips) / 2] * 3)
         Qc = root @ rot(*p.chest_r); put('chest', of('spine', B['chest'][0]), Qc, [p.fat] * 3)
         Qn = root @ rot(*p.neck_r); put('neck', of('chest', B['neck'][0]), Qn)
-        Qe = root @ rot(*p.head_r); put('head', of('neck', B['head'][0]) + root @ p.head, Qe)
+        Qe = (root if p.face is None else rz(p.face)) @ rot(*p.head_r); put('head', of('neck', B['head'][0]) + root @ p.head, Qe)
         for i, (n, sy) in enumerate((('L', 1), ('R', -1))):
             back, out = p.ears[n]; put(f'ear.{n}', of('head', B[f'ear.{n}'][0]), Qe @ rx(-out * sy) @ ry(back))
             o = p.eye[i] if p.lid is None else 0
@@ -84,10 +86,7 @@ class Rig:
             # bones point out of the face: local x and z are across and up, whichever way Blender turned them
             R = g.rest[f'eye.{n}'][:3, :3]; upz = abs(R[2, 2]) > abs(R[2, 0]); hgt, wid = max(o, .001) * p.wide, p.wide * (1 if o > .02 else .001) * (1 + .10 * (1 - min(1, o)))
             put(f'eye.{n}', of('head', q[0]), Qe, (wid, 1 if o > .02 else .001, hgt) if upz else (hgt, 1 if o > .02 else .001, wid))
-            k = 1 if (p.lid or p.eye[i] <= .02) else .001; Ql = Qe
-            if p.lid == 'happy':
-                K = A([[0, -nn[2], nn[1]], [nn[2], 0, -nn[0]], [-nn[1], nn[0], 0]]); Ql = Qe @ (np.eye(3) + 2 * K @ K)
-            put(f'lid.{n}', of('head', q[0]), Ql, [k] * 3)
+            put(f'lid.{n}', of('head', q[0]), Qe, [1 if p.lid == 'sleep' or (not p.lid and p.eye[i] <= .02) else .001] * 3); put(f'glad.{n}', of('head', q[0]), Qe, [1 if p.lid == 'happy' else .001] * 3)
         jaw = p.jaw if p.jaw is not None else p.mouth * 20
         put('jaw', of('head', B['jaw'][0]), Qe @ ry(-jaw))
         k = max(.001, p.mouth ** .7); put('maw', of('head', B['maw'][0]) + Qe @ V(0, 0, .10 * (1 - k)), Qe, [k] * 3 if p.mouth > .02 else [.001] * 3)
@@ -103,7 +102,7 @@ class Rig:
         for k, f in p.feet.items():
             fr, n = k[0] == 'f', k[1]; up, lo, ft = (f'uparm.{n}', f'forearm.{n}', f'ffoot.{n}') if fr else (f'thigh.{n}', f'shin.{n}', f'hfoot.{n}'); par = 'chest' if fr else 'hips'
             a0, m0, w0 = B[up][0], B[lo][0], B[ft][0]; paw = (s.fpaw if fr else s.hpaw) * V(1, 1 if n == 'L' else -1, 1)
-            Qf = root @ rot(*f['r']); z = f['size']; wr = W(f['at']) + Qf @ (w0 - paw) * z; put(ft, wr, Qf, [z] * 3)
+            Qf = root @ rot(*f['r']); z = f['size']; wr = W(f['at']) + Qf @ (w0 - paw) * z; put(ft, wr, Qf, [z] * 3); put('pad_' + ft, wr, Qf, [z if p.pads else .001] * 3)
             a = of(par, a0); l1, l2 = np.linalg.norm(m0 - a0) * z ** .5, np.linalg.norm(w0 - m0) * z ** .5; d = wr - a; L = np.linalg.norm(d); st = max(1., L / (l1 + l2) * 1.002); l1 *= st; l2 *= st
             L = max(L, abs(l1 - l2) * 1.05 + 1e-4); u = unit(d); ca = np.clip((l1 * l1 + L * L - l2 * l2) / (2 * l1 * L), -1, 1)
             Qp = Qc if fr else Qh; bend0 = m0 - (a0 + w0) / 2; bend0 = bend0 - unit(w0 - a0) * (bend0 @ unit(w0 - a0)); hint = f.get('bend'); hint = root @ A(hint, float) if hint is not None else (Qp + root) @ bend0

@@ -10,7 +10,7 @@ public sealed class SpriteAnimation
 {
     public required string Name { get; init; }
     /// <summary>Premultiplied pixels, <see cref="ModelPack.CellW"/> × <see cref="ModelPack.CellH"/> each.</summary>
-    public required List<uint[]> Frames { get; init; }
+    public required FrameList Frames { get; init; }
     public double Fps { get; set; } = 8;
     public bool Loop { get; set; } = true;
     /// <summary>Optional per-frame times in milliseconds (same count as frames); overrides <see cref="Fps"/>.</summary>
@@ -200,6 +200,10 @@ public sealed partial class ModelPack
             return k;
         }
     }
+
+    (double, double)? _build;
+    /// <summary><see cref="Outfit.Build"/>, worked out once.</summary>
+    internal (double Reach, double Head) Build => _build ??= Outfit.Build(this);
 
     /// <summary>
     /// How far the cat's mouth is in front of the anchor while eating, in cell pixels: the front-most pixel of the low part
@@ -497,7 +501,7 @@ public sealed partial class ModelPack
         int fit = (sheet.Width - x0 + gap) / (p.CellW + gap);
         if (y0 + p.CellH > sheet.Height || fit < 1) throw new LoadException(Lang.T($"Picture {sheetName} is smaller than the cells it should hold", $"ภาพ {sheetName} เล็กกว่าช่องที่ระบุ"));
         if (fit < frames) frames = fit;
-        var list = new List<uint[]>(frames);
+        var list = new FrameList();
         for (int i = 0; i < frames; i++) list.Add(sheet.Crop(x0 + i * (p.CellW + gap), y0, p.CellW, p.CellH).Pixels);
 
         var anim = new SpriteAnimation
@@ -579,9 +583,12 @@ public sealed partial class ModelPack
             {
                 if (!Animations.TryGetValue(n, out var a) || a.Frames.Count == 0) continue;
                 var sheet = new Bitmap32(CellW * a.Frames.Count, CellH);
-                for (int i = 0; i < a.Frames.Count; i++)
-                    for (int y = 0; y < CellH; y++)
-                        Array.Copy(a.Frames[i], y * CellW, sheet.Pixels, y * sheet.Width + i * CellW, CellW);
+                int at = 0;
+                foreach (var f in a.Frames)
+                {
+                    for (int y = 0; y < CellH; y++) Array.Copy(f, y * CellW, sheet.Pixels, y * sheet.Width + at * CellW, CellW);
+                    at++;
+                }
                 files[n + ".png"] = sheet.ToPng();
                 var o = new Dictionary<string, object> { ["sheet"] = n + ".png", ["frames"] = a.Frames.Count, ["loop"] = a.Loop };
                 if (a.Durations is { } d) o["durations"] = d; else o["fps"] = Math.Round(a.Fps, 2);

@@ -133,27 +133,57 @@ internal static partial class Outfit
     /// The frame with the profile's scarf and hat drawn on (the same array when it wears neither). <paramref name="original"/> is
     /// the pack's own frame, used to find the collar; <paramref name="shown"/> is the recoloured one that is drawn on.
     /// </summary>
-    public static uint[] Dress(ModelPack pack, SpriteAnimation a, int i, uint[] original, uint[] shown, CatProfile p, Palette pal, uint outline)
+    public static uint[] Dress(ModelPack pack, SpriteAnimation a, int i, uint[] original, uint[] shown, CatProfile p, Palette pal, uint outline, int room = 0)
     {
         bool hat = Hats.ContainsKey(p.Hat);
         if (!hat && !p.Scarf) return shown;
-        var px = (uint[])shown.Clone();
         var spot = SpotOf(pack, a, i);
+        var px = (uint[])shown.Clone();
+        if (p.Scarf)
+        {
+            if (!pack.Smooth) DrawScarf(pack, a, i, original, px, spot, pal.Acc, outline);
+            else if (spot is { } at) DrawSmoothScarf(pack, a, i, original, px, at, pal.Acc);
+        }
+        if (room > 0)
+        {
+            var higher = new uint[px.Length + room * pack.CellW];
+            px.CopyTo(higher, room * pack.CellW);
+            px = higher;
+        }
+        if (hat && spot is { } s)
+        {
+            s = s with { Y = s.Y + room };
+            if (pack.Smooth) DrawSmoothHat(pack, px, p.Hat, s, pal.Acc);
+            else DrawHat(pack, px, Hats[p.Hat], s, pal.Acc, outline);
+        }
+        return px;
+    }
+
+    /// <summary>How many rows above the cell a hat needs, so it is whole in every frame of the pack.</summary>
+    public static int RoomFor(ModelPack pack, string hat)
+    {
+        if (!Hats.TryGetValue(hat, out var art)) return 0;
+        double k = pack.HatScale, left, right, top;                               // the hat's box, from its spot
         if (pack.Smooth)
         {
-            if (spot is not { } at) return shown;
-            if (p.Scarf) DrawSmoothScarf(pack, a, i, original, px, at, pal.Acc);
-            if (hat) DrawSmoothHat(pack, px, p.Hat, at, pal.Acc);
-            return px;
+            var parts = SmoothHat(hat, default);
+            (left, right, top) = (parts.Min(q => q.Shape.X0), parts.Max(q => q.Shape.X1), parts.Min(q => q.Shape.Y0));
         }
-        if (p.Scarf) DrawScarf(pack, a, i, original, px, spot, pal.Acc, outline);
-        if (hat && spot is { } s) DrawHat(pack, px, Hats[p.Hat], s, pal.Acc, outline);
-        return px;
+        else (left, right, top) = (-art.Cx - 1, art.Rows[0].Length - art.Cx, art.Sink - art.Rows.Length - .5);
+        double room = 0;
+        foreach (var a in pack.Animations.Values)
+            for (int i = 0; i < a.Frames.Count; i++)
+            {
+                if (SpotOf(pack, a, i) is not { } s) continue;
+                double an = s.Angle * Math.PI / 180, up = Math.Min(left * pack.Faces * Math.Sin(an), right * pack.Faces * Math.Sin(an)) + top * Math.Cos(an);
+                room = Math.Max(room, -(s.Y + up * k) + 1);
+            }
+        return Math.Min(pack.CellH, (int)Math.Ceiling(room));
     }
 
     static void DrawHat(ModelPack pack, uint[] px, Art art, Spot s, Rgb acc, uint outline)
     {
-        int w = pack.CellW, h = pack.CellH;
+        int w = pack.CellW, h = px.Length / w;
         double k = pack.HatScale, ang = Math.Abs(s.Angle) < 9 ? 0 : s.Angle * Math.PI / 180, cs = Math.Cos(ang), sn = Math.Sin(ang);
         int rows = art.Rows.Length, cols = art.Rows[0].Length;
         var on = new uint[px.Length];

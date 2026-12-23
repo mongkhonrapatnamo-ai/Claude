@@ -1,15 +1,20 @@
 namespace CatPet.Engine;
 
 /// <summary>
-/// A sprite pack's frames recoloured and dressed for one cat's profile (shared with the pack when nothing changes). Each frame is made
-/// when it is first shown, so changing a cat's colours or clothes is instant even for big packs.
+/// A sprite pack's frames recoloured and dressed for one cat's profile. Each frame is made when it is first shown, so changing a cat's
+/// colours or clothes is instant even for big packs, and only the frames shown lately are kept, so a cat takes little memory.
 /// </summary>
 internal sealed class SpriteSkin
 {
     public readonly ModelPack Pack;
     /// <summary><see cref="ModelPack.EatReach"/>, worked out once per skin.</summary>
     public readonly int? EatReach;
-    readonly Dictionary<string, uint[]?[]> _frames = [];
+    /// <summary>Rows added above the cell for the hat, so it is not cut off where the head is near the top (in a jump). Frames are this much higher than the pack's cells.</summary>
+    public readonly int Room;
+    /// <summary>The memory a cat's frames may take: all of them for a pixel pack, a few poses' worth for a big smooth one.</summary>
+    const int MaxBytes = 12 << 20;
+    readonly Dictionary<(string Name, int I), LinkedListNode<((string Name, int I) Key, uint[] Px)>> _made = [];
+    readonly LinkedList<((string Name, int I) Key, uint[] Px)> _lately = [];
     readonly Dictionary<uint, uint> _map, _cache = [];
     readonly CatProfile _profile;
     readonly Palette _pal;
@@ -25,6 +30,7 @@ internal sealed class SpriteSkin
         _map = pack.RecolorMode == "shade" ? BuildShadeMap(pack, pal, profile) : BuildMap(pack, pal);
         _dressed = profile.Hat != "none" || profile.Scarf;
         _outline = _dressed ? Outline(pack, _map, pal) : 0;
+        Room = _dressed ? Outfit.RoomFor(pack, profile.Hat) : 0;
     }
 
     /// <summary>The colour of the pack's own outline on this cat, so hats and scarves are drawn with the same line.</summary>
@@ -35,13 +41,23 @@ internal sealed class SpriteSkin
         return pal.Outline;
     }
 
+    /// <summary>The memory this cat's frames take now.</summary>
+    internal long Bytes => _lately.Sum(f => (long)f.Px.Length * sizeof(uint));
+
+    /// <summary>The frame as this cat shows it: CellW × (CellH + <see cref="Room"/>) pixels.</summary>
     public uint[] Frame(SpriteAnimation a, int i)
     {
-        if (_map.Count == 0 && !_dressed) return a.Frames[i];
-        if (!_frames.TryGetValue(a.Name, out var made) || i >= made.Length) _frames[a.Name] = made = new uint[]?[a.Frames.Count];
-        if (made[i] is { } done) return done;
-        var f = _map.Count == 0 ? a.Frames[i] : Apply(a.Frames[i], _map, _cache);
-        return made[i] = _dressed ? Outfit.Dress(Pack, a, i, a.Frames[i], f, _profile, _pal, _outline) : f;
+        var key = (a.Name, i);
+        if (_made.TryGetValue(key, out var node))
+        {
+            if (node != _lately.First) { _lately.Remove(node); _lately.AddFirst(node); }
+            return node.Value.Px;
+        }
+        var f = a.Frames.Read(i, _map.Count == 0 ? null : Recolored);
+        if (_dressed) f = Outfit.Dress(Pack, a, i, _map.Count == 0 ? f : a.Frames[i], f, _profile, _pal, _outline, Room);
+        _made[key] = _lately.AddFirst((key, f));
+        while (_lately.Count > 1 && (long)_lately.Count * f.Length * sizeof(uint) > MaxBytes) { _made.Remove(_lately.Last!.Value.Key); _lately.RemoveLast(); }
+        return f;
     }
 
     /// <summary>Slot colour from the cat's palette (premultiplied, opaque).</summary>
@@ -143,30 +159,21 @@ internal sealed class SpriteSkin
         return s < 1e-9 ? B(l) << 16 | B(l) << 8 | B(l) : B(Ch(h + 1 / 3.0)) << 16 | B(Ch(h)) << 8 | B(Ch(h - 1 / 3.0));
     }
 
-    /// <summary>Replaces mapped colours, keeping each pixel's alpha. Colours within 6 levels per channel count as a match.</summary>
-    static uint[] Apply(uint[] src, Dictionary<uint, uint> map, Dictionary<uint, uint> cache)
+    /// <summary>The colour this cat has in place of a colour of the pack, with the same alpha. Colours within 6 levels per channel count as a match.</summary>
+    uint Recolored(uint c)
     {
-        var dst = (uint[])src.Clone();
-        for (int i = 0; i < dst.Length; i++)
+        if (c >> 24 == 0) return c;
+        if (_cache.TryGetValue(c, out var o)) return o;
+        var (r, g, b, a) = PngReader.Unpack(c);
+        o = c;
+        int best = 6 * 3 + 1;
+        foreach (var (k, v) in _map)
         {
-            uint c = dst[i];
-            if (c >> 24 == 0) continue;
-            if (!cache.TryGetValue(c, out var o))
-            {
-                var (r, g, b, a) = PngReader.Unpack(c);
-                o = c;
-                int best = 6 * 3 + 1;
-                foreach (var (k, v) in map)
-                {
-                    int dr = Math.Abs(r - (int)(k >> 16 & 255)), dg = Math.Abs(g - (int)(k >> 8 & 255)), db = Math.Abs(b - (int)(k & 255));
-                    if (dr > 6 || dg > 6 || db > 6 || dr + dg + db >= best) continue;
-                    best = dr + dg + db;
-                    o = PngReader.Pack((int)(v >> 16 & 255), (int)(v >> 8 & 255), (int)(v & 255), a);
-                }
-                cache[c] = o;
-            }
-            dst[i] = o;
+            int dr = Math.Abs(r - (int)(k >> 16 & 255)), dg = Math.Abs(g - (int)(k >> 8 & 255)), db = Math.Abs(b - (int)(k & 255));
+            if (dr > 6 || dg > 6 || db > 6 || dr + dg + db >= best) continue;
+            best = dr + dg + db;
+            o = PngReader.Pack((int)(v >> 16 & 255), (int)(v >> 8 & 255), (int)(v & 255), a);
         }
-        return dst;
+        return _cache[c] = o;
     }
 }

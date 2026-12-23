@@ -354,7 +354,7 @@ internal static class Renderer
         if (!(ds > 0)) ds = 1;
         f.DeviceScale = ds;
         f.Smooth = smooth;
-        double s;           // device pixels per buffer pixel
+        double s, pad = 0;  // device pixels per buffer pixel; the part of a pixel that brings the ground line to a whole row
         int outW, outH;
         if (!smooth)
         {
@@ -364,13 +364,14 @@ internal static class Renderer
         else
         {
             s = k / R.M * ds;
-            outW = Math.Max(1, (int)Math.Ceiling(R.W * s)); outH = Math.Max(1, (int)Math.Ceiling(R.H * s));
+            pad = Math.Ceiling(R.Oy * s - 1e-6) - R.Oy * s;
+            outW = Math.Max(1, (int)Math.Ceiling(R.W * s)); outH = Math.Max(1, (int)Math.Ceiling(R.H * s + pad - 1e-6));
             if ((outW & 1) == 1) outW++;
         }
         if (f.Pixels.Length != outW * outH) f.Pixels = new uint[outW * outH];
         else Array.Clear(f.Pixels);
         f.Width = outW; f.Height = outH;
-        double ox = outW / 2.0, oy = R.Oy * s;   // the skeleton origin inside the frame (Ox is the buffer centre)
+        double ox = outW / 2.0, oy = R.Oy * s + pad;   // the skeleton origin inside the frame (Ox is the buffer centre)
         f.DeviceLeft = M.Round(x * ds - ox);
         f.DeviceTop = M.Round(y * ds - oy);
 
@@ -390,7 +391,7 @@ internal static class Renderer
         double cx0 = face > 0 ? ox + (R.X0 - R.Ox) * s : ox - (R.X1 + 1 - R.Ox) * s;
         double cx1 = face > 0 ? ox + (R.X1 + 1 - R.Ox) * s : ox - (R.X0 - R.Ox) * s;
         int u0 = Math.Max(0, (int)Math.Floor(cx0)), u1 = Math.Min(outW - 1, (int)Math.Ceiling(cx1));
-        int v0 = Math.Max(0, (int)Math.Floor(R.Y0 * s)), v1 = Math.Min(outH - 1, (int)Math.Ceiling((R.Y1 + 1) * s));
+        int v0 = Math.Max(0, (int)Math.Floor(R.Y0 * s + pad)), v1 = Math.Min(outH - 1, (int)Math.Ceiling((R.Y1 + 1) * s + pad));
         f.Content = (u0, v0, u1, v1);
         var src = R.Px; int W = R.W, H = R.H;
         var dst = f.Pixels;
@@ -419,7 +420,7 @@ internal static class Renderer
             double inv = 1 / s;
             for (int v = v0; v <= v1; v++)
             {
-                double sy0 = v * inv, sy1 = sy0 + inv;
+                double sy0 = (v - pad) * inv, sy1 = sy0 + inv;
                 for (int u = u0; u <= u1; u++)
                 {
                     double bx0 = BufX(u), bx1 = BufX(u + 1);
@@ -432,7 +433,7 @@ internal static class Renderer
         {
             for (int v = v0; v <= v1; v++)
             {
-                double sy = (v + .5) / s - .5;
+                double sy = (v + .5 - pad) / s - .5;
                 for (int u = u0; u <= u1; u++)
                     dst[v * outW + u] = Bilinear(src, W, H, BufX(u + .5) - .5, sy);
             }

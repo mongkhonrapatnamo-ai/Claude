@@ -107,7 +107,8 @@ public sealed class Cat
         Skin = pack is { IsSprite: true } ? new SpriteSkin(pack, Pal, _worn) : null;
         bool smooth = Skin is { } sk ? sk.Pack.Smooth : _profile.IsAnime;
         int m = Skin is { } sk2 ? sk2.Pack.Scale : _profile.IsAnime ? 4 : 1;
-        if (Ras is null || Ras.M != m) Ras = new Raster(m);
+        int room = Skin?.Room ?? 0;
+        if (Ras is null || Ras.M != m || Ras.Room != room) Ras = new Raster(m, room);
         double sc = World.Scale;
         if (Skin is { } sp)
         {
@@ -148,7 +149,7 @@ public sealed class Cat
             else i = anim.FrameAt(t);
             var (dx, dy) = anim.Offsets is { } off && i < off.Length ? off[i] : (0, 0);
             Ras.Clear();
-            Ras.Blit(skin.Frame(anim, i), pack.CellW, pack.CellH, pack.AnchorX - dx, pack.AnchorY - dy);
+            Ras.Blit(skin.Frame(anim, i), pack.CellW, pack.CellH + skin.Room, pack.AnchorX - dx, pack.AnchorY + skin.Room - dy);
             Renderer.Compose(Ras, RenderK, Facing * pack.Faces, X, Y + Sunk, deviceScale, pack.Smooth, _frame);
             World.Snow.Cover(this, _frame);
             KeepInside();

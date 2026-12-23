@@ -1,7 +1,8 @@
 // Pictures of the outfits on a model pack, to check by eye.
 // Usage: dotnet run --project tools/CatPet.Snapshots -- --outfits <outDir> <pack.auracat>
 // Writes hat-<name>.png for every hat (all frames of all animations at 3×) and scarf.png,
-// and cells/<outfit>-<anim>-<frame>.png: every ready-made outfit on its own coat colour, one cell each, for a preview clip.
+// and cells/<outfit>-<anim>-<frame>.png: every ready-made outfit on its own coat colour, one cell each, for a preview clip. A hat that
+// stands out above the cell makes the picture higher (the anchor is the same distance from the bottom).
 using CatPet.Engine;
 
 static class OutfitTool
@@ -31,7 +32,7 @@ static class OutfitTool
             var skin = new SpriteSkin(pack, new Palette(p), p);
             foreach (var a in pack.Animations.Values)
                 for (int i = 0; i < a.Frames.Count; i++)
-                    File.WriteAllBytes(Path.Combine(cells, $"{o.Key}-{a.Name}-{i}.png"), Png.Encode(skin.Frame(a, i), pack.CellW, pack.CellH));
+                    File.WriteAllBytes(Path.Combine(cells, $"{o.Key}-{a.Name}-{i}.png"), Png.Encode(skin.Frame(a, i), pack.CellW, pack.CellH + skin.Room));
         });
         // Where the head was found in each frame (x, y, turn), to spot poses that need "points" in pack.json.
         foreach (var a in pack.Animations.Values)
@@ -39,14 +40,14 @@ static class OutfitTool
         Console.WriteLine($"wrote outfits to {Path.GetFullPath(dir)}, hat scale {pack.HatScale:0.00}");
     }
 
-    /// <summary>Every frame of every animation, eight to a row, 3×.</summary>
+    /// <summary>Every frame of every animation, side by side: 3× for pixel art, 1:1 for smooth packs.</summary>
     public static void Save(ModelPack pack, CatProfile p, string file)
     {
-        const int Q = 3, Cols = 12;
+        const int Cols = 14;
         var skin = new SpriteSkin(pack, new Palette(p), p);
         var frames = pack.Animations.Values.OrderBy(a => Array.IndexOf(ModelPack.AnimationNames, a.Name)).SelectMany(a => a.Frames.Select((_, i) => skin.Frame(a, i))).ToList();
-        // Crop each cell to the part a cat uses.
-        int s = pack.Scale, cx0 = 6 * s, cw = 66 * s, cy0 = 6 * s, ch = 60 * s, rows = (frames.Count + Cols - 1) / Cols;
+        // Crop each cell to the part a cat uses. Big cells are not enlarged.
+        int s = pack.Scale, Q = s > 1 ? 1 : 3, cx0 = 6 * s, cw = 66 * s, cy0 = skin.Room > 0 ? 0 : 6 * s, ch = 66 * s + skin.Room - cy0, rows = (frames.Count + Cols - 1) / Cols;
         var img = new Bitmap32(Cols * cw * Q, rows * ch * Q);
         for (int k = 0; k < frames.Count; k++)
             for (int y = 0; y < ch * Q; y++)

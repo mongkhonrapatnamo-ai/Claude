@@ -35,7 +35,7 @@ static class ColorSheet
             void Save(string anim, int f, string file)
             {
                 var a = pack.Animations[anim];
-                File.WriteAllBytes(Path.Combine(dir, file), Png.Encode(skin.Frame(a, f % a.Frames.Count), pack.CellW, pack.CellH));
+                File.WriteAllBytes(Path.Combine(dir, file), Png.Encode(skin.Frame(a, f % a.Frames.Count), pack.CellW, pack.CellH + skin.Room));
             }
             Save("sit", 0, $"v{i}-sit.png");
             var walk = pack.Animations["walk"];

@@ -16,14 +16,16 @@ internal sealed class Raster
 {
     public const int ArtW = 96, ArtH = 80, ArtOx = 48, ArtOy = 62;
 
+    /// <summary>Extra rows at the top, for a hat that stands out above the cell.</summary>
+    public readonly int Room;
     public readonly int M, W, H, Ox, Oy;
     public readonly uint[] Px;
     readonly byte[] _g, _a;
     public int X0, X1, Y0, Y1;
 
-    public Raster(int m)
+    public Raster(int m, int room = 0)
     {
-        M = m; W = ArtW * m; H = ArtH * m; Ox = ArtOx * m; Oy = ArtOy * m;
+        M = m; Room = room; W = ArtW * m; H = ArtH * m + room; Ox = ArtOx * m; Oy = ArtOy * m + room;
         Px = new uint[W * H]; _g = new byte[W * H]; _a = new byte[W * H];
         Clear();
     }

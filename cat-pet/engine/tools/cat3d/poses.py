@@ -94,13 +94,14 @@ def f_walk(s, i, n):
     p.head = V(.03, 0, -.02 - .016 * b); p.head_r = (0, FACE + 4, 0); p.neck_r = (0, FACE * .3, 0)
     p.tail_curve(s.tail_up, (0, -4)); return sway(p, t, 12, .25, 4)
 
+RUN_DUTY = .30
 def f_run(s, i, n):
     t = i / n; k = s.run; p = stand(s); p.yaw = -14; r = math.radians(-p.yaw); fw = V(math.cos(r), math.sin(r), 0)
     def path(u, d, a, b, lift):
         if u < d: q = u / d; return a + (b - a) * q, 0, -30 * max(0, (q - .6) / .4)
         q = (u - d) / (1 - d); e = q * q * (3 - 2 * q); return b + (a - b) * e, lift * math.sin(math.pi * q) ** .8, -42 * (1 - q) ** 1.2 + 16 * q * math.sin(math.pi * q)
     for leg, off in (('hR', .00), ('hL', .07), ('fL', .44), ('fR', .52)):
-        fr = leg[0] == 'f'; x, z, a = path((t - off) % 1, .30, *(k['front'] if fr else k['hind'])); p.foot(leg, by=fw * x + V(0, (.06 if leg[1] == 'R' else -.06), z + heel(a) * (1 if z == 0 else .4)), r=(a, 0, 0))
+        fr = leg[0] == 'f'; x, z, a = path((t - off) % 1, RUN_DUTY, *(k['front'] if fr else k['hind'])); p.foot(leg, by=fw * x + V(0, (.06 if leg[1] == 'R' else -.06), z + heel(a) * (1 if z == 0 else .4)), r=(a, 0, 0))
     g = cos(t + .02)                         # +1 gathered under the body, -1 stretched out
     p.hips = V(.10 * g, 0, .07 + .07 * cos(2 * (t - .39))); up = 8 * sin(t + .02)
     p.hips_r = (up - 13 * g, 0, 0); p.spine_r = (up, 0, 0); p.chest_r = (up + 11 * g, 0, 0); p.neck_r = (up * .5 - 8, FACE * .3, 0)

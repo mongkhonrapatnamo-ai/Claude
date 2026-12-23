@@ -9,7 +9,7 @@ def main():
     name, out = sys.argv[1:3]; share = next((a for a in sys.argv[3:] if '/' in a), '0/1'); k, n = map(int, share.split('/')); names = [a for a in sys.argv[3:] if '/' not in a] or list(poses.ANIMS)
     os.makedirs(out, exist_ok=True); todo = [(a, i) for a in names for i in range(poses.ANIMS[a]['frames'])][k::n]; todo = [(a, i) for a, i in todo if not os.path.exists(f'{out}/{a}-{i:02d}.exr')]
     if not todo: return
-    s = getattr(cats, name)(); cat = model.build(s, tex=2048); rig = anim.rig_of(cat); studio.setup(288, 240, int(os.environ.get('SPP', 96))); studio.game_camera(); sc = bpy.context.scene
+    s = getattr(cats, name)(); cat = model.build(s, tex=2048); rig = anim.rig_of(cat); studio.setup(288, 240, int(os.environ.get('SPP', 64)), style=s.style); studio.game_camera(); sc = bpy.context.scene
     if n > 1: sc.render.threads_mode = 'FIXED'; sc.render.threads = max(1, (os.cpu_count() + n - 1) // n)
     im = sc.render.image_settings; im.media_type = 'MULTI_LAYER_IMAGE'; im.file_format = 'OPEN_EXR_MULTILAYER'; im.color_depth = '16'; im.exr_codec = 'ZIP'
     for a, i in todo:

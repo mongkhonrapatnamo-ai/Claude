@@ -94,16 +94,16 @@ def tail_pos(P, s):
 def paint(P, part, s):
     """(colour 0..1 sRGB, group) at the points P of a part's skin ('body' or 'head', head points around the head's centre)."""
     c = s.coat; n = len(P)
-    warp = np.stack([noise(P, 3.2, 1), noise(P, 3.2, 2), noise(P, 3.2, 3)], -1) * .03 + np.stack([noise(P, 11, 4), noise(P, 11, 5), noise(P, 11, 6)], -1) * .012
+    warp = np.stack([noise(P, 3.2, 1), noise(P, 3.2, 2), noise(P, 3.2, 3)], -1) * .03 + np.stack([noise(P, 11, 4), noise(P, 11, 5), noise(P, 11, 6)], -1) * .012 * (s.style == 'fur')
     W = P + warp
-    fine = noise(P * V(1, 1, 1), 26, 7)                     # breaks up the edges like fur does
+    fine = noise(P * V(1, 1, 1), 26, 7) * (s.style == 'fur')                     # breaks up the edges like fur does
     base, second, white = hexc(c['base']), hexc(c['second']), hexc(c['white'])
     col = np.repeat(base[None], n, 0); grp = np.zeros(n, int)
     def put(m, colour, g):
         nonlocal col
         col = col + (np.asarray(colour) - col) * m[:, None]; grp[m > .5] = g
     stripes, whites, ear_in = s.pattern(P, W, part, s, fine)
-    col = col * (1 + .05 * noise(P, 1.3, 9))[:, None]
+    col = col * (1 + .05 * noise(P, 1.3, 9) * (s.style == 'fur'))[:, None]
     put(stripes, second, SECOND)
     put(whites, white, WHITE)
     if ear_in is not None: put(ear_in, hexc(c['earin']), EARIN)
@@ -137,8 +137,8 @@ def white_patches(P, W, part, s, fine):
 
 def pattern_tabby(P, W, part, s, fine):
     if part == 'head':
-        return strokes(W, tabby_head(s), .022), white_patches(P, W, part, s, fine), inner_ear(P, s)
-    m = strokes(W, tabby_body(s), .022)
+        return strokes(W, tabby_head(s), .022 if s.style == 'fur' else .008), white_patches(P, W, part, s, fine), inner_ear(P, s)
+    m = strokes(W, tabby_body(s), .022 if s.style == 'fur' else .008)
     t, r = tail_pos(W, s)
     on_tail = (t > .0) & (r < .55)
     ring = np.zeros(len(P))

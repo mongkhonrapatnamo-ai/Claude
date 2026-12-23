@@ -79,7 +79,7 @@ def head_sdf(P, s, ears=True):
     d = smin(d, ell(Q, s.pad_c, s.pad_r), .12)
     d = smin(d, ell(P, s.chin_c, s.chin_r), .1)
     # the eyes sit in a shallow dish
-    e = ell(Q, s.eye_c + V(.18, .02, 0), V(.34, .42, .44))
+    e = ell(Q, s.eye_c + V(s.dish, .02, 0), V(.34, .42, .44))
     d = smax(d, -e, .22)
     if ears: d = smin(d, ear_sdf(Q, s), .16)
     return d

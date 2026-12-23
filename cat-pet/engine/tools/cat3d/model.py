@@ -179,11 +179,11 @@ def face_parts(s):
     # a tongue tip that comes out for licking
     lk = front(0, b - .06); out.append(('lick', *ball(lk + V(.05, 0, -.07), V(.05, .085, .12)), 'tongue', 'lick', None)); marks['lick'] = (lk, V(1, 0, 0), V(0, 0, 1))
     L = []
-    for sy in (1, -1):
+    for sy in (1, -1) if s.whisker else ():
         for k, (dz, lift) in enumerate(((.05, .16), (-.02, .0), (-.09, -.16))):
             o = s.pad_c * V(1, sy, 1) + V(.10, sy * .12, dz); o = hit(f, o + V(.6, sy * .8, 0), V(-.6, -sy * .8, 0)); d = unit(V(.18, sy, lift)); Ln = s.whisker * (1, 1.08, .92)[k]
-            L.append(tube([o + d * Ln * t + V(-.22, 0, -.16) * t * t * Ln for t in np.linspace(0, 1, 9)], np.linspace(.012, .0035, 9), 5))
-    out.append(('whiskers', *join(L), 'whisker', 'head', None))
+            L.append(tube([o + d * Ln * t + V(-.22, 0, -.16) * t * t * Ln for t in np.linspace(0, 1, 9)], np.linspace(*getattr(s, 'whisker_r', (.012, .0035)), 9), 5))
+    if L: out.append(('whiskers', *join(L), 'whisker', 'head', None))
     return out, marks
 
 def collar_ring(s):
@@ -227,17 +227,22 @@ def build(s, fur=True, tex=1024, h=(.055, .038), painted_fur=False):
     bv, bt = shape.mesh(lambda P: shape.body_sdf(P, s), *s.body_box, h[0]); hv, ht = shape.mesh(lambda P: shape.head_sdf(P, s), *s.head_box, h[1])
     body = add('body', bv, bt); head = add('head', hv + s.head_at, ht)
     for o in (body, head): unwrap(o)
-    s.painted_fur = painted_fur; bi, bg, _ = paint(body, bv, 'body', s, tex); hi, hg, _ = paint(head, hv, 'head', s, tex)
+    s.painted_fur = bool(painted_fur) and s.style == 'fur'; bi, bg, _ = paint(body, bv, 'body', s, tex); hi, hg, _ = paint(head, hv, 'head', s, tex)
     M = {}
-    M['skin'] = [material('skin-body', image=bi, ids=bg, rough=.9, spec=.1), material('skin-head', image=hi, ids=hg, rough=.9, spec=.1)]
+    if s.style == 'fur' or painted_fur is None: M['skin'] = [material('skin-body', image=bi, ids=bg, rough=.9 if s.style == 'fur' else .42, spec=.1 if s.style == 'fur' else .5), material('skin-head', image=hi, ids=hg, rough=.9 if s.style == 'fur' else .42, spec=.1 if s.style == 'fur' else .5)]
+    # a smooth cat is drawn in plain grey: only the light is taken from the picture, the coat colours are put on it by pack.py
+    else: M['skin'] = [material(f'skin-{n}', colour=(.70, .70, .70), ids=g, rough=.46, spec=.5, coat_=.22) for n, g in (('body', bg), ('head', hg))]
     M['hair'] = [material('hair-body', image=bi, ids=bg, rough=.62, spec=.25, hair=True), material('hair-head', image=hi, ids=hg, rough=.62, spec=.25, hair=True)]
     M['line'] = material('line', coat.hexc(C.get('line', '#3a2a2e')), rough=.7); M['nose'] = material('nose', coat.hexc(C['nose']), 'nose', rough=.35, spec=.5, sub=.1)
     M['maw'] = material('maw', coat.hexc('#7a2433'), rough=.6); M['tongue'] = material('tongue', coat.hexc('#f08c93'), rough=.4, spec=.5); M['tooth'] = material('tooth', coat.hexc('#ffffff'), rough=.3)
     M['whisker'] = material('whisker', coat.hexc('#ffffff'), rough=.5, emit=.25); M['collar'] = material('collar', coat.hexc(C['collar']), 'collar', rough=.5, spec=.4)
     M['bell'] = material('bell', coat.hexc('#ffc53d'), rough=.28, metal=.35, spec=.6, coat_=.5); M['bean'] = material('bean', coat.hexc(C['nose']), 'nose', rough=.5, sub=.1)
+    # pads show only on a lifted paw: what would stick out under a standing one is cut off at the floor
+    nt = M['bean'].node_tree; N, K = nt.nodes, nt.links; b = N['Principled BSDF']; pos = N.new('ShaderNodeNewGeometry'); sep = N.new('ShaderNodeSeparateXYZ'); gt = N.new('ShaderNodeMath'); gt.operation = 'GREATER_THAN'; gt.inputs[1].default_value = .012
+    if painted_fur is False: K.new(pos.outputs['Position'], sep.inputs[0]); K.new(sep.outputs['Z'], gt.inputs[0]); K.new(gt.outputs[0], b.inputs['Alpha'])
     ep, em = eye_picture(s); z = np.zeros_like(em)
     ids = [image('eye-g0', np.stack([z, z, z], -1), True), image('eye-g1', np.stack([em, z, z], -1), True), image('eye-g2', np.stack([1 - em, z, z], -1), True)]
-    M['eye'] = material('eye', image=image('eye', ep), ids=ids, rough=.25, spec=.5, coat_=.35)
+    M['eye'] = material('eye', image=image('eye', ep), ids=ids, rough=.25, spec=.5 if s.style == 'fur' else .2, coat_=.35 if s.style == 'fur' else 0)
     nt = M['eye'].node_tree; b = nt.nodes['Principled BSDF']; t = [n for n in nt.nodes if n.type == 'TEX_IMAGE' and n.image.name.startswith('eye') and '-g' not in n.image.name][0]
     nt.links.new(t.outputs['Color'], b.inputs['Emission Color']); b.inputs['Emission Strength'].default_value = .35       # eyes stay bright under the brow
     body.data.materials.append(M['skin'][0]); body.data.materials.append(M['hair'][0]); head.data.materials.append(M['skin'][1]); head.data.materials.append(M['hair'][1])
@@ -255,8 +260,8 @@ def build(s, fur=True, tex=1024, h=(.055, .038), painted_fur=False):
     rigid.append((add('bellslit', *join(slit), [M['line']]), 'neck'))
     for n, sy in SIDES:
         for foot, c, r in (('ffoot', s.fpaw, s.fpaw_r), ('hfoot', s.hpaw, s.hpaw_r)):
-            c = c * V(1, sy, 1); P = [ball(c + V(-.06, 0, -r[2] + .030), V(r[0] * .32, r[1] * .40, .036))]
-            for i in range(4): u = (i - 1.5) / 1.5; P.append(ball(c + V(r[0] * (.46 - .16 * u * u), r[1] * .58 * u, -r[2] + .030), V(r[0] * .13, r[1] * .15, .036), seg=12, rings=8))
+            c = c * V(1, sy, 1); tuck = 1 if s.style == 'fur' else .80; P = [ball(c + V(-.06, 0, -r[2] + .030), V(r[0] * .32, r[1] * .40, .036))]
+            for i in range(4): u = (i - 1.5) / 1.5; P.append(ball(c + V(r[0] * (.46 - .16 * u * u) * tuck, r[1] * .58 * u * tuck, -r[2] + .030), V(r[0] * .13, r[1] * .15, .036), seg=12, rings=8))
             rigid.append((add(f'beans-{foot}.{n}', *join(P), [M['bean']]), f'{foot}.{n}'))
 
     # skeleton
@@ -275,6 +280,7 @@ def build(s, fur=True, tex=1024, h=(.055, .038), painted_fur=False):
     body_weights(body, bv, B, s)
     for o in [body, head] + [o for o, _ in rigid]:
         o.parent = arm; m = o.modifiers.new('skeleton', 'ARMATURE'); m.object = arm
+    fur = fur and s.style == 'fur'
     cat = dict(arm=arm, body=body, head=head, parts=[o for o, _ in rigid], bones=B, spec=s, mats=M, bv=bv, hv=hv)
     if fur: grow(cat)
     return cat

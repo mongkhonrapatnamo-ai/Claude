@@ -55,7 +55,7 @@ float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h
     const play=n=>{if(n===name||!clip[n])return;const a=mix.clipAction(clip[n]);a.reset();a.timeScale=SLOW[n]||1;a.play();if(now)a.crossFadeFrom(now,.22,false);now=a;name=n;shade.visible=n!=='held';for(const b of $('poses').children)b.setAttribute('aria-pressed',b.dataset.p===n)}
     $('poses').innerHTML=POSES.map(([k,t])=>`<button data-p="${k}" id="p-${k}" aria-pressed="false">${t}</button>`).join('');$('poses').onclick=e=>{const b=e.target.closest('button');if(b)play(b.dataset.p)}
     $('wait').remove();stage.append(gl.domElement);const still=matchMedia('(prefers-reduced-motion: reduce)').matches
-    const fit=()=>{const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;gl.setSize(w,h,false);cam.aspect=w/h;cam.fov=w/h<.82?2*Math.atan(Math.tan(12*Math.PI/180)*.82/(w/h))*180/Math.PI:24;cam.updateProjectionMatrix()};const ro=new ResizeObserver(fit);ro.observe(stage);fit()
+    const fit=()=>{const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;gl.setSize(w,h,false);cam.aspect=w/h;cam.fov=w/h<1?2*Math.atan(Math.tan(12*Math.PI/180)*1/(w/h))*180/Math.PI:24;cam.updateProjectionMatrix()};const ro=new ResizeObserver(fit);ro.observe(stage);fit()
     play('sit');mix.update(.01);const clock=new THREE.Clock();gl.setAnimationLoop(()=>{const d=Math.min(.05,clock.getDelta());if(!still||name)mix.update(d);ctl.update();gl.render(scene,cam)});window.viewer={play,cam,ctl,mix}
   },()=>say('เปิดโมเดลไม่ได้'))
 }

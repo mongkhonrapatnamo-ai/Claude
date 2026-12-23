@@ -8,7 +8,7 @@ def light(name, kind, energy, rot, size=2., colour=(1, 1, 1)):
     if kind == 'SUN': l.angle = size
     o = bpy.data.objects.new(name, l); bpy.context.scene.collection.objects.link(o); o.rotation_euler = [math.radians(a) for a in rot]; return o
 
-def setup(w, h, samples=64, denoise=True):
+def setup(w, h, samples=64, denoise=True, style='fur'):
     sc = bpy.context.scene; sc.render.engine = 'CYCLES'; c = sc.cycles; c.device = 'CPU'; c.samples = samples; c.use_denoising = denoise; c.use_adaptive_sampling = False; c.seed = 3
     c.max_bounces = 6; c.diffuse_bounces = 3; c.glossy_bounces = 2; c.transmission_bounces = 2; c.transparent_max_bounces = 6; c.caustics_reflective = c.caustics_refractive = False; c.pixel_filter_type = 'BLACKMAN_HARRIS'; c.filter_width = 1.3
     sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = w, h, 100; sc.render.film_transparent = True; sc.render.use_persistent_data = True
@@ -17,7 +17,9 @@ def setup(w, h, samples=64, denoise=True):
     except Exception: pass
     wd = bpy.data.worlds.new('sky'); sc.world = wd; wd.use_nodes = True; bg = wd.node_tree.nodes['Background']; bg.inputs[0].default_value = (.90, .94, 1, 1); bg.inputs[1].default_value = .85
     # key from the upper left front, a soft fill from the right, a rim from behind so the fur edge glows
-    light('key', 'SUN', 4.0, (48, 0, -32), .35, (1, .965, .91)); light('fill', 'SUN', 1.0, (62, 0, 48), .8, (.93, .95, 1)); light('rim', 'SUN', 2.6, (-52, 0, 20), .3, (1, .98, .95))
+    if style == 'fur': light('key', 'SUN', 4.0, (48, 0, -32), .35, (1, .965, .91)); light('fill', 'SUN', 1.0, (62, 0, 48), .8, (.93, .95, 1)); light('rim', 'SUN', 2.6, (-52, 0, 20), .3, (1, .98, .95))
+    else:                                    # a big soft lamp and little sky: round shapes with a gentle shine
+        bg.inputs[0].default_value = (1, 1, 1, 1); bg.inputs[1].default_value = .58; light('key', 'SUN', 3.5, (46, 0, -34), .75); light('fill', 'SUN', .62, (64, 0, 50), 1.); light('rim', 'SUN', 2.1, (-54, 0, 24), .5)
     vl = bpy.context.view_layer
     for i in range(3): a = vl.aovs.add(); a.name = f'g{i + 1}'; a.type = 'COLOR'
 

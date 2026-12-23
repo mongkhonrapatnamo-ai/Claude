@@ -4,7 +4,7 @@ import coat
 
 def bualoy():
     """Bualoy: a round, short-legged blue tabby with big cheeks and copper eyes."""
-    s = Spec(id='bualoy', name='Bualoy (3D)', name_th='บัวลอย (3D)')
+    s = Spec(id='bualoy-3d', name='Bualoy (3D, furry)', name_th='บัวลอย (3D ขนนุ่ม)', style='fur', dish=.18)
     s.hip_c, s.hip_r = V(-.78, 0, 1.50), V(.92, .98, .90)
     s.mid_c, s.mid_r = V(-.05, 0, 1.45), V(1.25, .98, .86)
     s.chest_c, s.chest_r = V(.62, 0, 1.54), V(.86, .88, .88)
@@ -37,7 +37,7 @@ def bualoy():
     s.weight_size, s.weight_sharp, s.weight_smooth = {}, 3.2, 6
     s.hairs, s.children, s.hair_r, s.comb, s.clump = (5200, 1500, 5200), 34, (.0125, .003), 1., .25
     s.tail_up = (18, 40, 66, 84, 96)
-    s.walk = dict(reach=.50, lift=.27, shift=.03, narrow=.10); s.run = dict(front=(.62, -.52, .34), hind=(.62, -.62, .36), stride=2.75)
+    s.walk = dict(reach=.50, lift=.27, shift=.03, narrow=.10); s.run = dict(front=(.55, -.47, .36), hind=(.54, -.48, .38), stride=3.4)          # stride = travel on the floor / share of the loop on the floor
     s.low = dict(x=-.05, hips=1.36, tip=-9, neck=-22, head=(.16, 0, -.38), fx=.26, hx=.10)
     s.hang = dict(x=.10, z=1.52, head=(.12, 0, -.06), fx=1.08, fz=2.17, hx=.50, hz=.39)
     s.groom = dict(hx=.06, hz=-.16, nod=-20, paw=(1.62, -.30, 1.72)); s.bow = dict(x=-.10, up=.06, tip=27, head=(.02, 0, .08), fx=.66)
@@ -50,7 +50,7 @@ def bualoy():
 
 def saimai():
     """Saimai (cotton candy): a long-haired cream cat with a big ruff, a plume of a tail and sky-blue eyes."""
-    s = bualoy(); s.id, s.name, s.name_th = 'saimai', 'Saimai (3D)', 'สายไหม (3D)'
+    s = bualoy(); s.id, s.name, s.name_th = 'saimai-3d', 'Saimai (3D, furry)', 'สายไหม (3D ขนฟู)'
     s.hip_c, s.hip_r = V(-.72, 0, 1.52), V(.80, .80, .78)
     s.mid_c, s.mid_r = V(-.05, 0, 1.50), V(1.15, .76, .72)
     s.chest_c, s.chest_r = V(.58, 0, 1.58), V(.76, .76, .80)
@@ -75,7 +75,7 @@ def saimai():
 
 def kalamae():
     """Kalamae (dark toffee): a slim Siamese with very big ears, long legs and blue almond eyes."""
-    s = bualoy(); s.id, s.name, s.name_th = 'kalamae', 'Kalamae (3D)', 'กาละแม (3D)'
+    s = bualoy(); s.id, s.name, s.name_th = 'kalamae-3d', 'Kalamae (3D, furry)', 'กาละแม (3D ขนสั้น)'
     s.hip_c, s.hip_r = V(-.86, 0, 1.92), V(.66, .56, .60)
     s.mid_c, s.mid_r = V(-.05, 0, 1.94), V(1.15, .50, .52)
     s.chest_c, s.chest_r = V(.62, 0, 1.98), V(.64, .54, .66)
@@ -101,3 +101,13 @@ def kalamae():
     s.loaf = dict(s.loaf, z=.78, fx=.8, fy=.2, hy=.25, head=(.06, 0, -.10)); s.curl = dict(s.curl, head=(.20, 0, -.72), nod=-8, chest=-6, neck=-62, fx=1.5, fy=.25)
     s.tail_up = (14, 30, 58, 84, 110)
     return s
+
+
+# ---------------------------------------------------------------- the same cats with a smooth skin, like a vinyl toy: no hair at all
+
+def smooth(s, id, name, name_th):
+    s.id, s.name, s.name_th, s.style = id, name, name_th, 'smooth'; s.dish = .25; s.collar_out = s.collar_out * .45 + .02; s.whisker = 0; s.contrast = .80; s.eye_r = s.eye_r * V(.72, 1, 1); return s
+
+def bualoy_smooth():
+    s = smooth(bualoy(), 'bualoy-smooth', 'Bualoy (3D, smooth)', 'บัวลอย (3D ผิวเรียบ)')
+    s.coat = dict(s.coat, base='#a9bcdf', second='#5f7099', white='#f3f1f6', earin='#f5c6c4'); return s

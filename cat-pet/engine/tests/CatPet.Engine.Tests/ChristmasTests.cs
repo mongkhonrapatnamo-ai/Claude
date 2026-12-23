@@ -103,7 +103,8 @@ public class ChristmasTests
         Assert.InRange(win.DepthAt(650), 5, 15);
         Assert.True(win.DepthAt(402) < win.DepthAt(650), "thinner at the end of the window");
         Assert.Equal(0, win.DepthAt(300));
-        Assert.InRange(w.Snow.Flakes.Count, 100, 140);
+        Assert.InRange(w.Snow.Flakes.Count, 780, 800);                    // as thick as in the clip
+        Assert.InRange(w.Snow.Flakes.Count(f => f.Crystal), 30, 100);
         foreach (var f in w.Snow.Flakes) Assert.True(double.IsFinite(f.X + f.Y) && f.Alpha is >= 0 and <= 1 && f.Y <= Ground);
         w.Snow.OnWindows = false;
         Run(w, .2);
@@ -289,6 +290,55 @@ public class ChristmasTests
         w.Snow.Amount = 9999; Assert.Equal(400, w.Snow.Amount);
         w.Snow.Amount = 1; Assert.Equal(50, w.Snow.Amount);
         w.Snow.Depth = double.NaN; Assert.Equal(1, w.Snow.Depth);
+    }
+
+    [Theory]
+    [InlineData(360, 480, 69)]       // the part of the screen the clip shows
+    [InlineData(360, 780, 112)]      // a phone
+    [InlineData(2560, 1392, 1423)]
+    [InlineData(7680, 2160, 2000)]   // never more than this
+    public void The_snow_is_as_thick_on_every_screen(double width, double floor, int flakes)
+    {
+        var w = new CatWorld(1, () => new DateTime(2026, 12, 24, 14, 0, 0));
+        w.SetScreens([new ScreenArea(0, new RectD(0, 0, width, floor + 48), new RectD(0, 0, width, floor))]);
+        Assert.Equal(SnowField.Usual, w.Snow.Amount);
+        w.Snow.On = true;
+        Run(w, 2);
+        Assert.InRange(w.Snow.Flakes.Count, flakes - 1, flakes + 1);
+    }
+
+    [Fact]
+    public void Snow_is_there_soon_or_at_once()
+    {
+        CatWorld New()
+        {
+            var w = NewWorld();
+            w.SetSurfaces([new Surface("win", SurfaceKind.Window, 400, 900, 500)]);
+            return w;
+        }
+        // Switched on by the user: one sees it grow.
+        var w = New();
+        w.Snow.Lay();
+        w.Step(.05);
+        Assert.Empty(w.Snow.Banks);                                       // it is not snowing
+        w.Snow.On = true;
+        Run(w, 1);
+        double deep = GroundSnow(w).DepthAt(960);
+        Assert.InRange(deep, .1, 4);
+        Run(w, 12);
+        Assert.InRange(GroundSnow(w).DepthAt(960), 12, 26);
+        // The program starts with it: it lies there.
+        w = New();
+        w.Season = Season.Christmas;
+        w.Snow.Lay();
+        w.Step(.05);
+        Assert.InRange(GroundSnow(w).DepthAt(960), 12, 26);
+        Assert.InRange(w.Snow.Banks.Single(b => b.Id == "win").DepthAt(650), 5, 15);
+        Assert.InRange(w.Snow.Flakes.Count, 780, 800);
+        // A window that opens later gets its snow little by little.
+        w.SetSurfaces([new Surface("win", SurfaceKind.Window, 400, 900, 500), new Surface("new", SurfaceKind.Window, 1000, 1500, 400)]);
+        w.Step(.05);
+        Assert.InRange(w.Snow.Banks.Single(b => b.Id == "new").MaxDepth, 0, 1);
     }
 
     // ------------------------------------------------------------------ the tree

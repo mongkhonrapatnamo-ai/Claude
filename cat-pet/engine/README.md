@@ -10,7 +10,7 @@
 engine/
 ├─ CatPet.Engine.slnx
 ├─ src/CatPet.Engine/        ← ไลบรารี (ให้ Aura Desk อ้างถึงโปรเจกต์นี้)
-├─ tests/CatPet.Engine.Tests ← xUnit 325 ข้อ
+├─ tests/CatPet.Engine.Tests ← xUnit 330 ข้อ
 ├─ tools/CatPet.Snapshots    ← วาดภาพรวมทุกท่าออกมาเป็น PNG และสร้างไฟล์เสียง WAV
 └─ docs/                     ← ภาพรวมที่วาดไว้แล้ว: poses, breeds, hats-patterns, world
 ```
@@ -195,7 +195,8 @@ foreach (var e in world.DrainEvents()) HandleSound(e);
   - `world.SeasonOutfits = false` ไม่แต่งตัวให้ แมวที่ผู้ใช้ใส่หมวกหน้าหนาวไว้เองไม่ถูกเปลี่ยน
   - `CatWorld.SeasonAt(DateTime.Now)` บอกว่าช่วงนี้ควรชวนเปิดธีมไหม (10 ธ.ค.–6 ม.ค.)
   - ถ้าโหลดของตกแต่งด้วย `LoadDecor` ให้ตั้ง `Season` หลังจากนั้น
-- เปิดหิมะอย่างเดียวได้: `world.Snow.On`, `Amount` (50–400 เกล็ดต่อจอ 1080p), `Depth` (0.3–1.6), `Style` (พิกเซล/นุ่ม), `OnWindows`
+- เปิดหิมะอย่างเดียวได้: `world.Snow.On`, `Amount` (50–400 ค่าปกติ `SnowField.Usual` = 230 แน่นเท่าในคลิปคริสต์มาส ปรับตามขนาดจอเอง จอ 1080p ประมาณ 790 เกล็ด), `Depth` (0.3–1.6), `Style` (พิกเซล/นุ่ม), `OnWindows`
+- โปรแกรมเปิดมาโดยธีมเปิดอยู่แล้ว ให้เรียก `world.Snow.Lay()` หนึ่งครั้ง หิมะจะกองอยู่แล้วตั้งแต่แรก ไม่ต้องรอ
 - หิมะกองบนพื้นและขอบหน้าต่าง แมวเดินลุยแล้วเป็นร่อง ร่องค่อย ๆ เต็มกลับ แมวเดินช้าลงในหิมะหนา ตะปบเกล็ด ขุด และกระโจนลงกองหิมะเอง
 - `Sprites.Snow(bank, deviceScale)` วาดหนึ่งกอง วาดใหม่เฉพาะเมื่อ `bank.Version` เปลี่ยน
 

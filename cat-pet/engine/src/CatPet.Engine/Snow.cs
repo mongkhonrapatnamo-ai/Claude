@@ -193,17 +193,32 @@ public sealed class SnowField
     readonly CatWorld _w;
     readonly List<SnowFlake> _flakes = [];
     readonly Dictionary<string, SnowBank> _banks = [];
-    bool _on;
-    int _amount = 120;
+    bool _on, _lay;
+    int _amount = Usual;
     double _depth = 1, _check;
     SnowStyle _style;
 
     internal SnowField(CatWorld world) => _w = world;
 
     /// <summary>Lets it snow, or stop.</summary>
-    public bool On { get => _on; set => _on = value; }
+    public bool On { get => _on; set { _on = value; _lay &= value; } }
 
-    /// <summary>How many flakes fall on a 1920 × 1080 screen, 50..400.</summary>
+    /// <summary>
+    /// Has the snow lie there from the next step on, as after a long snowfall, instead of growing. For a program that starts with the
+    /// snow already switched on.
+    /// </summary>
+    public void Lay() { if (_on) { _lay = true; Level = 1; } }
+
+    /// <summary>The <see cref="Amount"/> of the Christmas clip.</summary>
+    public const int Usual = 230;
+    /// <summary>With <see cref="Amount"/> flakes on so many square units it looks as thick as in the clip.</summary>
+    const double Area = 576000;
+    const int MostFlakes = 2000;
+
+    /// <summary>
+    /// How thickly it falls, 50..400: at the usual 230 there is a flake for every 50 × 50 units, on a screen of any size (about 800 on
+    /// 1920 × 1080). <see cref="Flakes"/> never holds more than 2000.
+    /// </summary>
     public int Amount { get => _amount; set => _amount = Math.Clamp(value, 50, 400); }
 
     /// <summary>How deep the snow gets, 0.3..1.6 (1 = 18 units on the ground, 10 on windows).</summary>
@@ -233,6 +248,9 @@ public sealed class SnowField
     double DeepOn(SurfaceKind k) => _w.Scale * _depth * k switch { SurfaceKind.Ground => 18, SurfaceKind.Window => 10, SurfaceKind.Island => 6, _ => 9 };
 
     // ------------------------------------------------------------------ banks
+
+    /// <summary>Seconds in which new snow reaches its depth.</summary>
+    const double Quick = 13;
 
     static double Value(int i, int salt) => ((uint)(i * 374761393 + salt * 668265263) * 1274126177u >> 12 & 1023) / 1023.0;
 
@@ -269,6 +287,11 @@ public sealed class SnowField
         if (!_on && Level <= 0 && _banks.Count == 0) return;
         Level = _on ? Math.Min(1, Level + dt / 1.6) : Math.Max(0, Level - dt);
         StepBanks(dt);
+        if (_lay && _banks.Count > 0)
+        {
+            foreach (var b in _banks.Values) { Array.Copy(b.Goal, b.H, b.H.Length); b.Age = Quick; }
+            _lay = false;
+        }
         foreach (var c in _w.Cats) StepCat(c, dt);
         foreach (var t in _w.Toys) PressToy(t);
         StepFlakes(dt);
@@ -317,8 +340,8 @@ public sealed class SnowField
             b.Age += dt;
             if (_on)
             {
-                // Quickly at first; later a trail takes about a minute to fill.
-                double r = b.Deep * dt * (b.Age < 26 ? 1 / 21.0 : 1 / 46.0) * Math.Max(.3, Level);
+                // Quickly at first, so that one sees at once that it has been switched on; later a trail takes about a minute to fill.
+                double r = b.Deep * dt * (b.Age < Quick ? 1 / 9.0 : 1 / 46.0) * Math.Max(.3, Level);
                 for (int i = 0; i < b.H.Length; i++)
                 {
                     float h = b.H[i], g = b.Goal[i];
@@ -589,7 +612,7 @@ public sealed class SnowField
     {
         if (_w.ReducedMotion || Level <= 0) { _flakes.Clear(); return; }
         double w = Math.Max(100, _w.MaxX - _w.MinX), floor = _w.PrimaryGround.Y, h = Math.Max(100, floor - _w.Top);
-        int want = (int)Math.Round(_amount * Math.Clamp(w * h / (1920.0 * 1032), .3, 4));
+        int want = (int)Math.Round(Math.Min(MostFlakes, _amount * w * h / Area));
         while (_on && _flakes.Count < want)
         {
             var f = new SnowFlake();

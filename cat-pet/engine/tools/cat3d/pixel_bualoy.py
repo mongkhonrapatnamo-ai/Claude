@@ -1,6 +1,6 @@
 """Bualoy as pixel art: the frames Gemini drew from Bualoy's guide sheets, cleaned up and packed.
-usage: python3 pixel_bualoy.py <out.auracat> 1-move=<picture> 2-rest=<picture>
-Sheets 3 to 5 go into ROWS and poses() once they are drawn; until then the engine uses a near pose for the missing ones.
+usage: python3 pixel_bualoy.py <out.auracat> 1-move=<picture> 2-rest=<picture> 4-play=<picture>
+Sheets 3 and 5 go into ROWS and poses() once they are drawn; until then the engine uses a near pose for the missing ones.
 The sheets were drawn one by one, so the face changed a little in every frame. Poses that look the same way all get one and the same head."""
 import io, json, sys, zipfile
 import numpy as np
@@ -117,14 +117,15 @@ _____________________#G#g#______________
 ______________________###_______________
 """.split()
 
+HAPPY = {29: ('bbbbbb', 'bbb#'), 30: ('bbbbbb', 'bbb#'), 31: ('b####b', 'b##b'), 32: ('#bbbb#', '#bb#'), 33: ('bbbbbb', 'bbbb'), 34: ('bbbbbb', 'bbbb'), 35: ('bbbbbb', None)}
 SHUT = {29: ('bbbbbb', 'bbb#'), 30: ('bbbbbb', 'bbb#'), 31: ('bbbbbb', 'bbbb'), 32: ('bbbbbb', 'bbbb'), 33: ('#bbbb#', '#bb#'), 34: ('b####b', 'b##b'), 35: ('bbbbbb', None)}
 PLACE = dict(up=(HEAD, 44, 16), sleep=(SLEEP, 40, 31), lick=(LICK, 40, 16))
 
-def head(kind='up', shut=False, collar=True, tongue=True):
+def head(kind='up', shut=False, happy=False, collar=True, tongue=True):
     """The head as numbers (-1 nothing, -2 leave the frame alone) and its place in the cell."""
     art, x0, y0 = PLACE[kind]; L = [list(r) for r in art]
-    if shut:
-        for y, (near, far) in SHUT.items():
+    if shut or happy:
+        for y, (near, far) in (HAPPY if happy else SHUT).items():
             L[y - y0][16:22] = near
             if far: L[y - y0][27:31] = far
     if kind == 'lick' and not tongue: L[26][27] = 'w'; L[27][26:29] = 'vvv'; L[28][26:28] = 'vv'
@@ -135,7 +136,7 @@ def put(f, at=None, reach=((-7, 8), (-4, 12)), **kind):
     h, x0, y0 = head(**kind); H, W = h.shape; big = np.full((120, 136), -1); big[20:100, 20:116] = f; spot = lambda dx, dy: big[20 + y0 + dy:20 + y0 + dy + H, 20 + x0 + dx:20 + x0 + dx + W]
     if at is None:
         own = head(kind.get('kind', 'up'))[0]; use = own != -2; at = min(((int((spot(dx, dy)[use] != own[use]).sum()), abs(dx) + abs(dy), dx, dy) for dy in range(*reach[1]) for dx in range(*reach[0])))[2:]
-    w = spot(*at); w[h != -2] = h[h != -2]; mine = np.zeros(big.shape, bool); mine[20 + y0 + at[1]:20 + y0 + at[1] + H, 20 + x0 + at[0]:20 + x0 + at[0] + W] = h >= 0
+    w = spot(*at); w[h != -2] = h[h != -2]; big[20 + y0 + at[1] - 4:20 + y0 + at[1], 20 + x0 + at[0] + 5:20 + x0 + at[0] + W] = -1; mine = np.zeros(big.shape, bool); mine[20 + y0 + at[1]:20 + y0 + at[1] + H, 20 + x0 + at[0]:20 + x0 + at[0] + W] = h >= 0
     # what is left of the drawn collar and bell beside the new ones becomes fur
     if kind.get('collar', True) and kind.get('kind', 'up') != 'sleep':
         old = np.isin(big, [NUM[c] for c in 'CGgeEN']) & ~mine
@@ -147,6 +148,30 @@ def lower(f, row):
     """Breathing out: the cat above this row comes down by one pixel."""
     g = f.copy(); g[1:row + 1] = f[:row]; g[0] = -1; return g
 
+# (row, column, pixels) to draw over a frame: _ keeps a pixel
+UP_FACE = [(29, 55, '####'), (29, 65, '###'), (30, 54, '#wwpp#___wwb#wp'), (31, 54, 'ewwppp____wwpwpe'), (32, 54, 'eepppp______pppe'), (33, 54, 'eeeppEbb____wppee'), (34, 54, 'eeeeEEbwwwNNNweeb'),
+           (35, 55, 'eeeebbwwwwNwwbbbb'), (36, 61, 'wwww#wwww'), (37, 60, 'www#w#w#ww'), (38, 60, 'wwww#w#www')]
+LOW_FACE = [(44, 58, '####'), (44, 69, '###'), (45, 57, '#eeee#____w#eee'), (46, 57, 'eewwppbbbwwwppe'), (47, 57, 'eewpppbbbwwpppe'), (48, 57, 'eeppppbbwwwppeb'), (49, 58, 'epppbbwwwwbbbb'), (50, 63, 'wwNNNwbb'), (51, 62, 'wwwwNwww'), (52, 61, 'www#w#ww'), (53, 60, 'wwwww#v')]
+DOWN_NOSE = [(55, 74, 'wbb'), (56, 72, 'NNNbb'), (57, 72, 'wNw'), (58, 66, 'wwwwwwww'), (59, 66, 'wwwwvv')]
+DOWN_FACE = DOWN_NOSE + [(51, 65, '####'), (51, 75, '###'), (52, 64, '#eewp#'), (52, 75, '#wpp'), (53, 64, 'eewppp'), (53, 75, 'epp'), (54, 64, 'eepppp'), (54, 75, 'eeb'), (55, 65, 'eepp')]
+DOWN_SHUT = DOWN_NOSE + [(51, 64, 'bbbbbb'), (51, 75, 'bbb'), (52, 64, 'bbbbbb____wbbbb'), (53, 64, '#bbbb#'), (53, 75, '#b#'), (54, 64, 'b####b'), (54, 75, 'b#b'), (55, 64, 'bbbbbb')]
+UP_LEFT = {40: 44, 41: 46, 42: 46, 43: 46, 44: 48, 45: 49}      # the head that looks up ends here, row by row
+
+def draw(f, L):
+    f = f.copy()
+    for y, x, s in L:
+        for i, c in enumerate(s):
+            if c != '_': f[y, x + i] = -1 if c == '.' else NUM[c]
+    return f
+
+def look_up(f, to, dx, dy, top):
+    """The head of frame f (which looks up) on frame to, moved by dx, dy; what was above row top there goes."""
+    g = to.copy(); g[:top] = -1
+    for y in range(20, 46):
+        for x in range(UP_LEFT.get(y, 43), 76):
+            if f[y, x] >= 0: g[y + dy, x + dx] = f[y, x]
+    return g
+
 def tidy(f):
     """Takes off single pixels that stick out, closes the outline there, and tells the bell from the eyes (nearly the same yellow)."""
     from scipy import ndimage
@@ -156,11 +181,29 @@ def tidy(f):
     lab, k = ndimage.label(f >= 0, np.ones((3, 3)))
     if k > 1: f[lab != 1 + int(np.argmax(ndimage.sum(f >= 0, lab, range(1, k + 1))))] = -1
     body = f >= 0; f[body & ~ndimage.binary_erosion(body, cross)] = NUM['#']
+    lab, k = ndimage.label(np.isin(f, [NUM[c] for c in 'IiN']))
+    for i in range(1, k + 1):
+        m = lab == i
+        if m.sum() >= 6: f[m & (f == NUM['N'])] = NUM['i']
     lab, k = ndimage.label(np.isin(f, [NUM[c] for c in 'eEGg']), np.ones((3, 3)))
     for i in range(1, k + 1):
         m = lab == i; bell = (f[ndimage.binary_dilation(m, iterations=2)] == NUM['C']).any()
         for a, b in (('eG', 'Eg') if bell else ('Ge', 'gE')): f[m & (f == NUM[a])] = NUM[b]
     return f
+
+def crumbs(f):
+    """Dark crumbs inside the coat belong to the stripes: they would stay black on a white cat. Only for a frame as it was drawn, before it gets
+    its clean face (shut eyes look like crumbs too)."""
+    from scipy import ndimage
+    f = f.copy(); lab, k = ndimage.label(f == NUM['#'], np.ones((3, 3)))
+    for i in range(1, k + 1):
+        m = lab == i; ring = ndimage.binary_dilation(m, np.ones((3, 3))) & ~m
+        if m.sum() <= 7 and np.isin(f[ring], [NUM[c] for c in 'b:S']).all(): f[m] = NUM['S']
+    return f
+
+def spots(*L):
+    """Where the hat and the scarf go: a moved standing head (dx, dy), or (x, y, turn, neck x, neck y)."""
+    return [dict(head=[61 + p[0], 21 + p[1], -7], neck=[58 + p[0], 44 + p[1]]) if len(p) == 2 else dict(head=list(p[:3]), neck=list(p[3:])) for p in L]
 
 def poses(F):
     """{pose: ([frames], how it plays)} from the frames of the sheets, as far as they are there."""
@@ -180,18 +223,26 @@ def poses(F):
         a = put(F['sleep'][1], (0, 0), kind='sleep')[0]; P['sleep'] = T([a, lower(a, 55)]), dict(durations=[1300, 1300])
     if 'groom' in F:
         a, b = (put(F['groom'][2], (0, 0), kind='lick', tongue=q)[0] for q in (True, False)); P['groom'] = T([lower(a, 55), a, b, a]), dict(durations=[260, 160, 240, 160])
+    if 'crouch' in F:
+        L = [put(f, collar=False) for f in F['crouch']]; at = sorted(a for _, a in L)[1]; P['crouch'] = T([put(f, at, collar=False)[0] for f in F['crouch']]), dict(fps=4.5)
+    if 'jump' in F:
+        a, b, c, d = F['jump']; a = draw(a, UP_FACE); (c, p), (d, q) = put(c, collar=False), put(d, collar=False); P['jump'] = T([a, look_up(a, b, -3, -17, 29), c, d]), dict(fps=8, loop=False, points=spots((54, 24, -14, 55, 46), (51, 7, -14, 52, 29), p, q))
+    if 'bat' in F: P['bat'] = T([put(f, collar=i in (0, 3))[0] for i, f in enumerate(F['bat'])]), dict(fps=13, loop=False)
+    if 'eat' in F:
+        a = draw(F['eat'][0], LOW_FACE); b, c = draw(F['eat'][1], DOWN_FACE), lower(draw(F['eat'][1], DOWN_SHUT), 58); d, (x, y) = put(F['eat'][3], happy=True); e = lower(d, 52); A, B, C, D, E = (61, 33, 12, 49, 46), (69, 38, 24, 54, 44), (69, 39, 24, 54, 45), (x, y), (x, y + 1)
+        P['eat'] = T([a, b, c, b, c, a, d, e, d, e, d]), dict(durations=[360, 480, 330, 480, 330, 260, 340, 300, 340, 300, 700], points=spots(A, B, C, B, C, A, D, E, D, E, D))
     return P
 
-ROWS = {'1-move': ['walk', 'walk', 'run', 'idle'], '2-rest': ['sit', 'loaf', 'sleep', 'groom']}
+ROWS = {'1-move': ['walk', 'walk', 'run', 'idle'], '2-rest': ['sit', 'loaf', 'sleep', 'groom'], '4-play': ['crouch', 'jump', 'bat', 'eat']}
 
 def main():
     out, *S = sys.argv[1:]; F = {}
     for name, path in (a.split('=', 1) for a in S):
         a = np.asarray(Image.open(path).convert('RGB')); C = fs.cells(a); assert [len(r) for r in C] == [4] * len(ROWS[name]), f'{name}: cells {[len(r) for r in C]}'
-        for r, row in zip(ROWS[name], C): F.setdefault(r, []).extend(fs.frame(a, b, PAL, 62 if name == '2-rest' else None) for b in row)
+        for r, row in zip(ROWS[name], C): F.setdefault(r, []).extend(crumbs(fs.frame(a, b, PAL, None if name == '1-move' or r == 'jump' else 62)) for b in row)
     P = poses(F); lut = np.array([(*c, 255) for _, c in PAL] + [(0, 0, 0, 0)], np.uint8)
     J = dict(format=1, id='bualoy-pixel', name='Bualoy (pixel)', name_th='บัวลอย (พิกเซล)', author='Gemini + Aura Desk', license='Free to use and change', kind='sprite', cell=dict(w=96, h=80), anchor=dict(x=48, y=62), smooth=False, faces='right', pixelSize=2, recolorMode='shade',
-             recolor={h: s for _, h, s in COLOURS if s}, animations={a: dict(sheet=a + '.png', frames=len(L), loop=True, **d) for a, (L, d) in P.items()})
+             recolor={h: s for _, h, s in COLOURS if s}, animations={a: {**dict(sheet=a + '.png', frames=len(L), loop=True), **d} for a, (L, d) in P.items()})
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('pack.json', json.dumps(J, ensure_ascii=False, indent=1))
         for a, (L, _) in P.items(): b = io.BytesIO(); Image.fromarray(lut[np.concatenate(L, 1)]).save(b, 'PNG', optimize=True); z.writestr(a + '.png', b.getvalue())

@@ -64,13 +64,13 @@ python3 show.py                                    # ภาพรวม GIF แ�
 Gemini วาดจากแผ่นต้นแบบ `design/cat/guides/bualoy-*.png` ภาพที่ได้อยู่ที่ `design/cat/ai/gemini-bualoy-*.jpg`
 
 ```
-python3 pixel_bualoy.py <ออก.auracat> 1-move=<ภาพ> 2-rest=<ภาพ>
+python3 pixel_bualoy.py <ออก.auracat> 1-move=<ภาพ> 2-rest=<ภาพ> 4-play=<ภาพ>
 ```
 
 - `from_sheets.py` อ่านภาพเป็นช่อง 96×80 (1 พิกเซล = 1 หน่วยของต้นแบบ ระยะก้าวจึงใช้ของโมเดล 3D ได้) ทุกพิกเซลเป็นสีในตารางของแมว เส้นขอบและปากไม่หาย
   ตัวนำเข้ากลาง (`ModelTools.ImportGuideSheets`) ใช้กับแผ่นนี้ได้ แต่ภาพวาดละเอียดเกินช่อง จึงถูกย่อจนเส้นขอบหาย
 - `pixel_bualoy.py` ใช้หัวที่วาดไว้หัวเดียวกับทุกเฟรมที่หันมุมเดียวกัน หน้าจึงไม่กะพริบ แล้วจัดจังหวะ หายใจ และกะพริบตา
-- ตอนนี้มีแผ่น 1–2 (7 ท่า) เก็บเป็นฉบับร่างที่ `design/cat/ai/bualoy-pixel-draft.auracat` ครบ 5 แผ่นแล้วค่อยย้ายไป `design/cat/packs`
+- ตอนนี้มีแผ่น 1, 2 และ 4 (11 ท่า) เก็บเป็นฉบับร่างที่ `design/cat/ai/bualoy-pixel-draft.auracat` ครบ 5 แผ่นแล้วค่อยย้ายไป `design/cat/packs`
 
 ## ข้อเสนอสำหรับเครื่องยนต์
 

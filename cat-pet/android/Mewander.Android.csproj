@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Mewander for Android: the same cats as on the computer (../engine), walking over whatever is on the phone's screen. See README.md. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>Mewander</RootNamespace>
+    <ApplicationId>app.mewander.cat</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <!-- The engine reads and writes cats with reflection. -->
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- Works without the network; no debugging parts in the file people install. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!-- Phones of the last years are arm64; some cheaper ones still run 32-bit Android. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' And '$(RuntimeIdentifier)' == ''">
+    <RuntimeIdentifiers>android-arm64;android-arm</RuntimeIdentifiers>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../engine/src/CatPet.Engine/CatPet.Engine.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Cats Include="../../design/cat/packs/saimai-smooth.auracat;../../design/cat/packs/bualoy-smooth.auracat;../../design/cat/packs/kalamae-smooth.auracat;../../design/cat/packs/bualoy-3d.auracat;../../design/cat/packs/moji-ai.auracat" />
+    <AndroidAsset Include="@(Cats)" Link="Assets/cats/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

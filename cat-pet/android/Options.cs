@@ -1,0 +1,135 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using Android.Content;
+using CatPet.Engine;
+
+namespace Mewander;
+
+/// <summary>One of the user's cats: its look, and whether it wears its model's own colours.</summary>
+sealed class Pet
+{
+    public required CatProfile Look { get; set; }
+    public bool Own { get; set; } = true;
+
+    /// <summary>The look to show, once the model is there.</summary>
+    public CatProfile Now(CatWorld w)
+    {
+        var p = Look.Clone();
+        if (Own) w.Models.Get(p.Model)?.ApplyOwnColors(p);
+        return p.Sanitized();
+    }
+}
+
+/// <summary>Everything the user can set. Kept on the phone only (shared preferences); nothing is sent anywhere.</summary>
+sealed class Options
+{
+    public const int MaxCats = 3;
+
+    /// <summary>The user's cats. Never empty.</summary>
+    public List<Pet> Cats { get; } = [];
+    public string Language = Lang.En;
+    /// <summary>Size of the cats and everything of theirs (1 = as on the computer).</summary>
+    public double Size = .8;
+    /// <summary>How far above the bottom of the screen they walk (dp), e.g. to keep clear of an app's own buttons.</summary>
+    public int Lift;
+    public bool Ball = true;
+    public int BallLook;
+    public bool Grass, Tree, Christmas;
+    public bool FallingSnow = true;
+    /// <summary>Out of sight while an app fills the whole screen (games, films).</summary>
+    public bool HideInFullScreen = true;
+    /// <summary>Up on the keyboard while it is open, instead of behind it.</summary>
+    public bool OnKeyboard;
+    public bool Smooth;
+    public bool Sounds = true, Purr = true;
+
+    static ISharedPreferences Store(Context c) => c.GetSharedPreferences("mewander", FileCreationMode.Private)!;
+
+    public static Options Load(Context c)
+    {
+        var o = new Options();
+        try { if (Store(c).GetString("options", null) is { } s && JsonNode.Parse(s) is JsonObject j) o.Read(j); }
+        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or FormatException) { }
+        if (o.Cats.Count == 0) o.Cats.Add(Models.NewCat(Models.All[0]));
+        Lang.Code = o.Language;
+        return o;
+    }
+
+    public void Save(Context c) => Store(c).Edit()!.PutString("options", Write().ToJsonString())!.Apply();
+
+    void Read(JsonObject j)
+    {
+        bool B(string k, bool d) => j[k] is JsonValue v && v.TryGetValue(out bool b) ? b : d;
+        double D(string k, double d, double lo, double hi) => j[k] is JsonValue v && v.TryGetValue(out double x) && double.IsFinite(x) ? Math.Clamp(x, lo, hi) : d;
+        Language = j["language"] is JsonValue l && l.TryGetValue(out string? s) && s == Lang.Th ? Lang.Th : Lang.En;
+        Size = D("size", Size, .5, 1.5); Lift = (int)D("lift", 0, 0, 240);
+        Ball = B("ball", Ball); BallLook = (int)D("ballLook", 0, 0, Sprites.BallLooks - 1);
+        Grass = B("grass", Grass); Tree = B("catTree", Tree); Christmas = B("christmas", Christmas); FallingSnow = B("fallingSnow", FallingSnow);
+        HideInFullScreen = B("hideInFullScreen", HideInFullScreen); OnKeyboard = B("onKeyboard", OnKeyboard);
+        Smooth = B("smooth", Smooth); Sounds = B("sounds", Sounds); Purr = B("purr", Purr);
+        if (j["cats"] is JsonArray a)
+            foreach (var n in a.Take(MaxCats))
+                if (n?["look"] is JsonObject look)
+                    Cats.Add(new Pet { Look = CatProfile.FromJson(look.ToJsonString()), Own = n["own"] is JsonValue v && v.TryGetValue(out bool own) && own });
+    }
+
+    JsonObject Write() => new()
+    {
+        ["language"] = Language, ["size"] = Size, ["lift"] = Lift, ["ball"] = Ball, ["ballLook"] = BallLook, ["grass"] = Grass, ["catTree"] = Tree,
+        ["christmas"] = Christmas, ["fallingSnow"] = FallingSnow, ["hideInFullScreen"] = HideInFullScreen, ["onKeyboard"] = OnKeyboard,
+        ["smooth"] = Smooth, ["sounds"] = Sounds, ["purr"] = Purr,
+        ["cats"] = new JsonArray([.. Cats.Select(p => new JsonObject { ["own"] = p.Own, ["look"] = JsonNode.Parse(p.Look.ToJson()) })]),
+    };
+
+    /// <summary>Width of the world the furniture is spread over (dp).</summary>
+    public double Width = 360;
+
+    /// <summary>Makes a world match these options (its cats included), changing only what is different. Their models must be there.</summary>
+    public void Apply(CatWorld w, bool dropIn = true)
+    {
+        w.FollowCursor = false;
+        w.Scale = Math.Clamp(Size, .5, 2);
+        w.KeepBall = Ball; w.BallLook = BallLook;
+        w.Season = Christmas ? Season.Christmas : Season.None;
+        Furnish(w, "grass", DecorKind.CatGrass, Grass, .3);
+        Furnish(w, "tree", DecorKind.CatTree, Tree, .16);
+        while (w.Cats.Count > Cats.Count) w.RemoveCat(w.Cats[^1]);
+        for (int i = 0; i < w.Cats.Count; i++)
+            if (Cats[i].Now(w) is var p && w.Cats[i].Profile.ToJson() != p.ToJson()) w.Cats[i].Profile = p;
+        while (w.Cats.Count < Cats.Count) w.AddCat(Cats[w.Cats.Count].Now(w), dropIn: dropIn);
+    }
+
+    void Furnish(CatWorld w, string id, DecorKind kind, bool want, double at)
+    {
+        var have = w.Furniture.FirstOrDefault(d => d.Id == id);
+        if (want && have is null) w.AddDecor(kind, Width * at, id);
+        else if (!want && have is not null) w.RemoveDecor(have);
+    }
+}
+
+/// <summary>What the page and the service share.</summary>
+static class Home
+{
+    static Options? _options;
+
+    public static Options Options(Context c) => _options ??= Mewander.Options.Load(c.ApplicationContext ?? c);
+
+    /// <summary>The cats are out on the screen.</summary>
+    public static bool IsOut { get; private set; }
+
+    /// <summary>The options changed, or the cats went out or came back. Raised on the main thread.</summary>
+    public static event Action? Changed;
+
+    public static void Save(Context c)
+    {
+        Options(c).Save(c);
+        Changed?.Invoke();
+    }
+
+    public static void SetOut(bool on)
+    {
+        if (IsOut == on) return;
+        IsOut = on;
+        Changed?.Invoke();
+    }
+}

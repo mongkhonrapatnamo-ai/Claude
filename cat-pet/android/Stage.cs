@@ -1,0 +1,115 @@
+using Android.Content;
+using Android.Graphics;
+using Android.Views;
+using CatPet.Engine;
+using Paint = Android.Graphics.Paint;
+
+namespace Mewander;
+
+/// <summary>The little room at the top of the page: the user's cats as they are set up now. They can be touched like the ones outside.</summary>
+sealed class Stage : View, Choreographer.IFrameCallback
+{
+    readonly Options _o;
+    readonly CatWorld _w = new();
+    readonly Scene _scene;
+    readonly Voice _voice;
+    readonly float _density;
+    readonly Paint _sky = new(), _ground = new(PaintFlags.AntiAlias), _mark = new(PaintFlags.AntiAlias);
+    readonly Color _top, _bottom;
+    bool _on, _ready, _running;
+    double _last;
+
+    /// <summary>The cat being dressed, and a tap on another one.</summary>
+    public int Dressed;
+    public event Action<int>? Picked;
+
+    public Stage(Context c, Options o, Voice voice, bool dark) : base(c)
+    {
+        _o = o; _voice = voice;
+        _density = c.Resources!.DisplayMetrics!.Density;
+        _scene = new Scene(_density);
+        (_top, _bottom) = dark ? (Color.Rgb(28, 58, 66), Color.Rgb(20, 38, 46)) : (Color.Rgb(196, 232, 226), Color.Rgb(236, 247, 240));
+        _ground.Color = dark ? Color.Rgb(43, 33, 27) : Color.Rgb(255, 236, 208);
+        _mark.Color = Color.Rgb(232, 120, 48);
+        ClipToOutline = true;
+    }
+
+    double WorldW => Width / (double)_density;
+    double WorldH => Height / (double)_density;
+    double Floor => WorldH - 26;
+
+    protected override void OnSizeChanged(int w, int h, int oldw, int oldh)
+    {
+        base.OnSizeChanged(w, h, oldw, oldh);
+        _sky.SetShader(new LinearGradient(0, 0, 0, h, _top, _bottom, Shader.TileMode.Clamp!));
+        _w.SetScreens([new ScreenArea(0, new RectD(0, 0, WorldW, WorldH), new RectD(0, 0, WorldW, Floor))]);
+        Refresh();
+    }
+
+    /// <summary>Shows the options as they are now.</summary>
+    public async void Refresh()
+    {
+        if (Width == 0) return;
+        await Models.Ready(Context!, _w, _o.Cats);
+        double wide = _o.Width;
+        _o.Width = WorldW;
+        _o.Apply(_w, dropIn: _ready);
+        _o.Width = wide;
+        _ready = true;
+        Run();
+    }
+
+    public void Go(bool on) { _on = on; if (on) Run(); else _voice.Quiet(); }
+
+    void Run()
+    {
+        if (_running || !_on || !_ready) return;
+        _running = true; _last = 0;
+        Choreographer.Instance!.PostFrameCallback(this);
+    }
+
+    public void DoFrame(long nanos)
+    {
+        if (!_on) { _running = false; return; }
+        double now = nanos / 1e9;
+        _w.Step(_last == 0 ? 1 / 60.0 : Math.Clamp(now - _last, 0, .1));
+        _last = now;
+        _voice.Play(_w.DrainEvents(), _o, _w.IsPurring);
+        Invalidate();
+        Choreographer.Instance!.PostFrameCallbackDelayed(this, _w.SuggestedFps >= 60 ? 22 : 45);
+    }
+
+    protected override void OnDraw(Canvas canvas)
+    {
+        canvas.DrawRect(0, 0, Width, Height, _sky);
+        canvas.DrawRect(0, (float)Floor * _density, Width, Height, _ground);
+        if (!_ready) return;
+        _scene.Begin();
+        _scene.Back(canvas, _w, _o.FallingSnow);
+        _scene.Toys(canvas, _w);
+        _scene.Cats(canvas, _w);
+        _scene.Front(canvas, _w, WorldW);
+        // A dot under the cat being dressed.
+        if (_w.Cats.Count > 1 && Dressed < _w.Cats.Count)
+            canvas.DrawCircle((float)_w.Cats[Dressed].X * _density, (float)(Floor + 13) * _density, 4 * _density, _mark);
+    }
+
+    public override bool OnTouchEvent(MotionEvent? e)
+    {
+        if (e is null || !_ready) return false;
+        double x = e.GetX() / _density, y = e.GetY() / _density, t = e.EventTime / 1000.0;
+        switch (e.ActionMasked)
+        {
+            case MotionEventActions.Down:
+                if (_w.HitTest(x, y) is { } c) Picked?.Invoke(_w.Cats.ToList().IndexOf(c));
+                if (!_w.Pointer(PointerAction.Down, x, y, true, t)) return false;
+                Parent?.RequestDisallowInterceptTouchEvent(true);      // the page must not scroll while a cat is carried
+                _voice.Finger = true;
+                return true;
+            case MotionEventActions.Move: _w.Pointer(PointerAction.Move, x, y, true, t); return true;
+            case MotionEventActions.Up: _w.Pointer(PointerAction.Up, x, y, true, t); _voice.Finger = false; return true;
+            case MotionEventActions.Cancel: _w.Pointer(PointerAction.Cancel, x, y, true, t); _voice.Finger = false; return true;
+        }
+        return true;
+    }
+}

@@ -1,0 +1,181 @@
+using Android.Graphics;
+using CatPet.Engine;
+using Paint = Android.Graphics.Paint;
+
+namespace Mewander;
+
+/// <summary>Copies the engine's pictures (premultiplied 0xAARRGGBB) into Android bitmaps (R, G, B, A bytes).</summary>
+static unsafe class Pixels
+{
+    /// <summary>Fills the whole bitmap from the part of the picture whose top left corner is at (x0, y0); outside the picture it is clear.</summary>
+    public static void Copy(uint[] from, int fw, int fh, int x0, int y0, Bitmap to)
+    {
+        int w = to.Width, h = to.Height, stride = to.RowBytes / 4;
+        var start = (uint*)to.LockPixels();
+        if (start == null) return;
+        try
+        {
+            int left = Math.Clamp(-x0, 0, w), right = Math.Clamp(fw - x0, left, w);
+            for (int y = 0; y < h; y++)
+            {
+                var row = new Span<uint>(start + (long)y * stride, w);
+                int sy = y + y0;
+                if (sy < 0 || sy >= fh) { row.Clear(); continue; }
+                row[..left].Clear(); row[right..].Clear();
+                var src = from.AsSpan(sy * fw + left + x0, right - left);
+                var dst = row[left..right];
+                for (int i = 0; i < dst.Length; i++)
+                {
+                    uint c = src[i];
+                    dst[i] = c & 0xFF00FF00u | c >> 16 & 0xFF | (c & 0xFF) << 16;
+                }
+            }
+        }
+        finally { to.UnlockPixels(); }
+    }
+
+    public static Bitmap New(int w, int h) => Bitmap.CreateBitmap(Math.Max(1, w), Math.Max(1, h), Bitmap.Config.Argb8888!);
+}
+
+/// <summary>
+/// Draws what a <see cref="CatWorld"/> shows on an Android canvas whose units are screen pixels: everything behind the cats, speech and
+/// name tags, and (for the page) the cats themselves. The order follows the engine's own guide.
+/// </summary>
+sealed class Scene(float density) : IDisposable
+{
+    readonly Paint _plain = new(), _flake = new(PaintFlags.AntiAlias) { Color = Color.White };
+    readonly Paint _fill = new(PaintFlags.AntiAlias), _line = new(PaintFlags.AntiAlias) { StrokeWidth = 1.5f * density };
+    readonly Paint _text = new(PaintFlags.AntiAlias | PaintFlags.SubpixelText) { TextAlign = Paint.Align.Center };
+    readonly Dictionary<string, (object Key, Bitmap Bmp, Sprite At)> _kept = [];
+    readonly List<Bitmap> _pool = [];
+    int _used;
+
+    static readonly Color Ink = Color.Rgb(59, 38, 30), Paper = Color.Rgb(255, 252, 246);
+
+    /// <summary>Call before drawing each picture of the screen.</summary>
+    public void Begin() => _used = 0;
+
+    /// <summary>A bitmap to use until the next <see cref="Begin"/>.</summary>
+    Bitmap Spare(int w, int h)
+    {
+        if (_used == _pool.Count) _pool.Add(Pixels.New(w, h));
+        var b = _pool[_used];
+        if (b.AllocationByteCount < w * h * 4) { b.Recycle(); b.Dispose(); b = _pool[_used] = Pixels.New(w, h); }
+        else if (b.Width != w || b.Height != h) b.Reconfigure(w, h, Bitmap.Config.Argb8888!);
+        _used++;
+        return b;
+    }
+
+    void Put(Canvas c, Sprite s, double x, double y)
+    {
+        var (px, py) = s.DevicePosition(x, y, density);
+        var b = Spare(s.Width, s.Height);
+        Pixels.Copy(s.Pixels, s.Width, s.Height, 0, 0, b);
+        c.DrawBitmap(b, px, py, _plain);
+    }
+
+    /// <summary>Draws a picture that seldom changes: made again only when <paramref name="key"/> does.</summary>
+    void PutKept(Canvas c, string id, object key, Func<Sprite> make, double x, double y)
+    {
+        if (!_kept.TryGetValue(id, out var k) || !k.Key.Equals(key))
+        {
+            var s = make();
+            if (k.Bmp is null || k.Bmp.Width != s.Width || k.Bmp.Height != s.Height) { k.Bmp?.Recycle(); k.Bmp = Pixels.New(s.Width, s.Height); }
+            Pixels.Copy(s.Pixels, s.Width, s.Height, 0, 0, k.Bmp);
+            _kept[id] = k = (key, k.Bmp, s);
+        }
+        var (px, py) = k.At.DevicePosition(x, y, density);
+        c.DrawBitmap(k.Bmp, px, py, _plain);
+    }
+
+    /// <summary>Snow, furniture and the bowl; falling flakes behind it all when wanted.</summary>
+    public void Back(Canvas c, CatWorld w, bool flakes)
+    {
+        if (flakes)
+            foreach (var f in w.Snow.Flakes)
+            {
+                _flake.Alpha = (int)(255 * Math.Clamp(f.Alpha, 0, 1));
+                float x = (float)f.X * density, y = (float)f.Y * density, r = (float)f.Size * density * (w.Snow.Style == SnowStyle.Pixel ? .5f : .55f);
+                if (w.Snow.Style == SnowStyle.Pixel) c.DrawRect(x - r, y - r, x + r, y + r, _flake);
+                else c.DrawCircle(x, y, r, _flake);
+            }
+        int tick = (int)(w.Time * 8);
+        foreach (var d in w.Furniture)
+            PutKept(c, "d:" + d.Id, d.Shake > 0 || d.Open > 0 ? w.Time : tick, () => Sprites.DecorBack(d, density, w.Time), d.X, d.Y);
+        if (w.Bowl is { } bowl) PutKept(c, "bowl", (int)Math.Ceiling(bowl.Food * 40), () => Sprites.Bowl(bowl.Food, density), bowl.X, bowl.Y);
+        foreach (var bank in w.Snow.Banks) PutKept(c, "s:" + bank.Id, bank.Version, () => Sprites.Snow(bank, density), bank.X, bank.Y);
+    }
+
+    public void Toys(Canvas c, CatWorld w) { foreach (var t in w.Toys) Put(c, Sprites.Toy(t, density), t.X, t.Y); }
+
+    /// <summary>The cats with what stands in front of them (the page draws them here; on the screen each has its own window).</summary>
+    public void Cats(Canvas c, CatWorld w)
+    {
+        foreach (var cat in w.Cats)
+        {
+            var f = Frame(cat, w, density);
+            var (x0, y0, x1, y1) = f.Content;
+            if (x1 < x0) continue;
+            var b = Spare(x1 - x0 + 1, y1 - y0 + 1);
+            Pixels.Copy(f.Pixels, f.Width, f.Height, x0, y0, b);
+            c.DrawBitmap(b, f.DeviceLeft + x0, f.DeviceTop + y0, _plain);
+        }
+    }
+
+    /// <summary>The cat's picture for now, with the front of the box or tree it is in.</summary>
+    public static CatFrame Frame(Cat cat, CatWorld w, double scale)
+    {
+        var f = cat.Render(scale);
+        if (w.Furniture.FirstOrDefault(d => d.Occupant == cat) is { } box && Sprites.DecorFront(box, scale, w.Time) is { } front) f.Draw(front, box.X, box.Y);
+        return f;
+    }
+
+    /// <summary>Hearts, Zs, dust, and what the cats say.</summary>
+    public void Front(Canvas c, CatWorld w, double width)
+    {
+        foreach (var p in w.Particles) Put(c, Sprites.Particle(p, density), p.X, p.Y);
+        foreach (var cat in w.Cats)
+        {
+            if (cat.Box is not { } b) continue;
+            if (cat.Bubble is { } say) Tag(c, say.Text, b.CenterX, b.Y0 - 10, width, say.Alpha, bubble: true);
+            else if (cat.TagTime > 0) Tag(c, cat.Profile.Name, b.CenterX, b.Y0 - 4, width, Math.Min(1, cat.TagTime * 3), bubble: false);
+        }
+    }
+
+    void Tag(Canvas c, string text, double x, double bottom, double width, double alpha, bool bubble)
+    {
+        _text.TextSize = (bubble ? 14.5f : 12.5f) * density;
+        float w = _text.MeasureText(text) + 22 * density, h = (bubble ? 28 : 22) * density, r = h / 2;
+        float cx = Math.Clamp((float)x * density, w / 2 + 4 * density, Math.Max(w / 2 + 4 * density, (float)width * density - w / 2 - 4 * density));
+        float y1 = (float)bottom * density, y0 = y1 - h;
+        int a = (int)(255 * Math.Clamp(alpha, 0, 1));
+        _fill.Color = bubble ? Paper : Ink; _fill.Alpha = bubble ? a : a * 3 / 4;
+        c.DrawRoundRect(cx - w / 2, y0, cx + w / 2, y1, r, r, _fill);
+        if (bubble)
+        {
+            _line.Color = Ink; _line.Alpha = a; _line.SetStyle(Paint.Style.Stroke);
+            c.DrawRoundRect(cx - w / 2, y0, cx + w / 2, y1, r, r, _line);
+        }
+        _text.Color = bubble ? Ink : Paper; _text.Alpha = a;
+        c.DrawText(text, cx, (y0 + y1) / 2 - (_text.Ascent() + _text.Descent()) / 2, _text);
+    }
+
+    /// <summary>How high above the ground anything of <see cref="Back"/> and <see cref="Front"/> reaches now (world units), 0 = nothing to draw.</summary>
+    public static double Reach(CatWorld w, double floor)
+    {
+        double top = floor;
+        foreach (var d in w.Furniture) top = Math.Min(top, d.Y - d.Height - 12);
+        if (w.Bowl is not null) top = Math.Min(top, floor - 26);
+        foreach (var b in w.Snow.Banks) top = Math.Min(top, b.Y - b.MaxDepth - 6);
+        foreach (var p in w.Particles) top = Math.Min(top, p.Y - 20);
+        foreach (var c in w.Cats)
+            if (c.Box is { } b && (c.Bubble is not null || c.TagTime > 0)) top = Math.Min(top, b.Y0 - 44);
+        return floor - top;
+    }
+
+    public void Dispose()
+    {
+        foreach (var b in _pool.Concat(_kept.Values.Select(k => k.Bmp))) { b.Recycle(); b.Dispose(); }
+        _pool.Clear(); _kept.Clear();
+    }
+}

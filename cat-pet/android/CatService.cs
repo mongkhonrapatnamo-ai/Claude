@@ -29,7 +29,9 @@ public sealed class CatService : Service
 
     public override StartCommandResult OnStartCommand(Intent? intent, StartCommandFlags flags, int startId)
     {
-        ShowNotification();
+        // Android may start the service again by itself after it had to make room, and then not let it stay: the cats wait in the app.
+        try { ShowNotification(); }
+        catch (Java.Lang.IllegalStateException) when (_roam is null) { StopSelf(); return StartCommandResult.NotSticky; }
         if (intent?.Action == Away || !Allowed(this)) { StopSelf(); return StartCommandResult.NotSticky; }
         if (_roam is null)
         {

@@ -15,10 +15,13 @@ namespace Mewander;
 
 /// <summary>The app's only page: the cats in their room, the button that lets them out, and all settings below.</summary>
 [Activity(Name = "app.mewander.cat.MainActivity", Label = "@string/app_name", MainLauncher = true, Exported = true, LaunchMode = LaunchMode.SingleTask,
-    WindowSoftInputMode = SoftInput.AdjustResize | SoftInput.StateHidden,
+    WindowSoftInputMode = SoftInput.AdjustResize | SoftInput.StateHidden, ScreenOrientation = ScreenOrientation.Portrait,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize)]
 public sealed class MainActivity : Activity
 {
+    /// <summary>Whether the page is being looked at.</summary>
+    public static bool InFront { get; private set; }
+
     Options _o = null!;
     Ui _ui = null!;
     Voice _voice = null!;
@@ -41,13 +44,14 @@ public sealed class MainActivity : Activity
     protected override void OnResume()
     {
         base.OnResume();
+        InFront = true;
         _stage.Go(true);
         ShowState();
         // Back from the system's settings with the permission: go on with what the user wanted.
         if (_waiting && CatService.Allowed(this)) { _waiting = false; LetOut(); }
     }
 
-    protected override void OnPause() { _stage.Go(false); base.OnPause(); }
+    protected override void OnPause() { InFront = false; _stage.Go(false); base.OnPause(); }
 
     protected override void OnDestroy()
     {
@@ -81,8 +85,14 @@ public sealed class MainActivity : Activity
             Window.InsetsController?.SetSystemBarsAppearance(_ui.Dark ? 0 : DarkIcons, DarkIcons);
         }
         var root = _ui.Column();
-        root.SetFitsSystemWindows(true);
         root.SetPadding(_ui.Dp(16), 0, _ui.Dp(16), 0);
+        if (OperatingSystem.IsAndroidVersionAtLeast(30))
+        {
+            // From Android 15 on every page reaches under the phone's bars; before that it is asked for, so that all look the same.
+            if (!OperatingSystem.IsAndroidVersionAtLeast(35)) Window.SetDecorFitsSystemWindows(false);
+            root.SetOnApplyWindowInsetsListener(new Edges(_ui.Dp(16)));
+        }
+        else root.SetFitsSystemWindows(true);
 
         var head = new LinearLayout(this);
         head.SetGravity(GravityFlags.CenterVertical);
@@ -118,6 +128,20 @@ public sealed class MainActivity : Activity
         ShowState();
         _stage.Go(true);
         _building = false;
+    }
+
+    /// <summary>Keeps the page clear of the status bar, the camera hole, the phone's buttons and the keyboard.</summary>
+    sealed class Edges(int side) : Java.Lang.Object, View.IOnApplyWindowInsetsListener
+    {
+        public WindowInsets OnApplyWindowInsets(View v, WindowInsets insets)
+        {
+            if (OperatingSystem.IsAndroidVersionAtLeast(30))
+            {
+                var e = insets.GetInsets(WindowInsets.Type.SystemBars() | WindowInsets.Type.DisplayCutout() | WindowInsets.Type.Ime());
+                v.SetPadding(side + e.Left, e.Top, side + e.Right, e.Bottom);
+            }
+            return insets;
+        }
     }
 
     void Speak(string code)

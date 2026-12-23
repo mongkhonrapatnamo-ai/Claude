@@ -276,6 +276,9 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
             _wm.UpdateViewLayout(_back, _backAt);
         }
         _backTop = top;
+        // The furniture and the snow must not hide the settings.
+        float seen = MainActivity.InFront ? .25f : 1;
+        if (_back.Alpha != seen) _back.Alpha = seen;
         if (_back.Visibility != ViewStates.Visible) _back.Visibility = ViewStates.Visible;
         _back.Invalidate();
     }

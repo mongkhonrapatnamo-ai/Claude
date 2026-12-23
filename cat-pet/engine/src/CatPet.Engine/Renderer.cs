@@ -49,6 +49,27 @@ public sealed class CatFrame
         return any;
     }
 
+    /// <summary>Clears what would stick out through the walls of a box: everything lower than its rim and left or right of it (world units).</summary>
+    internal void CutWalls(double left, double right, double rim)
+    {
+        int y0 = Math.Max(0, (int)Math.Round(rim * DeviceScale) - DeviceTop);
+        int x0 = Math.Clamp((int)Math.Round(left * DeviceScale) - DeviceLeft, 0, Width), x1 = Math.Clamp((int)Math.Round(right * DeviceScale) - DeviceLeft, 0, Width);
+        for (int y = y0; y < Height; y++)
+        {
+            Pixels.AsSpan(y * Width, x0).Clear();
+            Pixels.AsSpan(y * Width + x1, Width - x1).Clear();
+        }
+        if (y0 >= Height || Content.X1 < Content.X0) return;
+        // The tight bounds again, for hit-testing.
+        int bx0 = Width, by0 = Height, bx1 = -1, by1 = -1;
+        for (int y = Content.Y0; y <= Content.Y1; y++)
+            for (int x = Content.X0; x <= Content.X1; x++)
+                if (Pixels[y * Width + x] >> 24 != 0) { bx0 = Math.Min(bx0, x); bx1 = Math.Max(bx1, x); by0 = Math.Min(by0, y); by1 = Math.Max(by1, y); }
+        if (bx1 < bx0) return;
+        Content = (bx0, by0, bx1, by1);
+        Box = new RectD((DeviceLeft + bx0) / DeviceScale, (DeviceTop + by0) / DeviceScale, (DeviceLeft + bx1 + 1) / DeviceScale, (DeviceTop + by1 + 1) / DeviceScale);
+    }
+
     /// <summary>Alpha (0..255) at a device pixel of this frame, for hosts that hit-test themselves.</summary>
     public byte AlphaAt(int x, int y) =>
         x < 0 || y < 0 || x >= Width || y >= Height ? (byte)0 : (byte)(Pixels[y * Width + x] >> 24);

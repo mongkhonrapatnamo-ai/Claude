@@ -55,6 +55,7 @@ public sealed class Cat
         "Chasing the laser", "Following the mouse", "Coming over", "Purring", "Being held", "Falling",
         "Playing with the wand", "Off to a favourite spot", "Scratching", "Nibbling cat grass",
         "Playing with the Christmas tree", "Hiding in the present", "Playing in the snow",
+        "Kicking your mouse about", "Up to mischief",
     ];
 
     static readonly string[] LabelsTh =
@@ -64,6 +65,7 @@ public sealed class Cat
         "ไล่จุดเลเซอร์", "เดินตามเมาส์", "เดินมาหา", "อ้อน ครางครืด ๆ", "ถูกอุ้มอยู่", "ร่วงลงมา",
         "เล่นไม้ตกแมว", "ไปที่โปรด", "ลับเล็บ", "แทะหญ้าแมว",
         "เล่นต้นคริสต์มาส", "ซ่อนในกล่องของขวัญ", "เล่นหิมะ",
+        "เตะเมาส์คุณเล่น", "กำลังซน แอบกดปุ่ม",
     ];
 
     // ---- internal state (mirrors the prototype's cat object) ----
@@ -149,6 +151,7 @@ public sealed class Cat
             Ras.Blit(skin.Frame(anim, i), pack.CellW, pack.CellH, pack.AnchorX - dx, pack.AnchorY - dy);
             Renderer.Compose(Ras, RenderK, Facing * pack.Faces, X, Y + Sunk, deviceScale, pack.Smooth, _frame);
             World.Snow.Cover(this, _frame);
+            KeepInside();
             Box = _frame.Box;
             return _frame;
         }
@@ -156,8 +159,17 @@ public sealed class Cat
         Renderer.Draw(Ras, _worn, D, Pal, pose);
         Renderer.Compose(Ras, K, Facing, X, Y + Sunk, deviceScale, _profile.IsAnime, _frame);
         World.Snow.Cover(this, _frame);
+        KeepInside();
         Box = _frame.Box;
         return _frame;
+    }
+
+    /// <summary>Hides what would show through the walls of the box or present it is in (a tail, mostly).</summary>
+    void KeepInside()
+    {
+        if (InBox is not { Kind: DecorKind.Box or DecorKind.Gift } b || IsAirborne) return;
+        var (half, rim) = b.Kind == DecorKind.Box ? (20, 16) : (17, 15);
+        _frame.CutWalls(b.X - half * b.Pixel, b.X + half * b.Pixel, b.Y - rim * b.Pixel);
     }
 
     /// <summary>The sprite model in use, or null for the built-in drawn cat.</summary>

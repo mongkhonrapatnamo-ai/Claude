@@ -74,6 +74,7 @@ public static class Sprites
         }
     });
 
+    static readonly Rgb BallRed = Rgb.Parse("#ff5a5f"), Tennis = Rgb.Parse("#cfe94b"), XmasGreen = Rgb.Parse("#2f9e5b");
     static readonly Rgb BallC = Rgb.Parse("#4f9dff"), BallStripe = Rgb.Parse("#ffd34f"), White = new(255, 255, 255),
         MouseC = Rgb.Parse("#9aa0aa"), MouseLight = Rgb.Parse("#c8ccd2"), Pink = Rgb.Parse("#ff8fa3"), Ink = Rgb.Parse("#2a2230"),
         StringC = Rgb.Parse("#6b5a4e"), Plume1 = Rgb.Parse("#ff6f91"), Plume2 = Rgb.Parse("#ffd34f"), Plume3 = Rgb.Parse("#5fc3ff");
@@ -81,19 +82,73 @@ public static class Sprites
     /// <summary>Any toy (yarn, ball, toy mouse). Anchor = the toy's centre (<see cref="Toy.X"/>, <see cref="Toy.Y"/>).</summary>
     public static Sprite Toy(Toy t, double deviceScale = 1) => t.Kind switch
     {
-        ToyKind.Ball => Ball(t.R, t.Angle, deviceScale),
+        ToyKind.Ball => Ball(t.R, t.Angle, deviceScale, t.Look),
         ToyKind.Mouse => ToyMouse(t.R, t.Facing, Math.Abs(t.Vx) > 30 ? t.X : 0, deviceScale),
         ToyKind.Bauble => Bauble(t.R, t.Look, t.Angle, deviceScale),
         _ => Yarn(t.R, t.Angle, t.Vx, deviceScale),
     };
 
-    /// <summary>The bouncy ball with a stripe that turns as it rolls. Anchor = centre.</summary>
-    public static Sprite Ball(double r, double angle, double deviceScale = 1) => Make(-r - 2, -r - 2, r + 2, r + 2, deviceScale, p =>
+    /// <summary>How many looks the bouncy ball has (<see cref="CatWorld.BallLook"/>, <see cref="BallNames"/>).</summary>
+    public const int BallLooks = 6;
+
+    /// <summary>The names of the ball's looks in the current <see cref="Lang"/>.</summary>
+    public static string[] BallNames => Lang.IsThai
+        ? ["ฟ้าแถบเหลือง", "บอลชายหาด", "ฟุตบอล", "ลายอุ้งเท้า", "ลูกเทนนิส", "คริสต์มาส"]
+        : ["Blue stripe", "Beach ball", "Football", "Paw print", "Tennis ball", "Christmas"];
+
+    /// <summary>The bouncy ball; its pattern turns as it rolls. Anchor = centre.</summary>
+    public static Sprite Ball(double r, double angle, double deviceScale = 1, int look = 0) => Make(-r - 2, -r - 2, r + 2, r + 2, deviceScale, p =>
     {
-        p.FillCircle(0, 0, r, BallC);
         double c = Math.Cos(angle), s = Math.Sin(angle);
-        p.LineWidth = r * .55;
-        p.StrokeLine(-c * r * .82, -s * r * .82, c * r * .82, s * r * .82, BallStripe);
+        (double, double) At(double x, double y) => ((x * c - y * s) * r, (x * s + y * c) * r);
+        void Dot(double x, double y, double size, Rgb col) { var (dx, dy) = At(x, y); p.FillCircle(dx, dy, size * r, col); }
+        // A slice of the ball from the middle to its edge.
+        void Slice(double a0, double a1, Rgb col) =>
+            p.FillPolygon([(0, 0), .. Enumerable.Range(0, 9).Select(i => a0 + (a1 - a0) * i / 8).Select(a => At(Math.Cos(a), Math.Sin(a)))], col);
+        switch (look)
+        {
+            case 1:
+                p.FillCircle(0, 0, r, White);
+                for (int i = 0; i < 3; i++) Slice(i * Math.PI * 2 / 3, i * Math.PI * 2 / 3 + Math.PI / 3, i == 0 ? BallRed : i == 1 ? BallStripe : BallC);
+                Dot(0, 0, .2, White);
+                break;
+            case 2:
+                p.FillCircle(0, 0, r, Ink);
+                p.FillCircle(0, 0, r * .92, White);
+                Dot(0, 0, .34, Ink);
+                for (int i = 0; i < 5; i++)
+                {
+                    double a = i * Math.PI * 2 / 5;
+                    p.LineWidth = r * .1;
+                    var (x0, y0) = At(Math.Cos(a) * .3, Math.Sin(a) * .3); var (x1, y1) = At(Math.Cos(a) * .72, Math.Sin(a) * .72);
+                    p.StrokeLine(x0, y0, x1, y1, Ink);
+                    Dot(Math.Cos(a) * .8, Math.Sin(a) * .8, .17, Ink);
+                }
+                break;
+            case 3:
+                p.FillCircle(0, 0, r, Pink);
+                Dot(0, .22, .34, White);
+                foreach (var (x, y) in new[] { (-.46, -.1), (-.17, -.4), (.17, -.4), (.46, -.1) }) Dot(x, y, .155, White);
+                break;
+            case 4:
+                p.FillCircle(0, 0, r, Tennis);
+                p.LineWidth = r * .16;
+                p.StrokePolyline([.. Enumerable.Range(0, 9).Select(i => -.75 + i * .1875).Select(t => At(-.72 + .42 * (1 - t * t), t))], White);
+                p.StrokePolyline([.. Enumerable.Range(0, 9).Select(i => -.75 + i * .1875).Select(t => At(.72 - .42 * (1 - t * t), t))], White);
+                break;
+            case 5:
+                p.FillCircle(0, 0, r, BallRed);
+                p.FillPolygon([.. Enumerable.Range(0, 5).Select(i => -.38 + i * .19).Select(a => At(Math.Cos(a), Math.Sin(a))), .. Enumerable.Range(0, 5).Select(i => Math.PI - .38 + i * .19).Select(a => At(Math.Cos(a), Math.Sin(a)))], XmasGreen);
+                p.LineWidth = r * .12;
+                foreach (double y in new[] { -.37, .37 }) { var (x0, y0) = At(-.9, y); var (x1, y1) = At(.9, y); p.StrokeLine(x0, y0, x1, y1, White); }
+                foreach (double x in new[] { -.55, 0, .55 }) Dot(x, 0, .12, White);
+                break;
+            default:
+                p.FillCircle(0, 0, r, BallC);
+                p.LineWidth = r * .55;
+                p.StrokeLine(-c * r * .82, -s * r * .82, c * r * .82, s * r * .82, BallStripe);
+                break;
+        }
         p.FillCircle(-r * .35, -r * .4, r * .22, White, .65);
     });
 

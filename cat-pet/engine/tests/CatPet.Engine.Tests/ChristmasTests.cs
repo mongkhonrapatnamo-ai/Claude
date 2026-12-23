@@ -32,6 +32,50 @@ public class ChristmasTests
     static SnowBank GroundSnow(CatWorld w) => w.Snow.Banks.Single(b => b.IsGround);
     static int Opaque(CatFrame f) => f.Pixels.Count(p => p >> 24 > 0);
 
+    [Theory]
+    [InlineData(DecorKind.Box, true)]
+    [InlineData(DecorKind.Box, false)]
+    [InlineData(DecorKind.Gift, true)]
+    [InlineData(DecorKind.Gift, false)]
+    public void Nothing_of_a_cat_in_a_box_sticks_out_through_its_walls(DecorKind kind, bool pack)
+    {
+        int cut = 0;
+        foreach (var state in new[] { CatState.Idle, CatState.Sit, CatState.Loaf, CatState.Sleep, CatState.Groom, CatState.Yawn, CatState.Stretch, CatState.Knead })
+        {
+            var w = NewWorld(4);
+            var box = w.AddDecor(kind, 900)!;
+            // A big cat is wider than the box: chubby with the longest tail, or Moji, whose tail lies far to the side.
+            if (pack) w.Models.Add(OutfitTests.Pack);
+            var c = w.AddCat(pack ? new CatProfile { Model = OutfitTests.Pack.Id, Size = 1.4 } : new CatProfile { Chub = 1, Tail = 1, Size = 1.4 }, x: 700);
+            w.GoToSpot(c, box, null, CatState.Sit);
+            Run(w, 9, 60, _ => { if (c.InBox == box && c.State != CatState.Sit) w.Force(c, CatState.Sit); });
+            Assert.Same(box, c.InBox);
+            double half = (kind == DecorKind.Box ? 20 : 17) * box.Pixel, rim = box.Y - (kind == DecorKind.Box ? 16 : 15) * box.Pixel;
+            // Both ways round.
+            foreach (int facing in new[] { 1, -1 })
+            {
+                w.Force(c, state);
+                for (int i = 0; i < 15; i++)
+                {
+                    c.Facing = facing;
+                    w.Step(1 / 12.0);
+                    if (c.InBox != box || c.State != state) break;
+                    var f = c.Render();
+                    for (int y = 0; y < f.Height; y++)
+                        for (int x = 0; x < f.Width; x++)
+                        {
+                            if (f.AlphaAt(x, y) == 0) continue;
+                            double wx = f.DeviceLeft + x + .5, wy = f.DeviceTop + y + .5;
+                            Assert.False(wy > rim + 1 && (wx < box.X - half - 1 || wx > box.X + half + 1), $"{state} at {wx - box.X:0},{box.Y - wy:0}");
+                        }
+                    cut++;
+                    Assert.True(c.Box!.Value.Height > 10);
+                }
+            }
+        }
+        Assert.True(cut > 100, $"{cut} frames");
+    }
+
     // ------------------------------------------------------------------ snow
 
     [Fact]

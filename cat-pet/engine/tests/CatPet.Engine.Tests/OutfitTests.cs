@@ -15,7 +15,7 @@ public class OutfitTests
         return d?.FullName ?? throw new DirectoryNotFoundException("design/cat/packs");
     }
 
-    static readonly ModelPack Pack = ModelPack.LoadZip(PackPath);
+    internal static readonly ModelPack Pack = ModelPack.LoadZip(PackPath);
 
     static CatProfile Own(Action<CatProfile>? change = null)
     {

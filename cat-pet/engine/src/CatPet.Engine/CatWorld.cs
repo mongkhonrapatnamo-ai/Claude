@@ -75,7 +75,7 @@ public sealed partial class CatWorld
     {
         get
         {
-            if (_toys.Any(t => t.Home is null || t.IsHeld || Math.Abs(t.Vx) + Math.Abs(t.Vy) > 3) || Wand.On || Laser.On || _parts.Count > 0) return 60;
+            if (_toys.Any(t => (t.Home is null && !t.Kept) || t.IsHeld || Math.Abs(t.Vx) + Math.Abs(t.Vy) > 3) || _ptr is not null || Wand.On || Laser.On || _parts.Count > 0) return 60;
             foreach (var c in _cats)
                 if (c.IsAirborne || c.State is not (CatState.Sleep or CatState.Loaf or CatState.Sit) || c.Bubble is not null) return 60;
             return Snow.IsMoving ? 30 : 20;
@@ -266,6 +266,7 @@ public sealed partial class CatWorld
     /// <summary>The global mouse position (call every frame, or on mouse moves). <paramref name="present"/> = false hides it from the cats.</summary>
     public void SetCursor(double x, double y, bool present = true)
     {
+        if (StillKicked(x, y, present)) { _curX = x; _curY = y; return; }
         bool moved = Math.Abs(x - _curX) > .5 || Math.Abs(y - _curY) > .5;
         if (moved && present) Stroke(x, y);
         _curX = x; _curY = y; _curIn = present;
@@ -304,6 +305,12 @@ public sealed partial class CatWorld
     public bool Pointer(PointerAction action, double x, double y, bool isTouch = false, double? time = null)
     {
         double t = time ?? Stopwatch.GetTimestamp() * TickToSec;
+        if (_ptr is not null)
+        {
+            // Windows also reports the moves the cats make. A button going down takes the mouse back at once.
+            if (action == PointerAction.Move && StillKicked(x, y, true)) { _curX = x; _curY = y; return false; }
+            if (_ptr is not null) ReleasePointer(byUser: true);
+        }
         bool moved = Math.Abs(x - _curX) > .5 || Math.Abs(y - _curY) > .5;
         if (moved && action == PointerAction.Move) Stroke(x, y);
         _curX = x; _curY = y; _curIn = true; _curTouch = isTouch;
@@ -542,6 +549,8 @@ public sealed partial class CatWorld
         foreach (var t in _toys) StepToy(t, dt);
         UpdateDay(dt);
         foreach (var c in _cats.ToArray()) StepCat(c, dt);
+        UpdateMischief(dt);
+        UpdateBall(dt);
         StepWand(dt);
         UpdateMeals(dt);
         UpdateGrass(dt);
@@ -550,7 +559,7 @@ public sealed partial class CatWorld
         Snow.Step(dt);
         UpdateSeason();
 
-        var hov = _curIn && _drag is null && !_curTouch ? HitTest(_curX, _curY) : null;
+        var hov = _curIn && _drag is null && !_curTouch && _ptr is null ? HitTest(_curX, _curY) : null;
         foreach (var c in _cats)
         {
             if (c != hov) { c.Hover = 0; continue; }
@@ -576,7 +585,7 @@ public sealed partial class CatWorld
         var n = c.Needs;
         bool active = c.State is CatState.Walk or CatState.Run or CatState.Play or CatState.Laser or CatState.Hunt
             or CatState.JumpUp or CatState.JumpDown or CatState.Follow or CatState.Come or CatState.Wand or CatState.GoTo
-            or CatState.Scratch or CatState.Tree or CatState.Snow;
+            or CatState.Scratch or CatState.Tree or CatState.Snow or CatState.Pointer or CatState.Press;
         n.Energy = M.Clamp(n.Energy - (active ? .5 : .1) * dt * (_night ? 1.25 : 1), 0, 100);
         n.Food = M.Clamp(n.Food - .09 * dt, 0, 100);
         n.Fun = M.Clamp(n.Fun - .2 * dt, 0, 100);
@@ -589,7 +598,7 @@ public sealed partial class CatWorld
         c.Ear = Math.Max(0, c.Ear - dt * 5);
         if (c.TagTime > 0) c.TagTime -= dt;
         if (c.State == CatState.Sleep) c.IsPurring = Time - c.PetT < .4;
-        if (CursorRecent(3))
+        if (CursorRecent(3) || _ptr is not null)
         {
             var b = c.BoxOrGuess;
             double cx = (b.X0 + b.X1) / 2, cy = b.Y0 + 10;
@@ -701,7 +710,7 @@ public sealed partial class CatWorld
     static bool InBoxOk(CatState s) => s is CatState.Idle or CatState.Sit or CatState.Loaf or CatState.Sleep or CatState.Groom
         or CatState.Stretch or CatState.Yawn or CatState.Meow or CatState.Knead or CatState.Pet or CatState.Hide;
 
-    void LeaveBox(Cat c, Decor box, bool hop)
+    internal void LeaveBox(Cat c, Decor box, bool hop)
     {
         c.InBox = null;
         if (box.Occupant == c) box.Occupant = null;

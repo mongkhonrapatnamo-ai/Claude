@@ -15,7 +15,7 @@ public sealed partial class CatWorld
 
     static bool HasLand(CatState s) =>
         s is CatState.Hunt or CatState.JumpUp or CatState.JumpDown or CatState.Play or CatState.Laser or CatState.Fall
-            or CatState.Wand or CatState.GoTo or CatState.Snow;
+            or CatState.Wand or CatState.GoTo or CatState.Snow or CatState.Pointer or CatState.Press;
 
     internal void SetState(Cat c, CatState s)
     {
@@ -68,6 +68,7 @@ public sealed partial class CatWorld
         if (c.PlatformId is null && !inBox) AddSpots(c, Add, calm);
         if (c.InBox is { Kind: DecorKind.Gift }) Add(CatState.Hide, .9);
         if (!inBox && Snow.Playable(c)) Add(CatState.Snow, (Time - c.SnowT > 60 ? 1.6 : .5) * (.35 + P.Play) * (n.Energy > 25 ? 1 : .2) * calm);
+        if (_mischief is not null) Add(CatState.Press, PrankWish(c) * calm);
         double r = Rng.NextDouble() * o.Sum(x => x.W);
         foreach (var (s, w, go) in o)
         {
@@ -197,6 +198,12 @@ public sealed partial class CatWorld
                 c.SnowT = Time;
                 d.Max = (int)Range(2, 5); d.N = -1; d.Wait = Range(.2, .6);
                 break;
+            case CatState.Pointer:
+                d.Max = (int)Range(4, 9); d.Wait = Range(1, 2);
+                break;
+            case CatState.Press:
+                d.Target = PrankFor(c)?.Id;
+                break;
             case CatState.Come:
             {
                 var g = PrimaryGround;
@@ -209,6 +216,8 @@ public sealed partial class CatWorld
     void Exit(Cat c)
     {
         if (c.State is CatState.Sleep or CatState.Knead or CatState.Pet) c.IsPurring = false;
+        // Talked out of it (picked up, stroked, clicked): not again right away.
+        if (c.State == CatState.Press && c.Data.N < Pressed) _prankRest = Math.Max(_prankRest, Time + 60);
     }
 
     /// <summary>Returns true when the state is done.</summary>
@@ -232,6 +241,12 @@ public sealed partial class CatWorld
             case CatState.Snow:
                 Snow.Dived(c);
                 return false;
+            case CatState.Pointer:
+                c.Data.Cr = 0;
+                return false;
+            case CatState.Press:
+                c.Data.Jumped = false;
+                return c.Data.N == Pressed;
             case CatState.GoTo:
             {
                 var d = c.Data;
@@ -416,6 +431,12 @@ public sealed partial class CatWorld
             case CatState.Snow:
                 return UpdSnow(c, dt);
 
+            case CatState.Pointer:
+                return UpdPointer(c, dt);
+
+            case CatState.Press:
+                return UpdPress(c, dt);
+
             case CatState.Laser:
             {
                 if (!Laser.On) return true;
@@ -538,6 +559,10 @@ public sealed partial class CatWorld
             case CatState.Snow:
                 if (d.Bat > 0) return Poses.Bat(D, now, d.Bat);
                 return c.Moving > 0 ? null : d.LookUp ? Poses.SitUp(D, now) : Poses.Crouch(D, now, d.Side == 0);
+            case CatState.Pointer:
+            case CatState.Press:
+                if (d.Bat > 0) return Poses.Bat(D, now, d.Bat);
+                return c.Moving > 0 ? null : d.LookUp ? Poses.SitUp(D, now) : Poses.Crouch(D, now, true);
             case CatState.Laser: return c.Moving > 0 ? null : (d.LookUp ? Poses.SitUp(D, now) : Poses.Crouch(D, now, true));
             case CatState.Follow: return c.Moving > 0 ? null : Poses.SitUp(D, now);
             case CatState.Come: return d.At ? Poses.SitUp(D, now) : null;
@@ -591,6 +616,8 @@ public sealed partial class CatWorld
             CatState.Hide => ("loaf", now, null),
             CatState.Snow when d.Bat > 0 => ("bat", 0, Math.Clamp(1 - d.Bat / .3, 0, .99)),
             CatState.Snow when c.Moving <= 0 => (d.LookUp ? "lookup" : "crouch", now, null),
+            CatState.Pointer or CatState.Press when d.Bat > 0 => ("bat", 0, Math.Clamp(1 - d.Bat / .3, 0, .99)),
+            CatState.Pointer or CatState.Press when c.Moving <= 0 => (d.LookUp ? "lookup" : "crouch", now, null),
             CatState.Laser when c.Moving <= 0 => (d.LookUp ? "lookup" : "crouch", now, null),
             CatState.Follow when c.Moving <= 0 => ("lookup", now, null),
             CatState.Come when d.At => ("lookup", now, null),

@@ -24,11 +24,11 @@ public sealed partial class CatWorld
     /// </summary>
     public Toy? AddToy(ToyKind kind, double? x = null)
     {
-        // Glass balls off the Christmas tree do not take up a place.
-        if (_toys.Count(o => o.Home is null) >= MaxToys || !Enum.IsDefined(kind)) return null;
+        // Glass balls off the Christmas tree and the ball that is always out do not take up a place.
+        if (_toys.Count(Counts) >= MaxToys || !Enum.IsDefined(kind)) return null;
         Toy t = kind == ToyKind.Yarn ? new Yarn(_nextToy++) : new Toy(kind, _nextToy++);
         t.R = kind switch { ToyKind.Ball => 8, ToyKind.Mouse => 7, ToyKind.Bauble => 7.5, _ => 9 };
-        if (kind == ToyKind.Bauble) t.Look = Rng.Next(FestiveShapes.BaubleColors.Length);
+        t.Look = kind switch { ToyKind.Bauble => Rng.Next(FestiveShapes.BaubleColors.Length), ToyKind.Ball => BallLook, _ => 0 };
         var g = PrimaryGround;
         t.X = x is double v && double.IsFinite(v) ? M.Clamp(v, MinX + t.R, MaxX - t.R) : Range(g.X0 + g.Width * .3, g.X0 + g.Width * .7);
         t.Y = Top + 30;
@@ -38,6 +38,8 @@ public sealed partial class CatWorld
         InviteToPlay(1);
         return t;
     }
+
+    static bool Counts(Toy t) => t.Home is null && !t.Kept;
 
     public bool RemoveToy(Toy t)
     {
@@ -49,14 +51,14 @@ public sealed partial class CatWorld
     public void ClearToys()
     {
         _toyDrag = null;
-        _toys.Clear();
+        _toys.RemoveAll(t => !t.Kept);
     }
 
     /// <summary>Adds the ball of yarn, or takes it away if it is out.</summary>
     public void ToggleYarn()
     {
         if (Yarn is { } y) { RemoveToy(y); return; }
-        if (_toys.Count(o => o.Home is null) >= MaxToys) RemoveToy(_toys.First(o => o.Home is null));
+        if (_toys.Count(Counts) >= MaxToys) RemoveToy(_toys.First(Counts));
         AddToy(ToyKind.Yarn);
     }
 
@@ -149,7 +151,7 @@ public sealed partial class CatWorld
                 t.Y = best.Y - t.R;
                 t.Vy = t.Kind switch
                 {
-                    ToyKind.Ball => t.Vy > 60 ? -t.Vy * .72 : 0,
+                    ToyKind.Ball => t.Vy > 60 ? -t.Vy * (t == _ptr ? .5 : .72) : 0,
                     ToyKind.Bauble => t.Vy > 90 ? -t.Vy * .45 : 0,
                     ToyKind.Mouse => t.Vy > 200 ? -t.Vy * .15 : 0,
                     _ => t.Vy > 120 ? -t.Vy * .35 : 0,
@@ -159,7 +161,7 @@ public sealed partial class CatWorld
         }
         t.On = on;
         if (on is not null && t.Vy == 0 && !(mouse && t.Scurry > 0))
-            t.Vx *= Math.Pow(t.Kind switch { ToyKind.Ball => .35, ToyKind.Mouse => .04, _ => .2 }, dt);
+            t.Vx *= Math.Pow(t.Kind switch { ToyKind.Ball => t == _ptr ? .12 : .35, ToyKind.Mouse => .04, _ => .2 }, dt);
         double wall = t.Kind == ToyKind.Ball ? .8 : .6;
         if (t.X < MinX + t.R) { t.X = MinX + t.R; t.Vx = Math.Abs(t.Vx) * wall; t.Facing = 1; }
         if (t.X > MaxX - t.R) { t.X = MaxX - t.R; t.Vx = -Math.Abs(t.Vx) * wall; t.Facing = -1; }

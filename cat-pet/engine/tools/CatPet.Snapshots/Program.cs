@@ -11,6 +11,7 @@ if (args.Length > 0 && args[0] == "--recolor") { RecolorTool.Run(args[1..]); ret
 if (args.Length > 0 && args[0] == "--colors") { ColorSheet.Write(args[1], args[2], args.Length > 3 && args[3] == "all"); return; }
 if (args.Length > 0 && args[0] == "--outfits") { OutfitTool.Write(args[1], args[2]); return; }
 if (args.Length > 0 && args[0] == "--xmas-art") { XmasArt.Write(args[1], args[2]); return; }
+if (args.Length > 0 && args[0] == "--xmas") { XmasScene.Write(args[1], args[2], args.Length > 3 ? args[3] : null); return; }
 if (args.Length > 0 && args[0] == "--reel") { ReelScene.Write(args[1], args[2]); return; }
 if (args.Length > 0 && args[0] == "--eat") { ReelScene.WriteEat(args[1], args[2]); return; }
 if (args.Length > 0 && args[0] == "--grass") { ReelScene.WriteGrass(args[1], args[2]); return; }
@@ -238,7 +239,7 @@ static void WorldSheet(string file)
     sheet.Save(file);
 }
 
-/// <summary>An opaque canvas for contact sheets.</summary>
+/// <summary>A canvas for contact sheets and clip frames (premultiplied; it stays clear where nothing is drawn).</summary>
 sealed class Sheet(int w, int h)
 {
     public readonly int W = w, H = h;
@@ -276,7 +277,8 @@ sealed class Sheet(int w, int h)
                 uint r = ((s >> 16) & 255) + (((d >> 16) & 255) * ia + 127) / 255;
                 uint g = ((s >> 8) & 255) + (((d >> 8) & 255) * ia + 127) / 255;
                 uint b = (s & 255) + ((d & 255) * ia + 127) / 255;
-                Px[ty * W + tx] = 0xFF000000u | (Math.Min(255u, r) << 16) | (Math.Min(255u, g) << 8) | Math.Min(255u, b);
+                uint o = Math.Min(255u, a + ((d >> 24) * ia + 127) / 255);
+                Px[ty * W + tx] = o << 24 | (Math.Min(255u, r) << 16) | (Math.Min(255u, g) << 8) | Math.Min(255u, b);
             }
         }
     }

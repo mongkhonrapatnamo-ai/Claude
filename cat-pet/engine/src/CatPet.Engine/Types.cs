@@ -19,6 +19,10 @@ public enum CatState
     Hide,
     /// <summary>Playing in the snow: catching flakes, diving in, digging.</summary>
     Snow,
+    /// <summary>Kicking the mouse pointer about like a ball (<see cref="Mischief"/>).</summary>
+    Pointer,
+    /// <summary>Going to press a button it should not (<see cref="Mischief"/>).</summary>
+    Press,
 }
 
 /// <summary>Kinds of walkable surface the host reports.</summary>
@@ -102,9 +106,16 @@ public enum CatEventKind
     PurrStop,
     /// <summary>A cat said something (its <see cref="Cat.Bubble"/> is set).</summary>
     Said,
+    /// <summary>
+    /// A cat has its eye on the button <see cref="CatEvent.Target"/>. Before it closes an app there are 3 seconds to stop it:
+    /// show the user a Stop button (<see cref="Mischief.Closing"/>, <see cref="Mischief.Stop"/>).
+    /// </summary>
+    PrankWarning,
+    /// <summary>A cat has pressed <see cref="CatEvent.Target"/>: do now what that button does (close = ask the window to close, never kill it).</summary>
+    Prank,
 }
 
-public readonly record struct CatEvent(CatEventKind Kind, Cat? Cat, double Pitch = 1, string? Text = null);
+public readonly record struct CatEvent(CatEventKind Kind, Cat? Cat, double Pitch = 1, string? Text = null, PrankTarget? Target = null);
 
 /// <summary>The food bowl, standing on the ground at (X, Y).</summary>
 public sealed class Bowl
@@ -144,8 +155,10 @@ public class Toy
     public bool IsHeld { get; internal set; }
     /// <summary>+1 or -1: which way a toy mouse faces.</summary>
     public int Facing { get; internal set; } = 1;
-    /// <summary>Which colour a glass ball has (0..4).</summary>
+    /// <summary>Which colour a glass ball has (0..4), or how a bouncy ball looks (see <see cref="Sprites.BallLooks"/>).</summary>
     public int Look { get; internal set; }
+    /// <summary>The ball that is always out (<see cref="CatWorld.KeepBall"/>).</summary>
+    internal bool Kept;
     internal Span? On;
     internal double Scurry, Rest;
     /// <summary>The tree a glass ball belongs to, its place there, and the seconds until it goes back.</summary>

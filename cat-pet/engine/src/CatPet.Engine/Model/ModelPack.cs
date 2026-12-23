@@ -21,6 +21,10 @@ public sealed class SpriteAnimation
     public (int Dx, int Dy)[]? Offsets { get; set; }
     /// <summary>Optional per-frame head (x, y, angle) and neck (x, y) points for hats and scarves; one entry = all frames.</summary>
     public AttachPoint[]? Points { get; set; }
+    /// <summary>In a climbing pose (<see cref="ModelPack.ClimbNames"/>): the column of the cell where the wall begins that the cat holds on to.</summary>
+    public double? Wall { get; set; }
+    /// <summary>In a pose that ends on top of something: the row of the cell with the edge the cat pulls itself up on.</summary>
+    public double? Ledge { get; set; }
     /// <summary>Head spots found by <see cref="Outfit"/> when <see cref="Points"/> is empty, one per frame, filled on first use.</summary>
     internal Outfit.Spot?[]? Spots;
 
@@ -72,12 +76,22 @@ public sealed partial class ModelPack
         "knead", "crouch", "jump", "bat", "eat", "lookup", "pet", "held",
     ];
 
+    /// <summary>
+    /// The climbing poses, which a pack may have besides those: up a wall seen from the side, holding on to it, over its edge, and the
+    /// same seen from behind. A cat whose pack lacks them does not climb. Cats made in the studio do without them.
+    /// </summary>
+    public static readonly string[] ClimbNames = ["climb", "climbhold", "climbup", "climbback", "climbbackhold", "climbbackup"];
+
+    /// <summary>Whether a pose may be in a pack at all.</summary>
+    static bool IsPose(string name) => AnimationNames.Contains(name) || ClimbNames.Contains(name);
+
     /// <summary>What to show when a pack lacks an animation. Every chain ends at idle, which is the only required one.</summary>
     public static readonly IReadOnlyDictionary<string, string> Fallback = new Dictionary<string, string>
     {
         ["walk"] = "idle", ["run"] = "walk", ["sit"] = "idle", ["loaf"] = "sit", ["sleep"] = "loaf", ["groom"] = "sit",
         ["stretch"] = "idle", ["yawn"] = "sit", ["meow"] = "sit", ["knead"] = "loaf", ["crouch"] = "loaf",
         ["jump"] = "crouch", ["bat"] = "crouch", ["eat"] = "crouch", ["lookup"] = "sit", ["pet"] = "sit", ["held"] = "idle",
+        ["climbhold"] = "climb", ["climbbackhold"] = "climbback",
     };
 
     /// <summary>Pose names for UI in the current <see cref="Lang"/>, keyed by animation name.</summary>
@@ -89,6 +103,8 @@ public sealed partial class ModelPack
         ["groom"] = "Groom", ["stretch"] = "Stretch", ["yawn"] = "Yawn", ["meow"] = "Meow", ["knead"] = "Knead",
         ["crouch"] = "Crouch", ["jump"] = "Jump", ["bat"] = "Swat", ["eat"] = "Eat", ["lookup"] = "Look up",
         ["pet"] = "Being petted", ["held"] = "Being held",
+        ["climb"] = "Climb", ["climbhold"] = "Hold on to a wall", ["climbup"] = "Pull up onto an edge",
+        ["climbback"] = "Climb, from behind", ["climbbackhold"] = "Hold on, from behind", ["climbbackup"] = "Pull up, from behind",
     };
 
     public static readonly IReadOnlyDictionary<string, string> ThaiNames = new Dictionary<string, string>
@@ -97,6 +113,8 @@ public sealed partial class ModelPack
         ["groom"] = "เลียขน", ["stretch"] = "บิดขี้เกียจ", ["yawn"] = "หาว", ["meow"] = "ร้องเหมียว", ["knead"] = "นวดแป้ง",
         ["crouch"] = "ซุ่ม", ["jump"] = "กระโดด", ["bat"] = "ตะปบ", ["eat"] = "กินข้าว", ["lookup"] = "นั่งเงยหน้า",
         ["pet"] = "ถูกลูบ", ["held"] = "ถูกอุ้ม",
+        ["climb"] = "ปีน", ["climbhold"] = "เกาะผนัง", ["climbup"] = "ดึงตัวขึ้นขอบ",
+        ["climbback"] = "ปีน (เห็นหลัง)", ["climbbackhold"] = "เกาะ (เห็นหลัง)", ["climbbackup"] = "ดึงตัวขึ้น (เห็นหลัง)",
     };
 
     /// <summary>Recolour targets: the coat colours have four toon shades (+1 light, 0 base, -1 shade, -2 deep).</summary>
@@ -221,6 +239,10 @@ public sealed partial class ModelPack
             return k;
         }
     }
+
+    ClimbFit? _climbs;
+    /// <summary>Where wall and edge are in the climbing poses, worked out once.</summary>
+    internal ClimbFit Climbs => _climbs ??= ClimbFit.Of(this);
 
     (double, double)? _build;
     /// <summary><see cref="Outfit.Build"/>, worked out once.</summary>
@@ -485,7 +507,7 @@ public sealed partial class ModelPack
         {
             foreach (var a in anims.EnumerateObject())
             {
-                if (!AnimationNames.Contains(a.Name)) { w.Add(Lang.T($"Skipped the unknown pose \"{a.Name}\"", $"ข้ามท่าที่ไม่รู้จัก \"{a.Name}\"")); continue; }
+                if (!IsPose(a.Name)) { w.Add(Lang.T($"Skipped the unknown pose \"{a.Name}\"", $"ข้ามท่าที่ไม่รู้จัก \"{a.Name}\"")); continue; }
                 if (a.Value.ValueKind != JsonValueKind.Object) { w.Add(Lang.T($"Pose {a.Name}: must be an object", $"ท่า {a.Name}: ต้องเป็น object")); continue; }
                 try { p.Animations[a.Name] = ReadAnim(p, a.Name, a.Value, files, sheets); }
                 catch (LoadException e) { w.Add(Lang.T($"Pose {a.Name}: {e.Message}", $"ท่า {a.Name}: {e.Message}")); }
@@ -549,7 +571,7 @@ public sealed partial class ModelPack
             Name = name,
             Frames = list,
             Fps = Math.Clamp(Num(a, "fps") ?? 8, .5, 60),
-            Loop = Bool(a, "loop") ?? name is not ("stretch" or "yawn" or "meow" or "jump" or "bat"),
+            Loop = Bool(a, "loop") ?? name is not ("stretch" or "yawn" or "meow" or "jump" or "bat" or "climbup" or "climbbackup"),
         };
         if (a.TryGetProperty("durations", out var d) && d.ValueKind == JsonValueKind.Array)
         {
@@ -557,6 +579,11 @@ public sealed partial class ModelPack
             if (ms.Length == frames) anim.Durations = ms;
         }
         if (Num(a, "stride") is { } st && st > 0) anim.Stride = Math.Min(st, p.CellW * 4);
+        if (ClimbNames.Contains(name))
+        {
+            if (Num(a, "wall") is { } wl) anim.Wall = Math.Clamp(wl, 0, p.CellW);
+            if (Num(a, "ledge") is { } lg) anim.Ledge = Math.Clamp(lg, 0, p.CellH);
+        }
         if (a.TryGetProperty("offsets", out var off) && off.ValueKind == JsonValueKind.Array)
         {
             var o = off.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.Array && v.GetArrayLength() >= 2
@@ -619,7 +646,7 @@ public sealed partial class ModelPack
         var anims = new Dictionary<string, object>();
         if (IsSprite)
         {
-            foreach (var n in AnimationNames)
+            foreach (var n in AnimationNames.Concat(ClimbNames))
             {
                 if (!Animations.TryGetValue(n, out var a) || a.Frames.Count == 0) continue;
                 var sheet = new Bitmap32(CellW * a.Frames.Count, CellH);
@@ -633,6 +660,8 @@ public sealed partial class ModelPack
                 var o = new Dictionary<string, object> { ["sheet"] = n + ".png", ["frames"] = a.Frames.Count, ["loop"] = a.Loop };
                 if (a.Durations is { } d) o["durations"] = d; else o["fps"] = Math.Round(a.Fps, 2);
                 if (a.Stride is { } s) o["stride"] = Math.Round(s, 2);
+                if (a.Wall is { } wl) o["wall"] = Math.Round(wl, 2);
+                if (a.Ledge is { } lg) o["ledge"] = Math.Round(lg, 2);
                 if (a.Offsets is { } off) o["offsets"] = off.Select(t => new[] { t.Dx, t.Dy });
                 if (a.Points is { } pts)
                     o["points"] = pts.Select(q => new { head = new[] { q.HeadX, q.HeadY, q.HeadAngle }, neck = new[] { q.NeckX, q.NeckY } });

@@ -465,7 +465,7 @@ public sealed class SnowField
     /// <summary>The bank a cat stands in: that of its surface, or for a cat in the air one its paws are passing through.</summary>
     SnowBank? BankOf(Cat c)
     {
-        if (_banks.Count == 0) return null;
+        if (_banks.Count == 0 || c.Wall is not null) return null;
         if (!c.IsAirborne && c.State != CatState.Held) return _banks.GetValueOrDefault(_w.SurfOf(c).Id);
         SnowBank? best = null;
         foreach (var b in _banks.Values)
@@ -551,7 +551,7 @@ public sealed class SnowField
             c.SnowOn = 0;
         }
         if (c.Sunk > 0) c.Sunk = Math.Max(0, c.Sunk - dt * 60);
-        if (c.IsAirborne || c.InBox is not null || c.State == CatState.Held || BankOf(c) is not { } b) return;
+        if (c.IsAirborne || c.Wall is not null || c.InBox is not null || c.State == CatState.Held || BankOf(c) is not { } b) return;
 
         double half = c.Half * .66;
         bool lying = c.State is CatState.Loaf or CatState.Sleep;

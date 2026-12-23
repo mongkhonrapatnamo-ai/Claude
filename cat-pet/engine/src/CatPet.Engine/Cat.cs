@@ -40,6 +40,8 @@ public sealed class Cat
     /// <summary>Hit box from the last render, in world units.</summary>
     public RectD? Box { get; internal set; }
     public bool IsPurring { get; internal set; }
+    /// <summary>It holds on to a wall or to the screen, and stands on nothing.</summary>
+    public bool IsOnWall => Wall is not null;
     /// <summary>The host should show the name tag (just selected, changed or hovered).</summary>
     public bool ShowName => TagTime > 0 || Hover > 0;
     /// <summary>Seconds left to show the name tag; set it to show the tag, e.g. when the user selects this cat.</summary>
@@ -55,7 +57,7 @@ public sealed class Cat
         "Chasing the laser", "Following the mouse", "Coming over", "Purring", "Being held", "Falling",
         "Playing with the wand", "Off to a favourite spot", "Scratching", "Nibbling cat grass",
         "Playing with the Christmas tree", "Hiding in the present", "Playing in the snow",
-        "Kicking your mouse about", "Up to mischief",
+        "Kicking your mouse about", "Up to mischief", "Climbing",
     ];
 
     static readonly string[] LabelsTh =
@@ -65,7 +67,7 @@ public sealed class Cat
         "ไล่จุดเลเซอร์", "เดินตามเมาส์", "เดินมาหา", "อ้อน ครางครืด ๆ", "ถูกอุ้มอยู่", "ร่วงลงมา",
         "เล่นไม้ตกแมว", "ไปที่โปรด", "ลับเล็บ", "แทะหญ้าแมว",
         "เล่นต้นคริสต์มาส", "ซ่อนในกล่องของขวัญ", "เล่นหิมะ",
-        "เตะเมาส์คุณเล่น", "กำลังซน แอบกดปุ่ม",
+        "เตะเมาส์คุณเล่น", "กำลังซน แอบกดปุ่ม", "กำลังปีน",
     ];
 
     // ---- internal state (mirrors the prototype's cat object) ----
@@ -80,6 +82,10 @@ public sealed class Cat
     /// <summary>With <see cref="CatWorld.Climbs"/>: leaps still to come in a row, and where the last one began.</summary>
     internal int Leaps;
     internal string? LeptFrom;
+    /// <summary>The climb it is on, while it holds on to something above the floor; it belongs to no surface then.</summary>
+    internal Ascent? Wall;
+    /// <summary>It has just leapt off a wall at the side of the screen, and may be closer to that than <see cref="CatWorld.KeepInView"/> allows.</summary>
+    internal bool OffWall;
     /// <summary>How far it reaches to either side of X, nose and tail included (world units).</summary>
     internal double Side;
     /// <summary>How far the mouse has stroked the cat lately, and when it last did.</summary>
@@ -201,4 +207,6 @@ internal sealed class StateData
     /// <summary>The furniture a cat is going to, and what it does once there.</summary>
     public Decor? Dec;
     public CatState? Then;
+    /// <summary>What a cat is going to climb.</summary>
+    public Ascent? Climb;
 }

@@ -90,7 +90,7 @@ public sealed partial class CatWorld
     {
         foreach (var c in _cats)
         {
-            if (c.Profile.Play <= .3 || c.IsAirborne) continue;
+            if (c.Profile.Play <= .3 || c.IsAirborne || c.Wall is not null) continue;
             if (c.State is CatState.Sleep or CatState.Held or CatState.Play or CatState.Wand or CatState.Laser or CatState.Eat or CatState.Pet) continue;
             if (Rng.NextDouble() < chance) SetState(c, CatState.Play);
         }

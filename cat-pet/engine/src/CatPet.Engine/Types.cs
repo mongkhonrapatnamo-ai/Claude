@@ -23,6 +23,8 @@ public enum CatState
     Pointer,
     /// <summary>Going to press a button it should not (<see cref="Mischief"/>).</summary>
     Press,
+    /// <summary>Climbing a wall or straight up the screen, holding on there, and over the edge or down again (<see cref="CatWorld.SetWalls"/>, <see cref="CatWorld.ClimbsUp"/>).</summary>
+    Climb,
 }
 
 /// <summary>Kinds of walkable surface the host reports.</summary>

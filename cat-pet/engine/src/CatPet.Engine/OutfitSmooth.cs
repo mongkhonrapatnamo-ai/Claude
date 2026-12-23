@@ -240,7 +240,7 @@ internal static partial class Outfit
         var collar = Collar(pack);
         var head = new List<double>();
         var reach = new List<double>();
-        foreach (var a in pack.Animations.Values)
+        foreach (var a in pack.Animations.Values.Where(a => !ModelPack.ClimbNames.Contains(a.Name)))
             for (int i = 0; i < a.Frames.Count; i++)
             {
                 if (SpotOf(pack, a, i) is not { Neck: { } n } s) continue;

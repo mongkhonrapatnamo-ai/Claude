@@ -15,10 +15,16 @@ public sealed partial class CatWorld
 
     static bool HasLand(CatState s) =>
         s is CatState.Hunt or CatState.JumpUp or CatState.JumpDown or CatState.Play or CatState.Laser or CatState.Fall
-            or CatState.Wand or CatState.GoTo or CatState.Snow or CatState.Pointer or CatState.Press;
+            or CatState.Wand or CatState.GoTo or CatState.Snow or CatState.Pointer or CatState.Press or CatState.Climb;
 
     internal void SetState(Cat c, CatState s)
     {
+        if (c.Wall is not null && s != CatState.Climb)
+        {
+            // Off the wall first; what it wants to do comes when it has landed.
+            if (s == CatState.Held) OffWall(c);
+            else { Drop(c); c.KeepState = s != CatState.Fall; }
+        }
         if (c.State == CatState.Hide && s != CatState.Hide) PopOut(c);
         if (c.InBox is { } bx && !InBoxOk(s)) LeaveBox(c, bx, hop: s is not (CatState.Held or CatState.Fall) && !c.IsAirborne);
         if (s != CatState.GoTo) c.IntoBox = null;
@@ -61,6 +67,8 @@ public sealed partial class CatWorld
         Add(CatState.Hunt, .35 * P.Play * (n.Energy > 35 ? 1 : .2) * calm);
         if ((c.PlatformId is null || onDecor || Climbs) && !inBox && UpTargets(c).Count > 0)
             Add(CatState.JumpUp, (Climbs && !onDecor ? 1.9 : onDecor ? 1.1 : .55) * P.Curious * (n.Energy > 30 ? 1 : .3) * calm);
+        if (!inBox && !onDecor && (_walls.Count > 0 || ClimbsUp) && ClimbPlaces(c).Count > 0)
+            Add(CatState.Climb, 1.35 * (.25 + P.Curious) * (n.Energy > 30 ? 1 : .25) * calm);
         if (c.PlatformId is not null) Add(CatState.JumpDown, onDecor ? .3 : Climbs ? .22 : .6);
         else if (!inBox && DownSide(c) != 0) Add(CatState.JumpDown, .15 * calm);
         if (Bowl is { Food: > 0 }) Add(CatState.Eat, Math.Pow((100 - n.Food) / 100, 1.2) * 5);
@@ -235,6 +243,9 @@ public sealed partial class CatWorld
             case CatState.Press:
                 d.Target = PrankFor(c)?.Id;
                 break;
+            case CatState.Climb:
+                d.Climb = c.Wall ?? PickClimb(c);
+                break;
             case CatState.Come:
             {
                 var g = PrimaryGround;
@@ -246,7 +257,7 @@ public sealed partial class CatWorld
 
     void Exit(Cat c)
     {
-        if (c.State is CatState.Sleep or CatState.Knead or CatState.Pet) c.IsPurring = false;
+        if (c.State is CatState.Sleep or CatState.Knead or CatState.Pet or CatState.Climb) c.IsPurring = false;
         // Talked out of it (picked up, stroked, clicked): not again right away.
         if (c.State == CatState.Press && c.Data.N < Pressed) _prankRest = Math.Max(_prankRest, Time + 60);
     }
@@ -266,6 +277,9 @@ public sealed partial class CatWorld
             case CatState.Play:
             case CatState.Laser:
                 return false;
+            case CatState.Climb:
+                c.After = Pick(CatState.Sit, CatState.Idle, CatState.Groom);
+                return true;
             case CatState.Wand:
                 c.Data.Cr = 0;
                 return false;
@@ -468,6 +482,9 @@ public sealed partial class CatWorld
             case CatState.Press:
                 return UpdPress(c, dt);
 
+            case CatState.Climb:
+                return UpdClimb(c, dt);
+
             case CatState.Laser:
             {
                 if (!Laser.On) return true;
@@ -615,6 +632,7 @@ public sealed partial class CatWorld
     {
         double now = Time, t = c.T; var d = c.Data;
         if (c.State == CatState.Held) return ("held", now, null);
+        if (c.Wall is { } climb && c.Skin is not null) return ClimbAnim(c, climb);
         if (c.IsAirborne) return ("jump", 0, c.Vy < -250 ? .3 : c.Vy > 250 ? .9 : .6);
         if (c.LandT > 0) return ("crouch", 0, 0);
         (string, double, double?)? s = c.State switch
@@ -631,6 +649,7 @@ public sealed partial class CatWorld
             CatState.Hunt => ("crouch", now, null),
             CatState.JumpUp when d.At && !d.Jumped => ("jump", 0, 0),
             CatState.JumpDown when d.At => ("crouch", now, null),
+            CatState.Climb when d.Climb is { Step: Ascent.Stage.Ready } => ("jump", 0, 0),
             CatState.Eat when d.At => ("eat", t + c.Id % 3 * 1.5, null),   // from the first bite; cats side by side keep their own rhythm
             CatState.Play when d.Bat > 0 => ("bat", 0, Math.Clamp(1 - d.Bat / .3, 0, .99)),
             CatState.Play when c.Moving <= 0 => (d.LookUp ? "lookup" : "crouch", now, null),

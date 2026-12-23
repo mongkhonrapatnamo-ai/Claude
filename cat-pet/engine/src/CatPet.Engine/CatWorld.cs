@@ -125,7 +125,7 @@ public sealed partial class CatWorld
     /// <summary>Puts a cat on a surface (e.g. restoring a saved layout). Unknown ids put it on the ground.</summary>
     public void Place(Cat c, double x, string? surfaceId = null, CatState state = CatState.Sit)
     {
-        c.IsAirborne = false; c.Vx = c.Vy = 0;
+        c.IsAirborne = false; c.Vx = c.Vy = 0; c.Wall = null;
         if (c.InBox is { } bx && bx.Occupant == c) bx.Occupant = null;
         c.InBox = c.IntoBox = null;
         if (surfaceId is not null && Plat(surfaceId) is { } s)
@@ -388,6 +388,7 @@ public sealed partial class CatWorld
                 else
                 {
                     var (vx, vy) = Velocity(d.History);
+                    if (vx * vx + vy * vy < 320 * 320 && Cling(c)) return true;
                     c.Ignore = null; c.AirT = 0; c.IsAirborne = true;
                     c.Vx = M.Clamp(vx * .5, -420, 420);
                     c.Vy = M.Clamp(vy * .5, -600, 300);
@@ -409,13 +410,20 @@ public sealed partial class CatWorld
     void PetCat(Cat c)
     {
         c.PetT = Time;
+        if (c.Wall is not null) return;      // it stays where it is, and likes it (StepClimb)
         if (c.State is not (CatState.Pet or CatState.Sleep or CatState.Held) && !c.IsAirborne) SetState(c, CatState.Pet);
     }
 
     void TapCat(Cat c)
     {
         c.Needs.Love = Math.Min(100, c.Needs.Love + 5);
-        if (c.State == CatState.Sleep) { Say(c, Lang.T("Mmm...", "งือ...")); SetState(c, CatState.Stretch); }
+        if (c.Wall is { } wall)
+        {
+            Say(c, Lang.IsThai ? Pick("เมี้ยว?", "เกาะอยู่~", "แง้ว!") : Pick("Mew?", "Hanging on~", "Mrrow!"));
+            Meow(c, 1.15);
+            if (wall.Step == Ascent.Stage.Climb) Hold(wall, Range(1.2, 2));
+        }
+        else if (c.State == CatState.Sleep) { Say(c, Lang.T("Mmm...", "งือ...")); SetState(c, CatState.Stretch); }
         else if (!c.IsAirborne) SetState(c, CatState.Meow);
     }
 
@@ -553,7 +561,7 @@ public sealed partial class CatWorld
                 if (c.State is CatState.Wand or CatState.Held or CatState.Fall or CatState.Pet or CatState.Eat || c.IsAirborne) continue;
                 if (c.Needs.Energy < 25 || c.Profile.Play <= .15 || (c.State == CatState.Sleep && c.Needs.Energy < 50)) continue;
                 // Cats notice it one by one; a cat resting in a box, a bed or up the cat tree takes longer to get up.
-                bool comfy = c.State is CatState.Sleep or CatState.Loaf || c.InBox is not null || Plat(c.PlatformId)?.Decor is not null;
+                bool comfy = c.State is CatState.Sleep or CatState.Loaf || c.InBox is not null || c.Wall is not null || Plat(c.PlatformId)?.Decor is not null;
                 if (Rng.NextDouble() < dt * (comfy ? .25 : 2) * (.3 + c.Profile.Play)) SetState(c, CatState.Wand);
             }
         foreach (var t in _toys) StepToy(t, dt);
@@ -596,7 +604,7 @@ public sealed partial class CatWorld
         var n = c.Needs;
         bool active = c.State is CatState.Walk or CatState.Run or CatState.Play or CatState.Laser or CatState.Hunt
             or CatState.JumpUp or CatState.JumpDown or CatState.Follow or CatState.Come or CatState.Wand or CatState.GoTo
-            or CatState.Scratch or CatState.Tree or CatState.Snow or CatState.Pointer or CatState.Press;
+            or CatState.Scratch or CatState.Tree or CatState.Snow or CatState.Pointer or CatState.Press or CatState.Climb;
         n.Energy = M.Clamp(n.Energy - (active ? .5 : .1) * dt * (_night ? 1.25 : 1), 0, 100);
         n.Food = M.Clamp(n.Food - .09 * dt, 0, 100);
         n.Fun = M.Clamp(n.Fun - .2 * dt, 0, 100);
@@ -623,9 +631,9 @@ public sealed partial class CatWorld
             c.AirT += dt;
             double py = c.Y;
             c.Vy += Gravity * dt; c.X += c.Vx * dt; c.Y += c.Vy * dt;
-            double side = KeepInView ? Math.Min(c.Side, (MaxX - MinX) / 2) : 10;
+            double side = KeepInView && !c.OffWall ? Math.Min(c.Side, (MaxX - MinX) / 2) : 10;
             // Dropped close to the edge it glides in instead of jumping there.
-            double glide = KeepInView ? 420 * dt : side;
+            double glide = KeepInView && !c.OffWall ? 420 * dt : side;
             if (c.X < MinX + side) { c.X = Math.Min(MinX + side, Math.Max(c.X, MinX + 10) + glide); c.Vx = Math.Abs(c.Vx) * .3; }
             if (c.X > MaxX - side) { c.X = Math.Max(MaxX - side, Math.Min(c.X, MaxX - 10) - glide); c.Vx = -Math.Abs(c.Vx) * .3; }
             if (c.Y < Top - 150) { c.Y = Top - 150; c.Vy = Math.Max(0, c.Vy); }
@@ -649,6 +657,7 @@ public sealed partial class CatWorld
             return;
         }
 
+        if (c.Wall is { } climb) { StepClimb(c, climb, dt); return; }
         if (c.LandT > 0) c.LandT -= dt;
         if (c.InBox is { } box)
         {
@@ -691,7 +700,7 @@ public sealed partial class CatWorld
     {
         c.IsAirborne = false; c.Y = s.Y; c.PlatformId = s.IsGround ? null : s.Id;
         Snow.Land(c, s, c.Vy);
-        c.Vx = 0; c.Vy = 0; c.LandT = .16; c.Ignore = null; c.IntoBox = null;
+        c.Vx = 0; c.Vy = 0; c.LandT = .16; c.Ignore = null; c.IntoBox = null; c.OffWall = false;
         bool keep = c.KeepState;
         c.KeepState = false;
         if (keep) return;

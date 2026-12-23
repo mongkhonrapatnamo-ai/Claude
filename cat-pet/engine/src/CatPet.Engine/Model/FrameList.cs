@@ -59,6 +59,9 @@ public sealed class FrameList : IReadOnlyList<uint[]>
         return (first, last);
     }
 
+    /// <summary>The first row of frame i (<paramref name="width"/> wide) with something in it; -1 when it is empty.</summary>
+    internal int FirstRow(int i, int width) => _frames[i].Colors.Length == 0 ? -1 : _frames[i].From / width;
+
     /// <summary>Adds up how many pixels of all frames have each colour, without unpacking them.</summary>
     internal void AddUses(Dictionary<uint, long> into)
     {

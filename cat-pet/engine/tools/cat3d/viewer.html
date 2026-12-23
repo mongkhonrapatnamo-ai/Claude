@@ -1,3 +1,8 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>แมว 3D สามตัว</title>
 <meta name="claude:search" content="Three toy-like 3D cats to turn around and play with: Bualoy, a round short-legged blue tabby (smooth or furry), Saimai, a fluffy peach cat, and Kalamae, a slim Siamese. Drag to spin, pinch to zoom, tap one of 18 poses such as walking, sitting, sleeping or jumping. Thai labels, one bright stage colour per cat. Also known as a 3D model viewer or turntable.">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -7,8 +12,8 @@
 :root[data-cat=saimai]{--bg:light-dark(#a5dccf,#1c3a38);--floor:light-dark(#83c8b8,#152d2b)}:root[data-cat=kalamae]{--bg:light-dark(#f59a7d,#43262b);--floor:light-dark(#e47f61,#351d21)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}html,body{height:100%}
-body{background:linear-gradient(var(--bg) 64%,var(--floor) 64%);color:var(--ink);font:16px/1.5 Mitr,Thonburi,"Leelawadee UI",sans-serif;overflow:hidden;display:flex;flex-direction:column}
-header{padding:18px max(5vw,16px,env(safe-area-inset-right,0px)) 0 max(5vw,16px,env(safe-area-inset-left,0px))}
+body{margin:0;background:linear-gradient(var(--bg) 64%,var(--floor) 64%);color:var(--ink);font:16px/1.5 Mitr,Thonburi,"Leelawadee UI",sans-serif;overflow:hidden;display:flex;flex-direction:column}
+header{padding:calc(18px + env(safe-area-inset-top,0px)) max(5vw,16px,env(safe-area-inset-right,0px)) 0 max(5vw,16px,env(safe-area-inset-left,0px))}
 h1{font-size:clamp(32px,7vw,48px);line-height:1.15;font-weight:600;margin:0}p{margin:2px 0 0}
 #stage{flex:1;position:relative;min-height:0}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block}canvas:active{cursor:grabbing}
 #wait{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px}#wait img{height:min(46vh,300px);object-fit:contain}
@@ -18,6 +23,8 @@ button[aria-pressed=true]{background:var(--on);color:var(--onink)}button:focus-v
 #cats{padding-block:12px 4px}#cats button{background:none;box-shadow:inset 0 0 0 2px var(--ink)}#cats button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 @media(min-width:900px){#poses{flex-wrap:wrap;justify-content:center;overflow:visible}}
 </style>
+</head>
+<body>
 <header><h1 id="name">บัวลอย</h1><p id="about">ขาสั้น ตัวกลม แก้มป่อง</p></header>
 <nav id="cats" aria-label="แมว"></nav>
 <div id="stage"><div id="wait"><span id="say">กำลังโหลดโมเดล</span></div></div>
@@ -50,9 +57,9 @@ const start=()=>{
   scene.add(new THREE.HemisphereLight(0xffffff,0xe6d8c8,.66));const sun=(x,y,z,i,c)=>{const l=new THREE.DirectionalLight(c,i);l.position.set(x,y,z);scene.add(l)};sun(-5,8,7,.78,0xfff6ea);sun(6,4,5,.20,0xe9f0ff);sun(2,6,-8,.45,0xffffff)
   const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d'),r=g.createRadialGradient(64,64,4,64,64,62);r.addColorStop(0,'rgba(40,20,0,.40)');r.addColorStop(1,'rgba(40,20,0,0)');g.fillStyle=r;g.fillRect(0,0,128,128)
   const shade=new THREE.Mesh(new THREE.PlaneGeometry(6.4,3.8),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c),transparent:true,depthWrite:false}));shade.rotation.x=-Math.PI/2;shade.position.y=.005;scene.add(shade)
-  const got={};let cur,pose='sit'
+  const got={};let cur,pose='sit',go=!matchMedia('(prefers-reduced-motion: reduce)').matches
   const press=(box,k)=>{for(const b of $(box).children)b.setAttribute('aria-pressed',b.dataset.k===k)}
-  const play=n=>{pose=n;press('poses',n);shade.visible=n!=='held';if(!cur||cur.name===n||!cur.clip[n])return;const a=cur.mix.clipAction(cur.clip[n]);a.reset();a.timeScale=SLOW[n]||1;a.play();if(cur.now)a.crossFadeFrom(cur.now,.22,false);cur.now=a;cur.name=n}
+  const play=(n,tap)=>{pose=n;if(tap)go=true;press('poses',n);shade.visible=n!=='held';if(!cur||cur.name===n||!cur.clip[n])return;const a=cur.mix.clipAction(cur.clip[n]);a.reset();a.timeScale=SLOW[n]||1;a.play();if(cur.now)a.crossFadeFrom(cur.now,.22,false);cur.now=a;cur.name=n;cur.cat.position.y=n==='held'?1.1:0}
   const load=id=>got[id]||(got[id]=new Promise((ok,no)=>{const t=document.createElement('script');t.src=id+'.js';t.onerror=()=>{delete got[id];no()};t.onload=()=>{
     const bin=atob(window['GLB_'+id.replace('-','_')]),buf=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);delete window['GLB_'+id.replace('-','_')]
     new THREE.GLTFLoader().parse(buf.buffer,'',({scene:cat,animations})=>{const skin=[];cat.traverse(o=>{if(o.isMesh){o.frustumCulled=false;if(/^skin/.test(o.material.name))skin.push(o)}});if(id==='bualoy-3d')skin.forEach(furry);else skin.forEach(o=>{o.material.roughness=.5})
@@ -60,9 +67,11 @@ const start=()=>{
   const show=id=>{press('cats',id);$('name').textContent=CATS[id][0];$('about').textContent=CATS[id][1];document.documentElement.dataset.cat=id.split('-')[0];say(cur?'':'กำลังโหลดโมเดล')
     show.last=id;return load(id).then(k=>{if(show.last!==id)return;if(cur)scene.remove(cur.cat);cur=k;scene.add(k.cat);say('');play(pose);k.mix.update(.01)},()=>say('โหลดแมวตัวนี้ไม่ได้ แตะชื่ออีกครั้ง'))}
   const chips=(box,list,on)=>{$(box).innerHTML=list.map(([k,t])=>`<button id="${box}-${k}" data-k="${k}" aria-pressed="false">${t}</button>`).join('');$(box).onclick=e=>{const b=e.target.closest('button');if(b)on(b.dataset.k)}}
-  chips('cats',Object.entries(CATS).map(([k,v])=>[k,v[2]]),show);chips('poses',POSES,play);stage.prepend(gl.domElement)
+  chips('cats',Object.entries(CATS).map(([k,v])=>[k,v[2]]),show);chips('poses',POSES,n=>play(n,true));stage.prepend(gl.domElement)
   const fit=()=>{const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;gl.setSize(w,h,false);cam.aspect=w/h;cam.fov=w/h<1?2*Math.atan(Math.tan(12*Math.PI/180)/(w/h))*180/Math.PI:24;cam.updateProjectionMatrix()};const ro=new ResizeObserver(fit);ro.observe(stage);fit()
-  const clock=new THREE.Clock();gl.setAnimationLoop(()=>{const d=Math.min(.05,clock.getDelta());if(cur)cur.mix.update(d);ctl.update();gl.render(scene,cam)});window.viewer={play,show,cam,ctl};show('bualoy-smooth')
+  const clock=new THREE.Clock();gl.setAnimationLoop(()=>{const d=Math.min(.05,clock.getDelta());if(cur&&go)cur.mix.update(d);ctl.update();gl.render(scene,cam)});window.viewer={play,show,cam,ctl};show('bualoy-smooth')
 }
 start()
 }</script>
+</body>
+</html>

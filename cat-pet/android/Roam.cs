@@ -386,10 +386,11 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
             var (x, y) = s.DevicePosition(d.X, d.Y, _density);
             win.Show(s.Pixels, s.Width, s.Height, (0, 0, s.Width - 1, s.Height - 1), 0, 0, x - left, y, 1, d.Kind, win.Kept.Version);
         }
+        _w.DeviceGrid = _density;
         foreach (var c in _w.Cats)
         {
             if (Away(c, c.X, 120 * _o.Size + 20)) continue;
-            double scale = Scene.Detail(c, _w, _density);
+            double scale = Scene.Detail(c, _density);
             _report?.Lap(1);
             var f = Scene.Frame(c, _w, scale);
             _report?.Lap(3);

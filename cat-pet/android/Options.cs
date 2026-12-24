@@ -297,6 +297,8 @@ sealed class Options
         bool first = w.Cats.Count == 0;
         w.FollowCursor = false;
         w.KeepInView = true;
+        // A cat of any model is as big as the others: on a phone the taller ones would fill half the screen.
+        w.SameSize = true;
         w.Scale = Math.Clamp(Size, .5, 2);
         w.KeepBall = Ball; w.BallLook = BallLook;
         w.DecorLimit = 60; w.SeasonFurniture = false;

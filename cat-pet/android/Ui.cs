@@ -139,10 +139,23 @@ sealed class Ui(Context c, bool? dark = null)
     }
 
     /// <summary>A picture with a name under it.</summary>
-    public void Tile(LinearLayout row, int picture, string text, bool on, Action click) => Tile(row, picture, null, text, on, click);
-    public void Tile(LinearLayout row, Bitmap picture, string text, bool on, Action click) => Tile(row, 0, picture, text, on, click);
+    public Tiled Tile(LinearLayout row, int picture, string text, bool on, Action click) => Tile(row, picture, null, text, on, click);
+    public Tiled Tile(LinearLayout row, Bitmap picture, string text, bool on, Action click) => Tile(row, 0, picture, text, on, click);
 
-    void Tile(LinearLayout row, int picture, Bitmap? drawn, string text, bool on, Action click)
+    /// <summary>A tile that is there already, to change what it shows.</summary>
+    public sealed class Tiled(LinearLayout box, ImageView picture, TextView text)
+    {
+        public void Show(Bitmap b) { picture.SetImageBitmap(b); picture.SetScaleType(ImageView.ScaleType.Center); }
+
+        public void Show(string name)
+        {
+            text.Text = name;
+            box.ContentDescription = name;
+            if (OperatingSystem.IsAndroidVersionAtLeast(26)) box.TooltipText = name;
+        }
+    }
+
+    Tiled Tile(LinearLayout row, int picture, Bitmap? drawn, string text, bool on, Action click)
     {
         var box = Column();
         box.SetGravity(GravityFlags.CenterHorizontal);
@@ -162,6 +175,30 @@ sealed class Ui(Context c, bool? dark = null)
         box.AddView(t, new LinearLayout.LayoutParams(Dp(92), ViewGroup.LayoutParams.WrapContent) { TopMargin = Dp(4) });
         Choice(box, text, on, click);
         row.AddView(box, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { RightMargin = Dp(8) });
+        return new Tiled(box, img, t);
+    }
+
+    /// <summary>One of the user's cats in the coat and the clothes it has now, to fit into a tile. Null when its model cannot be read.</summary>
+    public async Task<Bitmap?> Picture(Pet pet)
+    {
+        var (look, own) = (pet.Look.Clone(), pet.Own);
+        int w = Dp(76), h = Dp(64);
+        CatPet.Engine.Sprite? s;
+        try
+        {
+            var pack = await Models.Load(c, look.Model);
+            s = await Task.Run(() =>
+            {
+                if (own) pack.ApplyOwnColors(look);
+                return CatPet.Engine.CatPortrait.Of(pack, look.Sanitized(), w, h);
+            });
+        }
+        catch (Exception e) when (e is CatPet.Engine.ModelPack.LoadException or System.IO.IOException or Java.IO.IOException) { return null; }
+        if (s is null) return null;
+        var b = Pixels.New(s.Width, s.Height);
+        Pixels.Copy(s.Pixels, s.Width, s.Height, 0, 0, b);
+        b.Density = (int)c.Resources!.DisplayMetrics!.DensityDpi;       // so that it is not enlarged once more
+        return b;
     }
 
     /// <summary>A piece of furniture as it stands on the screen, in whole pixels, to fit into a <see cref="Tile(LinearLayout, Bitmap, string, bool, Action)"/>.</summary>

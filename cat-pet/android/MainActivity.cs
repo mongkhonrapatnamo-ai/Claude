@@ -207,13 +207,16 @@ public sealed class MainActivity : Activity
         _cats.RemoveAllViews();
         void Again(Action change) { change(); Save(); ShowCats(); }
 
+        Ui.Tiled? tile = null;
         if (_o.Cats.Count > 1 || _o.Cats.Count < Options.MaxCats)
         {
             var row = _ui.Strip(_cats, 6);
             for (int i = 0; i < _o.Cats.Count; i++)
             {
                 int k = i;
-                _ui.Tile(row, Model(_o.Cats[i]).Picture, _o.Cats[i].Look.Name, i == _cat, () => { _cat = k; _stage.Dressed = k; ShowCats(); });
+                var one = _ui.Tile(row, Model(_o.Cats[i]).Picture, _o.Cats[i].Look.Name, i == _cat, () => { _cat = k; _stage.Dressed = k; ShowCats(); });
+                if (i == _cat) tile = one;
+                Portrait(one, _o.Cats[i]);
             }
             if (_o.Cats.Count < Options.MaxCats)
                 _ui.Tile(row, 0, Lang.T("Add a cat", "เพิ่มแมว"), false, () => Again(() =>
@@ -231,9 +234,18 @@ public sealed class MainActivity : Activity
         name.InputType = InputTypes.ClassText | InputTypes.TextFlagCapWords | InputTypes.TextFlagNoSuggestions;
         name.SetPadding(_ui.Dp(14), 0, _ui.Dp(14), 0);
         name.ContentDescription = Lang.T("Name", "ชื่อ");
-        void Rename() { if (name.Text?.Trim() is { Length: > 0 } s && s != look.Name) { look.Name = s; Save(); } }
-        name.FocusChange += (_, e) => { if (!e.HasFocus) Rename(); };
-        name.EditorAction += (_, e) => { Rename(); e.Handled = false; };
+        Button? bye = null;
+        string Bye() => Lang.T($"Say goodbye to {look.Name}", $"เอา {look.Name} ออก");
+        // The name is taken over while it is typed: a tap elsewhere on the page does not take the focus away from the box, so there is no
+        // other moment that surely comes. Everything on the page that says the name goes along.
+        name.AfterTextChanged += (_, _) =>
+        {
+            if (name.Text?.Trim() is not { Length: > 0 } s || s == look.Name) return;
+            look.Name = s;
+            Save();
+            tile?.Show(s);
+            if (bye is not null) bye.Text = Bye();
+        };
         _cats.AddView(name, _ui.Wide(6, _ui.Dp(48)));
 
         _ui.Label(_cats, Lang.T("Model", "โมเดล"));
@@ -268,7 +280,26 @@ public sealed class MainActivity : Activity
         foreach (var o in CatProfile.Outfits) _ui.Chip(outfits, o.Name, look.Wearing == o.Key, () => Again(() => look.Wear(o.Key)));
 
         if (_o.Cats.Count > 1)
-            _cats.AddView(_ui.Button(Lang.T($"Say goodbye to {look.Name}", $"เอา {look.Name} ออก"), false, () => Again(() => _o.Cats.RemoveAt(_cat))), _ui.Wide(16));
+            _cats.AddView(bye = _ui.Button(Bye(), false, () => Again(() => _o.Cats.RemoveAt(_cat))), _ui.Wide(16));
+    }
+
+    /// <summary>The portraits that have been drawn, by what the cat looked like.</summary>
+    readonly Dictionary<string, Android.Graphics.Bitmap> _portraits = [];
+
+    /// <summary>Puts the cat as it looks now on its tile: its coat and clothes, not the picture that belongs to the model.</summary>
+    async void Portrait(Ui.Tiled tile, Pet pet)
+    {
+        var look = pet.Look.Clone();
+        look.Name = "";                                                   // it is not in the picture
+        string key = (pet.Own ? "own " : "") + look.ToJson();
+        if (!_portraits.TryGetValue(key, out var b))
+        {
+            b = await _ui.Picture(pet);
+            if (b is null || IsDestroyed) return;
+            if (_portraits.Count > 24) _portraits.Clear();
+            _portraits[key] = b;
+        }
+        tile.Show(b);
     }
 
     static Models.Entry Model(Pet p) => Models.All.FirstOrDefault(m => m.Id == p.Look.Model) ?? Models.All[0];

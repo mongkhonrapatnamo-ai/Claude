@@ -70,6 +70,33 @@ public sealed partial class CatWorld
         }
     }
 
+    /// <summary>How tall every cat stands at size 1 while <see cref="SameSize"/> is on (world units).</summary>
+    internal const double StandTall = 100;
+    /// <summary>The same for the first pixel cat, in its own pixels.</summary>
+    internal const double StandPixels = 39;
+    bool _sameSize;
+    double _grid = 1;
+
+    /// <summary>
+    /// Cats of all models are the same size. Otherwise each is as big as its own pictures make it, and some are drawn a good deal taller
+    /// than others, on a wall above all.
+    /// </summary>
+    public bool SameSize
+    {
+        get => _sameSize;
+        set { if (_sameSize == value) return; _sameSize = value; foreach (var c in _cats) c.Refresh(); }
+    }
+
+    /// <summary>
+    /// Screen pixels for each world unit, for <see cref="SameSize"/>: pixel cats get the size nearest to it in which each of their pixels is
+    /// a whole number of screen pixels. A host passes the device scale it draws them with.
+    /// </summary>
+    public double DeviceGrid
+    {
+        get => _grid;
+        set { if (_grid == value || !(value > 0) || !double.IsFinite(value)) return; _grid = value; if (_sameSize) foreach (var c in _cats) c.Refresh(); }
+    }
+
     /// <summary>A frame rate that is enough for what is happening: low when every cat rests and nothing moves.</summary>
     public int SuggestedFps
     {

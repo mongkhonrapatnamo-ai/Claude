@@ -240,6 +240,31 @@ public sealed partial class ModelPack
         }
     }
 
+    (double, double, double)? _tall;
+    /// <summary>
+    /// How tall the cat is while it stands, and how much of the wall it takes up while it climbs, seen from the side and from behind, in art
+    /// pixels (<see cref="CellH"/> / <see cref="Scale"/> of them in a cell). 0 = no such pose. For <see cref="CatWorld.SameSize"/>.
+    /// </summary>
+    internal (double Stand, double Climb, double Back) Tall
+    {
+        get
+        {
+            if (_tall is { } v) return v;
+            double Most(string name, bool stands)
+            {
+                double most = 0;
+                if (IsSprite && Animations.TryGetValue(name, out var a))
+                    for (int i = 0; i < a.Frames.Count; i++)
+                        if (a.Frames.FirstRow(i, CellW) is >= 0 and var y)
+                            most = Math.Max(most, stands ? AnchorY - y - (a.Offsets is { } o && i < o.Length ? o[i].Dy : 0) : a.Frames.LastRow(i, CellW) + 1 - y);
+                return most / Scale;
+            }
+            var tall = (Most("idle", true), Most("climb", false), Most("climbback", false));
+            _tall = tall;
+            return tall;
+        }
+    }
+
     ClimbFit? _climbs;
     /// <summary>Where wall and edge are in the climbing poses, worked out once.</summary>
     internal ClimbFit Climbs => _climbs ??= ClimbFit.Of(this);
@@ -289,6 +314,7 @@ public sealed partial class ModelPack
         foreach (var hat in Outfit.Drawn) Outfit.RoomFor(this, hat);
         if (Smooth) _ = Build;
         _ = Side;
+        _ = Tall;
     }
 
     /// <summary>WAV bytes by name (<see cref="SoundNames"/>).</summary>

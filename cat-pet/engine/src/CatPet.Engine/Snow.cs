@@ -770,7 +770,7 @@ public sealed class SnowField
     {
         var (x0, y0, x1, y1) = f.Content;
         if (x1 < x0) return;
-        double unit = Math.Max(1, c.RenderK * f.DeviceScale);          // one art pixel on the screen
+        double unit = Math.Max(1, c.DrawnK * f.DeviceScale);          // one art pixel on the screen
         int cols = (int)Math.Ceiling((x1 - x0 + 1) / unit);
         var top = new int[cols];
         for (int i = 0; i < cols; i++)
@@ -801,7 +801,7 @@ public sealed class SnowField
     {
         var (x0, y0, x1, y1) = f.Content;
         if (x1 < x0) return;
-        double unit = Math.Max(1, c.RenderK * f.DeviceScale);
+        double unit = Math.Max(1, c.DrawnK * f.DeviceScale);
         int n = x1 - x0 + 1, deep = (int)(unit * 5), r = Math.Max(1, (int)Math.Round(unit));
         var top = new double[n];
         for (int i = 0; i < n; i++)

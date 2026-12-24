@@ -17,9 +17,26 @@ static class Launcher
     public static Roam? Cats;
     public static SnowWallpaper.SnowPaper? Paper;
 
+    /// <summary>The pages, as the fingers have moved them.</summary>
+    static readonly HomePages _pages = new();
+
     /// <summary>The page in front (0 = the first), and how far the pages are from their place while they move (dp, more = to the right).</summary>
-    public static int Page { get; private set; }
-    public static double Slide { get; private set; }
+    public static int Page => _pages.Page;
+    public static double Slide => _pages.Page * _pages.Width - _pages.At;
+
+    /// <summary>The pages move, with a finger or on their way to their place.</summary>
+    public static bool Moving => _pages.Dragged || _pages.Gliding;
+    /// <summary>A finger is on the home screen.</summary>
+    public static bool Held => _pages.Down;
+    /// <summary>One of the two: pictures are wanted as fast as the screen can show them.</summary>
+    public static bool Busy => _pages.Down || _pages.Gliding;
+
+    /// <summary>
+    /// How much of the snow on the icons is to be seen (0 to 1). Another program moves the icons, so the snow can be a picture behind them;
+    /// it gets fainter the faster they move, and is all there again when they arrive. It goes as well where a finger pulls beyond the ends,
+    /// and comes softly with the icons when the user returns from an app.
+    /// </summary>
+    public static double Clear { get; private set; } = 1;
 
     /// <summary>
     /// Raised when a finger has moved over the home screen: from, to (dp), and how far it took the pages along. Where it turns the page it
@@ -50,14 +67,19 @@ static class Launcher
     public static bool Marking;
 
     /// <summary>The user says which page is in front.</summary>
-    public static void Set(int page) { Page = Math.Clamp(page, 0, Options.MaxPages - 1); Slide = 0; }
+    public static void Set(int page) { _pages.Count = Math.Max(_pages.Count, page + 1); _pages.Set(page); _under = null; }
 
-    enum Way { Unknown, Across, Along, Many }
-    static Way _way;
-    /// <summary>A finger is down; the feed to the left of the first page may be open; the phone tells where its pages are; its zoom tells nothing.</summary>
-    static bool _down, _aside, _tells, _noZoom;
-    static double _x0, _y0, _x, _y, _t0, _from, _back, _covered, _rest, _open, _v, _vt, _asideAt, _homeAt, _zoom, _zoomAt, _width;
-    static float _offset = float.NaN;
+    /// <summary>The feed to the left of the first page may be open; the phone tells where its pages are; its zoom tells nothing; the home screen is being arranged.</summary>
+    static bool _aside, _tells, _noZoom, _pinched;
+    static double _x0, _y0, _x, _y, _t0, _covered, _rest, _open, _asideAt, _homeAt, _zoom, _zoomAt, _span, _stepped, _shown, _offsetAt;
+    static float _offset = float.NaN, _offsetStep;
+    static VelocityTracker? _speed;
+
+    /// <summary>The page that was in front when something opened over it: what moves then may be that and not the pages.</summary>
+    static int? _under;
+    /// <summary>The last tap, the one before, and the last swipe that turned a page, with the page before it.</summary>
+    static (double X, double Y, double At, double Before) _tap;
+    static (int From, double At) _turned;
 
     /// <summary>Something is over the icons: the list of apps, a folder, a menu. Forgotten after a while, in case it was a mistake.</summary>
     public static bool Covered => Now < _covered;
@@ -66,32 +88,80 @@ static class Launcher
     public static bool Open => !Covered && !(_aside && Now - _asideAt < 60) && Now > _open;
 
     /// <summary>Whether they are in their places as well.</summary>
-    public static bool AtRest => Open && Slide == 0 && !(_down && _way is Way.Across or Way.Many) && Now > _rest;
+    public static bool AtRest => Open && _pages.AtRest && Now > _rest;
 
-    /// <summary>How far the left edge of the screen is from that of the first page (dp).</summary>
-    public static double View(double width) => Page * width - Slide;
+    /// <summary>
+    /// How far the left edge of the screen is from that of the first page (dp). <paramref name="ahead"/>: where it will be so many seconds
+    /// after the finger's last move, for what is seen a little later than it is drawn.
+    /// </summary>
+    public static double View(double width, double ahead = 0)
+    {
+        double at = _pages.At;
+        if (ahead > 0 && _pages.Dragged) at = Math.Clamp(at + _pages.Speed * ahead, 0, (_pages.Count - 1) * _pages.Width);
+        return at * width / _pages.Width;
+    }
 
     /// <summary>The home button was pressed, or the home screen came back.</summary>
     public static void Shown(bool homeKey)
     {
         double now = Now;
         // From an app, the list of apps or a folder the button leads back to the page one was on. Only on the page itself it leads to the first.
-        bool first = homeKey && Page != 0 && Paper is { Showing: true } && !Covered && !_tells;
+        bool first = homeKey && Page != 0 && Paper is { Showing: true } && !Covered;
         // Only when something was in front of it: the cats need not leave the icons otherwise.
         if (Covered || _aside) _open = now + .35;
-        _covered = 0; _down = _aside = false; Slide = 0;
-        if (homeKey) _homeAt = now;
-        if (first) Turn(0);
+        if (Covered && homeKey && _under is { } page && page != Page) _pages.Set(page);
+        _covered = 0; _aside = false; _under = null;
+        if (!_pages.Down && !first) _pages.Set(Page);
+        if (homeKey) _homeAt = now; else _shown = now;
+        Diary.Note(homeKey ? "home key" : "shown", Page);
+        if (!first) return;
+        _pages.Go(0, now);
+        Paper?.Hurry(); Cats?.Hurry();
     }
 
-    /// <summary>Lets the pages glide until this one is in front.</summary>
-    static void Turn(int page)
+    /// <summary>
+    /// The home screen went out of sight because an app came in front of it. What was tapped for it tells on which page the user really was.
+    /// </summary>
+    public static void Gone(Options o)
     {
-        Slide += (page - Page) * _width;
-        Page = page; _back = Slide; _t0 = Now;
+        double now = Now;
+        bool pulled = _pages.Down;
+        _pages.Set(Page);
+        if (now - _tap.At < 1.6 && _tap.At > _turned.At)
+        {
+            if (!On(o, Page, _tap.X, _tap.Y))
+            {
+                if (_under is { } page) _pages.Set(page);                          // from the list of apps or a folder
+                else if (_tap.At - _tap.Before > 8 && Page < o.Pages.Count && o.Pages[Page].Count > 0)
+                {
+                    var on = Enumerable.Range(0, o.Pages.Count).Where(p => On(o, p, _tap.X, _tap.Y)).Take(2).ToArray();
+                    if (on.Length == 1) _pages.Set(on[0]);
+                }
+            }
+        }
+        // Not a page was turned but something was opened by the swipe, such as the search bar.
+        else if (now - _turned.At < 1 && !pulled) _pages.Set(_turned.From);
+        _under = null;
+        Diary.Note("gone", Page);
     }
 
-    public static void Cover(double seconds) => _covered = Now + seconds;
+    /// <summary>Whether something stands there on a page, or in the lowest row.</summary>
+    static bool On(Options o, int page, double x, double y) =>
+        o.Spots(page, _pages.Width).Any(s => x > s.X0 - 6 && x < s.X1 + 6 && y > s.Y0 - 4 && y < s.Y1 + (s.IsLine ? 60 : 22));
+
+    /// <summary>
+    /// The phone says that a tap was on nothing. So nothing was opened by it, nor was it a swipe. This may come before the finger's own touch
+    /// has been taken in, or after it.
+    /// </summary>
+    public static void Nothing(double x, double y)
+    {
+        _nothing = (x, y, Now);
+        if (Now - _tap.At < 1 && Covered && _zoom < .1) { _covered = 0; _under = null; }
+        else if (Now - _turned.At < 1 && !_pages.Down) _pages.Set(_turned.From);
+    }
+    static (double X, double Y, double At) _nothing;
+
+    public static void Cover(double seconds) { if (!Covered) _under = Page; _covered = Now + seconds; }
 
     /// <summary>
     /// The wallpaper is told how far it is from the icons: 0 = the home screen as it is, 1 = something is open over it. A phone that says
@@ -100,109 +170,167 @@ static class Launcher
     public static void Zoom(double z)
     {
         _zoom = z; _zoomAt = Now;
+        Diary.Note("zoom", z);
         if (_noZoom) return;
-        if (z > .3) Cover(600); else if (z < .1 && Covered) { _covered = 0; _open = Now + .1; }
+        if (z > .3) Cover(600); else if (z < .1 && Covered) { _covered = 0; _under = null; _open = Now + .1; }
     }
 
-    /// <summary>Some home screens tell the wallpaper where their pages are (most do not, and give the same number all the time).</summary>
-    public static void Scrolled(float offset, float step, double width)
+    /// <summary>
+    /// Some home screens tell the wallpaper where their pages are (most do not, and give the same number all the time). What they tell follows
+    /// the icons slowly, as it is meant for moving a picture in the distance; so the fingers are gone by all the same, and this is used only
+    /// to know the page for certain once everything stands still.
+    /// </summary>
+    public static void Scrolled(float offset, float step)
     {
-        _width = width;
-        bool moved = !float.IsNaN(_offset) && offset != _offset;
-        _offset = offset;
-        if (step is not (> .02f and < .98f)) { _tells = false; return; }
+        if (offset == _offset && step == _offsetStep) return;
+        Diary.Note("offset", offset, step);
+        bool moved = !float.IsNaN(_offset);
+        (_offset, _offsetStep, _offsetAt) = (offset, step, Now);
+        if (step is not (> .02f and < .98f)) { _tells = false; Told = 0; return; }
         _tells |= moved;
-        if (!_tells) return;
-        Told = Math.Clamp((int)Math.Round(1 / step) + 1, 1, Options.MaxPages);
-        double at = offset / step;
-        Page = Math.Clamp((int)Math.Round(at), 0, Told - 1);
-        double slide = (Page - at) * width;
-        if (Math.Abs(slide) < 1) slide = 0;
-        if (slide == 0 && Slide != 0) _rest = Now + .06;
-        Slide = slide;
+        if (_tells) _pages.Count = Told = Math.Clamp((int)Math.Round(1 / step) + 1, 1, Options.MaxPages);
+    }
+
+    static void Correct()
+    {
+        if (!_tells || Busy || Covered || Now - _offsetAt < .3 || Now - _rest < .3) return;
+        double at = _offset / _offsetStep; int page = (int)Math.Round(at);
+        if (Math.Abs(at - page) > .03 || page == Page || page < 0 || page >= _pages.Count) return;
+        Diary.Note("told", page, Page);
+        _pages.Set(page);
     }
 
     /// <summary>The number of pages, if the phone tells it (0 = it does not).</summary>
     public static int Told { get; private set; }
 
-    /// <summary>Takes in a touch on the home screen (dp). True = it was a tap on none of the icons.</summary>
-    public static bool Touch(MotionEventActions action, double x, double y, double t, double width, Options o)
+    /// <summary>Takes in a touch on the home screen. True = it was a tap on none of the icons.</summary>
+    public static bool Touch(MotionEvent e, double density, double width, Options o)
     {
-        int pages = Marking ? Options.MaxPages : o.Pages.Count;
-        _width = width;
-        switch (action)
+        double t = e.EventTime / 1000.0;
+        int i = e.ActionIndex;
+        double X(int finger) => e.GetX(finger) / density;
+        double Y(int finger) => e.GetY(finger) / density;
+        double Span() { double dx = X(0) - X(1), dy = Y(0) - Y(1); return Math.Sqrt(dx * dx + dy * dy); }
+        if (!_tells) _pages.Count = Marking ? Options.MaxPages : o.Pages.Count;
+        _pages.Resize(width);
+        if (e.ActionMasked != MotionEventActions.Move || Now - _wrote > .03) { _wrote = Now; Diary.Note(e.ActionMasked.ToString(), X(i), Y(i), e.PointerCount); }
+        switch (e.ActionMasked)
         {
             case MotionEventActions.Down:
-                (_x0, _y0, _x, _y, _t0, _from) = (x, y, x, y, t, Slide);
-                (_way, _down, _v, _vt) = (Way.Unknown, true, 0, t);
+                (_x0, _y0, _x, _y, _t0, _pinched) = (X(0), Y(0), X(0), Y(0), t, false);
+                _pages.Press(e.GetPointerId(0), _x0, _y0, t);
+                (_speed ??= VelocityTracker.Obtain())?.Clear();
+                _speed?.AddMovement(e);
                 if (_aside) { _aside = false; _open = Now + .3; }              // the feed keeps its touches to itself, so it is not open
                 return false;
             case MotionEventActions.PointerDown:
-                // Two fingers: the home screen is being arranged.
-                _way = Way.Many; Slide = 0; Cover(12);
+                _speed?.AddMovement(e);
+                if (e.PointerCount == 2) _span = Span();
                 return false;
             case MotionEventActions.Move:
-                if (_down) Moved();
+                if (!_pages.Down) return false;
+                _speed?.AddMovement(e);
+                if (e.PointerCount > 1 && !_pinched && Span() is var span && span < _span * .75 && _span - span > 40)
+                {
+                    // Two fingers drawn together: the home screen is being arranged. Its pages go to their places.
+                    _pinched = true;
+                    _pages.Cancel(t);
+                    Cover(12);
+                    return false;
+                }
+                if (e.FindPointerIndex(_pages.Finger) is >= 0 and var at) Moved(X(at), Y(at));
+                return false;
+            case MotionEventActions.PointerUp:
+                if (e.GetPointerId(i) == _pages.Finger)
+                {
+                    int other = i == 0 ? 1 : 0;
+                    _pages.Change(e.GetPointerId(other), _x = X(other), _y = Y(other));
+                    _speed?.Clear();
+                }
+                return false;
+            case MotionEventActions.Cancel:
+                _pages.Cancel(t);
                 return false;
             case MotionEventActions.Up:
-            case MotionEventActions.Cancel:
             {
-                if (!_down) return false;
-                bool up = action == MotionEventActions.Up, over = Covered;
+                if (!_pages.Down) return false;
+                double x = X(0), y = Y(0), dy = y - _y0, pull = _pages.Pull, vx = 0;
+                bool over = Covered, moved = _pages.Dragged;
                 // The system leaves out moves that a busy phone has no time for, the last one at any rate.
-                if (up) Moved();
-                _down = false;
-                double dy = y - _y0;
-                if (_way == Way.Across && up && !over && Page == 0 && x - _x0 > width * .3) (_aside, _asideAt) = (true, Now);
-                if (_way == Way.Across && pages > 1 && !over && !_tells)
+                Moved(x, y);
+                moved |= _pages.Dragged;
+                if (_speed is { } v)
                 {
-                    int turn = !up ? 0 : _v < -480 || Slide < -width * .4 ? 1 : _v > 480 || Slide > width * .4 ? -1 : 0;
-                    Turn(Math.Clamp(Page + turn, 0, pages - 1));
-                    _way = Way.Unknown;
+                    v.AddMovement(e);
+                    v.ComputeCurrentVelocity(1000, (float)(8000 * density));
+                    vx = v.GetXVelocity(e.GetPointerId(0)) / density;
                 }
-                else if (_way == Way.Along && up)
+                int was = Page;
+                bool stayed = _pages.Stayed;
+                int by = _pages.Release(x, y, t, vx);
+                if (by != 0 && Now - _nothing.At < .5 && Math.Abs(_nothing.X - x) + Math.Abs(_nothing.Y - y) < 3) { _pages.Set(was); by = 0; }
+                Diary.Note("up", vx, by, Page);
+                if (moved)
+                {
+                    if (by != 0) _turned = (was, Now);
+                    else if (was == 0 && !over && pull < 0 && (x - _x0 > width * .3 || vx > HomePages.Flick)) (_aside, _asideAt) = (true, Now);
+                    return false;
+                }
+                if (stayed)
                 {
                     if (dy < -50) Cover(25);                                    // the list of apps
-                    else if (dy > 50 && over) { _covered = 0; _open = Now + .4; }
+                    else if (dy > 50 && over) Uncover(.4);
+                    return false;
                 }
-                else if (_way == Way.Unknown && up)
+                if (_pinched || e.PointerCount > 1) return false;
+                _tap = (x, y, Now, _tap.At);
+                if (t - _t0 > .45) Cover(8);                                    // a menu, or the home screen being arranged
+                else if (over)
                 {
-                    if (t - _t0 > .45) Cover(8);                                // a menu, or the home screen being arranged
-                    else if (over) { _covered = 0; _open = Now + .5; }           // closes what was open
-                    else if (o.Spots(Page, width).Any(s => x > s.X0 - 6 && x < s.X1 + 6 && y > s.Y0 - 4 && y < s.Y1 + (s.IsLine ? 60 : 22))) Cover(20);  // opens an app or a folder
-                    else return true;
+                    // Closes what was open, or opens an app in it. If the pages were turned meanwhile and nothing stands here, it was not they that turned.
+                    if (On(o, Page, x, y)) { _covered = 0; _open = Now + .5; } else Uncover(.5);
                 }
+                else if (On(o, Page, x, y)) Cover(20);                          // opens an app or a folder
+                else return true;
                 return false;
             }
         }
         return false;
 
-        void Moved()
+        void Moved(double x, double y)
         {
-            double dx = x - _x0, dy = y - _y0, was = Slide;
-            if (_way == Way.Unknown && Math.Max(Math.Abs(dx), Math.Abs(dy)) > 9) _way = Math.Abs(dx) > Math.Abs(dy) ? Way.Across : Way.Along;
-            // The speed of the last moments: a finger that has stopped does not throw the page.
-            if (t > _vt) { _v += ((x - _x) / (t - _vt) - _v) * (1 - Math.Exp((_vt - t) / .03)); _vt = t; }
-            if (_way == Way.Across && pages > 1 && !Covered && !_tells)
-            {
-                double to = _from + dx - Math.Sign(dx) * 9;
-                // Past the last page they only give a little.
-                if ((Page == 0 && to > 0) || (Page == pages - 1 && to < 0)) to *= .3;
-                Slide = Math.Clamp(to, -width, width);
-            }
-            if (!Covered && _way is not (Way.Many or Way.Unknown)) Stroked?.Invoke(_x, _y, x, y, Slide - was);
+            double was = Slide;
+            _pages.Move(x, y, t);
+            if (!Covered && !_pinched && (_pages.Dragged || _pages.Stayed)) Stroked?.Invoke(_x, _y, x, y, Slide - was);
             (_x, _y) = (x, y);
         }
     }
+    static double _wrote;
 
-    /// <summary>Lets the pages glide to their place. Call for each picture.</summary>
-    public static void Step()
+    /// <summary>What was open over the pages is closed: the page is the one from before.</summary>
+    static void Uncover(double soon)
+    {
+        _covered = 0; _open = Now + soon;
+        if (_under is { } page && page != Page) _pages.Set(page);
+        _under = null;
+    }
+
+    /// <summary>Lets the pages glide to their place. Call for each picture, with the time at which it is to be seen.</summary>
+    public static void Step(double t)
     {
         if (!_noZoom && _zoom > .3 && Now - _zoomAt > 1.5 && _zoomAt > _homeAt && _zoomAt - _homeAt < 1.5) { _noZoom = true; _covered = 0; }
-        if (_down || Slide == 0 || _tells) return;
-        double u = Math.Clamp((Now - _t0) / .38, 0, 1), left = Math.Pow(1 - u, 3);
-        Slide = u >= 1 ? 0 : _back * left;
-        if (Slide == 0) _rest = Now + .06;
+        if (!Covered && _under is not null && !_pages.Down) _under = null;
+        double dt = Math.Clamp(t - _stepped, 0, .1);
+        _stepped = t;
+        bool moving = _pages.Gliding;
+        _pages.Step(t);
+        if (moving && !_pages.Gliding) _rest = Now + .06;
+        Correct();
+        double to = Math.Clamp(1 - (Math.Abs(_pages.Speed) - 500) / 2500, .3, 1) * Math.Clamp(1 + (.03 - Math.Abs(_pages.Pull) / _pages.Width) / .12, 0, 1);
+        // Gone at once, back softly.
+        Clear += (to - Clear) * (1 - Math.Exp(-dt / (to < Clear ? .02 : .05)));
+        if (Math.Abs(to - Clear) < .01) Clear = to;
+        if (t - _shown < .4) Clear = Math.Min(Clear, Math.Clamp((t - _shown - .1) / .3, 0, 1));
     }
 
     // ------------------------------------------------------------------ the icons as places for snow and cats

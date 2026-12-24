@@ -12,6 +12,8 @@ namespace Mewander;
 static class Check
 {
     public static readonly bool On = Log.IsLoggable("Mewander", LogPriority.Verbose);
+    /// <summary>With DEBUG instead of VERBOSE it only writes in the log what it does.</summary>
+    public static readonly bool Tells = Log.IsLoggable("Mewander", LogPriority.Debug);
 
     public static void Save(View? v, string name)
     {

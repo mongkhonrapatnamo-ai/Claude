@@ -22,6 +22,7 @@ sealed class SpriteWindow : View
     object? _pose;
     float _zoom = 1;
     int _version = -1;
+    double _x, _left;
     bool _added, _finger;
 
     /// <summary>For things drawn here: how it looked the last time, and that picture.</summary>
@@ -35,11 +36,11 @@ sealed class SpriteWindow : View
     }
 
     /// <summary>
-    /// Shows the part <paramref name="content"/> of a picture. Its anchor, at (ax, ay) in the picture, comes to (x, y) on the screen, and
-    /// one picture pixel is <paramref name="zoom"/> screen pixels. The window keeps its size while <paramref name="pose"/> stays the same,
+    /// Shows the part <paramref name="content"/> of a picture. Its anchor, at (ax, ay) in the picture, comes to (x, y) in the world, of
+    /// which the screen begins at <paramref name="left"/>, and one picture pixel is <paramref name="zoom"/> screen pixels. The window keeps its size while <paramref name="pose"/> stays the same,
     /// so that the picture does not jump about in it. The same <paramref name="version"/> means the same picture: only the window moves.
     /// </summary>
-    public void Show(uint[] px, int w, int h, (int X0, int Y0, int X1, int Y1) content, int ax, int ay, double x, double y, float zoom, object pose, int version)
+    public void Show(uint[] px, int w, int h, (int X0, int Y0, int X1, int Y1) content, int ax, int ay, double x, double y, double left, float zoom, object pose, int version)
     {
         if (content.X1 < content.X0) { Hide(); return; }
         int l = content.X0 - ax, t = content.Y0 - ay, r = content.X1 + 1 - ax, b = content.Y1 + 1 - ay;
@@ -64,7 +65,8 @@ sealed class SpriteWindow : View
             Pixels.Copy(px, w, h, ax + _l, ay + _t, _bmp!);
             Invalidate();
         }
-        int wx = (int)Math.Round(x + _l * zoom), wy = (int)Math.Round(y + _t * zoom);
+        (_x, _left) = (x, left);
+        int wx = (int)Math.Round(x - left + _l * zoom), wy = (int)Math.Round(y + _t * zoom);
         int ww = (int)MathF.Ceiling((_r - _l) * zoom), wh = (int)MathF.Ceiling((_b - _t) * zoom);
         if (!_added)
         {
@@ -77,6 +79,15 @@ sealed class SpriteWindow : View
             _wm.UpdateViewLayout(this, _at);
         }
         if (Visibility != ViewStates.Visible) Visibility = ViewStates.Visible;
+    }
+
+    /// <summary>The page goes to the side, and the window with it. The picture stays the same.</summary>
+    public void Slide(double left)
+    {
+        if (!_added || Visibility != ViewStates.Visible || left == _left) return;
+        _left = left;
+        _at.X = (int)Math.Round(_x - left + _l * _zoom);
+        _wm.UpdateViewLayout(this, _at);
     }
 
     /// <summary>Draws it where it is on the screen (for checking).</summary>

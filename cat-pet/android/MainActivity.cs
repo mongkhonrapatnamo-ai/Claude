@@ -406,6 +406,15 @@ public sealed class MainActivity : Activity
         _ui.Toggle(s, Lang.T("Ice at the edges of the screen", "น้ำแข็งเกาะขอบจอ"), Lang.T("On the home screen and the lock screen", "ทั้งหน้าจอหลักและหน้าล็อก"), _o.Ice, v => { _o.Ice = v; Save(); });
         _ui.Label(s, Lang.T("On the lock screen the cats play by themselves. To stroke, carry or feed them, unlock the phone and let them out.",
             "บนหน้าล็อก แมวจะเล่นกันเองให้ดู ถ้าจะลูบ อุ้ม หรือให้อาหาร ให้ปลดล็อกแล้วปล่อยแมวออกมา"), 10);
+
+        // Every maker's home screen turns its pages a little differently.
+        _ui.Label(s, Lang.T("Does the snow not keep up with the icons? Swipe between the pages of the home screen for a while, come back, copy this and send it in the chat. It holds the times and places of your touches there, no pictures and no names of apps.",
+            "หิมะตามไอคอนไม่ทันหรือ ให้ปัดหน้าจอหลักไปมาสักพัก กลับมากดปุ่มนี้ แล้ววางในแชท ในนั้นมีแค่เวลาและตำแหน่งที่นิ้วแตะบนหน้าจอหลัก ไม่มีภาพและไม่มีชื่อแอป"), 14);
+        _ui.Chip(_ui.Strip(s), Lang.T("Copy how the pages moved", "คัดลอกบันทึกการปัดหน้า"), false, () =>
+        {
+            if (Diary.Any && GetSystemService(ClipboardService) is Android.Content.ClipboardManager board) board.PrimaryClip = ClipData.NewPlainText("Mewander", Diary.Text(this));
+            Toast.MakeText(this, Diary.Any ? Lang.T("Copied", "คัดลอกแล้ว") : Lang.T("Nothing yet. Swipe on the home screen first.", "ยังไม่มีบันทึก ไปปัดหน้าจอหลักก่อน"), ToastLength.Short)!.Show();
+        });
     }
 
     bool OfferPaper()

@@ -309,7 +309,7 @@ sealed class MarkEditor : LinearLayout
                 _p.StrokeWidth = 1.6f * _dp / _scale; _p.Color = _teal; c.DrawPath(line, _p);
             }
             _scene.Begin();
-            _scene.Caps(c, _w, _ => 0, _pic.Width / (double)_density);
+            _scene.Caps(c, _w, 0, _pic.Width / (double)_density);
             if (_moved && _path.Count > 1)
             {
                 using var line = new Path();

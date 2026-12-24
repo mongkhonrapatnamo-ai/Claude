@@ -55,7 +55,7 @@ sealed class Scene(float density) : IDisposable
     readonly Dictionary<Sprite, Bitmap> _flakes = [];
     readonly List<Bitmap> _pool = [];
     readonly Paint _body = new();
-    (float From, float To, bool Soft) _bodyFor;
+    (float From, float To, bool Soft, bool Ends) _bodyFor;
     int _used;
 
     /// <summary>Flakes on a bright picture are pale blue: white ones would not be seen.</summary>
@@ -68,6 +68,15 @@ sealed class Scene(float density) : IDisposable
 
     /// <summary>Call before drawing each picture of the screen.</summary>
     public void Begin() { _used = 0; _part = null; }
+
+    /// <summary>
+    /// The pages of the home screen are moving. Each picture has to be there in time, so nothing is painted anew that is only blinking or
+    /// swaying; what is there already is shown as it is.
+    /// </summary>
+    public bool Still { get; set; }
+
+    /// <summary>How much of the snow on icons that move with their page is to be seen (0 to 1).</summary>
+    public double Clear { get; set; } = 1;
 
     /// <summary>For a canvas that is not at the size of the screen.</summary>
     public bool Zoomed { set => _plain.FilterBitmap = value; }
@@ -110,7 +119,7 @@ sealed class Scene(float density) : IDisposable
     void PutKept(Canvas c, string id, object key, Func<double, Sprite> make, double x, double y, double unit = 0)
     {
         double scale = unit > 0 && OperatingSystem.IsAndroidVersionAtLeast(31) ? 1 / unit : density;
-        if (!_kept.TryGetValue(id, out var k) || !k.Key.Equals(key))
+        if (!_kept.TryGetValue(id, out var k) || (!Still && !k.Key.Equals(key)))
         {
             var s = make(scale);
             if (k.Bmp is null || k.Bmp.Width != s.Width || k.Bmp.Height != s.Height) { k.Bmp?.Recycle(); k.Bmp = Pixels.New(s.Width, s.Height); }
@@ -171,42 +180,55 @@ sealed class Scene(float density) : IDisposable
         foreach (var bank in w.Snow.Banks.Where(b => what.HasFlag(b.IsGround ? Layers.Ground : Layers.Caps) && !Out(b.X - 8, b.X + b.Width + 8)))
         {
             double unit = w.Snow.Style == SnowStyle.Pixel ? 3 * w.Scale : 0;
-            const double Block = 96;
-            if (_part is { } p && bank.Width > p.X1 - p.X0 + 2 * Block)
+            const double Part = 2 * 96;
+            if (_part is { } p && bank.Width > p.X1 - p.X0 + Part)
+                // The long ground in parts, of which only those that are seen are painted, and none again when the pages move.
+                for (double from = Math.Max(0, Math.Floor((p.X0 - bank.X) / Part)) * Part; from < bank.Width && bank.X + from < p.X1; from += Part)
+                {
+                    double x0 = bank.X + from + 1, x1 = x0 + Part - 2;
+                    PutKept(c, $"s:{bank.Id}:{from}", (bank.Version, bank.X, bank.Width), s => Sprites.Snow(bank, s, x0, x1), bank.X, bank.Y, unit);
+                }
+            else
             {
-                // Only what is seen of the long ground, and a little more, so that it is not painted again for every step to the side.
-                double from = bank.X + Math.Floor((p.X0 - bank.X) / Block) * Block, to = from + Math.Ceiling((p.X1 - p.X0) / Block + 1) * Block;
-                PutKept(c, "s:" + bank.Id, (bank.Version, bank.X, bank.Width, from), s => Sprites.Snow(bank, s, from + 1, to - 1), bank.X, bank.Y, unit);
+                if (Goes(bank)) _plain.Alpha = (int)(255 * Clear);
+                PutKept(c, "s:" + bank.Id, (bank.Version, bank.Width), s => Sprites.Snow(bank, s), bank.X, bank.Y, unit);
+                _plain.Alpha = 255;
             }
-            else PutKept(c, "s:" + bank.Id, (bank.Version, bank.Width), s => Sprites.Snow(bank, s), bank.X, bank.Y, unit);
         }
     }
 
-    /// <summary>The snow on icons and bars, each bank moved sideways as wanted; those outside the screen are left out.</summary>
-    public void Caps(Canvas c, CatWorld w, Func<SnowBank, double> shift, double width)
+    /// <summary>The snow on what stands on a page, not on the ground or in the lowest row, which stays where it is.</summary>
+    static bool Goes(SnowBank bank) => !bank.IsGround && !bank.Id.StartsWith("dock");
+
+    /// <summary>The snow on the icons of all pages, seen from <paramref name="view"/>; what is outside the screen is left out.</summary>
+    public void Caps(Canvas c, CatWorld w, double view, double width)
     {
         foreach (var bank in w.Snow.Banks)
         {
             if (bank.IsGround) continue;
-            double x = bank.X + shift(bank);
+            double x = Goes(bank) ? bank.X - view : bank.X;
             if (x > width || x + bank.Width < 0) continue;
+            if (Goes(bank)) _plain.Alpha = (int)(255 * Clear);
             PutKept(c, "s:" + bank.Id, (bank.Version, bank.Width), s => Sprites.Snow(bank, s), x, bank.Y);
+            _plain.Alpha = 255;
         }
     }
 
     /// <summary>
     /// The snow under the ground line, down to the edge of the screen (world units). It gets darker, so that the phone's buttons on it can be
-    /// seen, white ones as well as black ones.
+    /// seen, white ones as well as black ones. Over apps and other wallpapers it only <paramref name="ends"/> there, softly.
     /// </summary>
-    public void Body(Canvas c, CatWorld w, double width, double from, double to)
+    public void Body(Canvas c, CatWorld w, double width, double from, double to, bool ends = false)
     {
+        if (ends) to = Math.Min(to, from + 16);
         if (to - from < 1 || w.Snow.Banks.FirstOrDefault(b => b.IsGround) is not { MaxDepth: > 1 } bank) return;
         float y0 = MathF.Round((float)from * density), y1 = (float)to * density, x1 = (float)width * density;
-        if (_bodyFor != (y0, y1, w.Snow.Style == SnowStyle.Soft))
+        if (_bodyFor != (y0, y1, w.Snow.Style == SnowStyle.Soft, ends))
         {
-            _bodyFor = (y0, y1, w.Snow.Style == SnowStyle.Soft);
+            _bodyFor = (y0, y1, w.Snow.Style == SnowStyle.Soft, ends);
             int[] colours = _bodyFor.Soft ? [Color.Rgb(205, 220, 244).ToArgb(), Color.Rgb(158, 182, 222).ToArgb(), Color.Rgb(126, 153, 204).ToArgb()]
                 : [Color.Rgb(188, 207, 235).ToArgb(), Color.Rgb(143, 169, 214).ToArgb(), Color.Rgb(122, 150, 201).ToArgb()];
+            if (ends) for (int i = 0; i < 3; i++) colours[i] = colours[0] & 0xFFFFFF | (i == 0 ? 235 : i == 1 ? 120 : 0) << 24;
             _body.SetShader(new LinearGradient(0, y0, 0, y1, colours, [0, .4f, 1], Shader.TileMode.Clamp!));
         }
         // It melts and grows with the snow above it.

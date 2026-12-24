@@ -1,6 +1,7 @@
 using Android.App;
 using Android.Content;
 using Android.Graphics;
+using Android.OS;
 using Android.Runtime;
 using Android.Service.Wallpaper;
 using Android.Util;
@@ -51,6 +52,7 @@ public sealed class SnowWallpaper : WallpaperService
         readonly Context _ctx;
         readonly Options _o;
         readonly KeyguardManager? _guard;
+        readonly PowerManager? _power;
         readonly Paint _blocks = new() { FilterBitmap = false }, _smooth = new(PaintFlags.FilterBitmap), _sky = new();
         readonly Frost _frost = new();
         /// <summary>The snow on the icons of every page, side by side. No cats here, so it keeps its shape while the pages move.</summary>
@@ -65,8 +67,11 @@ public sealed class SnowWallpaper : WallpaperService
         float _density;
         ScreenSize _screen;
         double _floor, _last, _asked, _capsAt;
-        bool _running, _gone, _ownReady, _stale = true, _locked;
+        bool _running, _gone, _ownReady, _stale = true, _locked, _fast, _due;
         HomeButton? _button;
+        /// <summary>Draws a picture as soon as the finger's last move has been taken in.</summary>
+        readonly Handler _soon = new(Looper.MainLooper!);
+        readonly Java.Lang.Runnable _picture;
 
         /// <summary>It can be seen now, as the phone's wallpaper (not in the system's page that offers it).</summary>
         public bool Showing => _running && !IsPreview;
@@ -78,6 +83,14 @@ public sealed class SnowWallpaper : WallpaperService
             _ctx = of;
             _o = Home.Options(of);
             _guard = of.GetSystemService(Context.KeyguardService).JavaCast<KeyguardManager>();
+            _power = of.GetSystemService(Context.PowerService).JavaCast<PowerManager>();
+            _picture = new Java.Lang.Runnable(() =>
+            {
+                _due = false;
+                if (!_running || _gone) return;
+                PutView();
+                Draw();
+            });
         }
 
         public override void OnCreate(ISurfaceHolder? holder)
@@ -97,6 +110,7 @@ public sealed class SnowWallpaper : WallpaperService
         public override void OnDestroy()
         {
             _gone = true; _running = false;
+            _soon.RemoveCallbacks(_picture);
             Home.Changed -= Changed;
             Launcher.Stroked -= Stroked;
             if (Launcher.Paper == this) Launcher.Paper = null;
@@ -115,7 +129,7 @@ public sealed class SnowWallpaper : WallpaperService
                 switch (intent?.GetStringExtra("reason"))
                 {
                     case "homekey": Launcher.Shown(homeKey: true); break;
-                    case "recentapps": Launcher.Cover(20); break;
+                    case "recentapps": Diary.Note("recents"); Launcher.Cover(20); break;
                 }
             }
         }
@@ -126,7 +140,12 @@ public sealed class SnowWallpaper : WallpaperService
         {
             base.OnVisibilityChanged(visible);
             if (visible) Go(); else _running = false;
-            if (!IsPreview && visible) Launcher.Shown(homeKey: false);
+            if (!IsPreview && ForHome)
+            {
+                if (visible) Launcher.Shown(homeKey: false);
+                // Not when the screen was only switched off.
+                else if (!_locked && _power?.IsInteractive != false) Launcher.Gone(_o);
+            }
             if (visible) Launcher.Cats?.Resume();
         }
 
@@ -155,8 +174,18 @@ public sealed class SnowWallpaper : WallpaperService
         {
             if (!IsPreview) Launcher.Paper = this;
             if (_running || _gone || _width == 0) return;
-            _running = true; _last = 0; _asked = 0;
-            Choreographer.Instance!.PostFrameCallback(this);
+            _running = true; _last = 0; _asked = 0; _fast = true;
+            Choreographer.Instance!.RemoveFrameCallback(this);
+            Choreographer.Instance.PostFrameCallback(this);
+        }
+
+        /// <summary>A finger has come down, or the pages begin to move: from now on a picture for every one the screen shows.</summary>
+        public void Hurry()
+        {
+            if (!_running || _fast) return;
+            _fast = true;
+            Choreographer.Instance!.RemoveFrameCallback(this);
+            Choreographer.Instance.PostFrameCallback(this);
         }
 
         [System.Runtime.Versioning.SupportedOSPlatform("android30.0")]
@@ -165,12 +194,22 @@ public sealed class SnowWallpaper : WallpaperService
         public override void OnOffsetsChanged(float x, float y, float stepX, float stepY, int pixelsX, int pixelsY)
         {
             base.OnOffsetsChanged(x, y, stepX, stepY, pixelsX, pixelsY);
-            if (Check.On) Log.Verbose("Mewander", FormattableString.Invariant($"offsets {x:0.00} step {stepX:0.00}"));
             if (IsPreview || _density == 0) return;
-            Launcher.Scrolled(x, stepX, _width / (double)_density);
+            Launcher.Scrolled(x, stepX);
             if (Launcher.Told <= _o.Pages.Count) return;
             while (Launcher.Told > _o.Pages.Count) _o.Pages.Add([]);
             Home.Save(_ctx);
+        }
+
+        public override Bundle? OnCommand(string? action, int x, int y, int z, Bundle? extras, bool resultRequested)
+        {
+            if (!IsPreview && !_locked && _density > 0)
+            {
+                Diary.Note(action ?? "command", x / _density, y / _density);
+                // The home screen itself says that it was tapped where nothing stands.
+                if (action == WallpaperManager.CommandTap) Launcher.Nothing(x / (double)_density, y / (double)_density);
+            }
+            return base.OnCommand(action, x, y, z, extras, resultRequested);
         }
 
         public override WallpaperColors? OnComputeColors()
@@ -188,7 +227,6 @@ public sealed class SnowWallpaper : WallpaperService
             base.OnTouchEvent(e);
             if (e is null || _density == 0) return;
             double x = e.GetX() / _density, y = e.GetY() / _density, t = e.EventTime / 1000.0;
-            if (Check.On) Log.Verbose("Mewander", FormattableString.Invariant($"finger {e.ActionMasked} {x:0},{y:0} page {Launcher.Page} slide {Launcher.Slide:0} covered {Launcher.Covered} open {Launcher.Open}"));
             if (_locked || IsPreview)
             {
                 // Only some phones hand on the touches on the lock screen. Then the ice can be wiped off.
@@ -196,7 +234,9 @@ public sealed class SnowWallpaper : WallpaperService
                 (_wipeX, _wipeY) = (x, y);
                 return;
             }
-            if (Launcher.Touch(e.ActionMasked, x, y, t, _width / (double)_density, _o) && Launcher.Cats is null && _own is { } w && w.HitTest(x += _ownAt!.View, y) is not null)
+            bool tap = Launcher.Touch(e, _density, _width / (double)_density, _o);
+            if (Launcher.Busy) { Hurry(); Launcher.Cats?.Hurry(); }
+            if (tap && Launcher.Cats is null && _own is { } w && w.HitTest(x += _ownAt!.View, y) is not null)
             {
                 // A tap on a cat in the wallpaper. More than a tap would move the pages under it.
                 w.Pointer(PointerAction.Down, x, y, true, t); w.Pointer(PointerAction.Up, x, y, true, t + .05);
@@ -209,7 +249,7 @@ public sealed class SnowWallpaper : WallpaperService
             if (!Showing || _locked) return;
             _frost.Wipe(x0, y0, x1, y1, 13);
             if (!_o.PlaySnow) return;
-            double shift = Launcher.View(_width / (double)_density);
+            double shift = View;
             Launcher.Sweep(_caps, shift, x0, y0, x1, y1, along);
             // The lowest row lies on the first page there.
             if (y0 > _height / _density * .8) _caps.Snow.Brush(x0, y0, x1, y1);
@@ -219,6 +259,12 @@ public sealed class SnowWallpaper : WallpaperService
         // ------------------------------------------------------------------ the picture
 
         CatWorld? World => Launcher.Cats is { Ready: true } r ? r.World : _ownReady ? _own : null;
+
+        /// <summary>The left edge of the screen in the row of pages.</summary>
+        double View => IsPreview ? 0 : Launcher.View(_width / (double)_density);
+
+        /// <summary>The cats' world goes with the pages.</summary>
+        void PutView() { if (Launcher.Cats is { } r) r.Follow(); else if (_ownReady) PutOwn(); }
 
         /// <summary>Takes over changed options and a changed screen.</summary>
         void Arrange()
@@ -275,7 +321,7 @@ public sealed class SnowWallpaper : WallpaperService
         void PutOwn()
         {
             double wide = _width / (double)_density;
-            _ownAt!.Show(_locked ? Place.Locked : Place.Home, _o.Pages.Count, IsPreview ? 0 : Launcher.View(wide), _o.OnIcons && _height > _width && (IsPreview || Launcher.Open),
+            _ownAt!.Show(_locked ? Place.Locked : Place.Home, _o.Pages.Count, View, _o.OnIcons && _height > _width && (IsPreview || Launcher.Open),
                 wide, _height / (double)_density, _screen.Status / (double)_density, _screen.Left / (double)_density, _screen.Right / (double)_density, _floor);
         }
 
@@ -287,28 +333,43 @@ public sealed class SnowWallpaper : WallpaperService
             if (now - _asked > .3 || now < _asked)
             {
                 _asked = now;
+                bool was = _locked;
                 _locked = _guard?.IsKeyguardLocked == true;
+                if (was && !_locked && !IsPreview && ForHome) Launcher.Shown(homeKey: false);
                 // The loop of the cats stops now and then; here they are seen.
                 Launcher.Cats?.Resume();
             }
-            if (!IsPreview && !_locked) Launcher.Step();
+            bool busy = false, moving = false;
+            if (!IsPreview && !_locked) { Launcher.Step(now); (busy, moving) = (Launcher.Busy, Launcher.Moving); }
+            if (_scene is not null) _scene.Still = moving;
+            if (!moving) Diary.Rest();
             Arrange();
-            if (Launcher.Cats is { } r) { r.Follow(); if (_own is not null) { _own = null; _ownAt = null; _ownReady = false; } }
-            else if (_own is null) Wake();
-            else if (_ownReady)
-            {
-                PutOwn();
-                _own.Step(dt);
-                _own.DrainEvents();
-            }
+            if (Launcher.Cats is not null) _own = null;
+            if (_own is null) { _ownAt = null; _ownReady = false; if (Launcher.Cats is null) Wake(); }
+            PutView();
+            // While the pages move they get all the time there is.
+            if (_ownReady && ((_ownOwed += dt) > .03 || !moving)) { _own!.Step(Math.Min(_ownOwed, .1)); _own.DrainEvents(); _ownOwed = 0; }
             // Ice and wiped snow grow slowly.
-            if ((_capsAt += dt) > .1) { _caps.Step(Math.Min(_capsAt, .1)); _frost.Step(_capsAt); _capsAt = 0; }
-            Draw();
+            if ((_capsAt += dt) > .1 && !moving) { _caps.Step(.1); _frost.Step(Math.Min(_capsAt, 1)); _capsAt = 0; }
+            // The system hands on the finger's moves after this has run. The picture waits for them: then it shows the icons where they are,
+            // not where they were a moment ago.
+            if (busy && Launcher.Held)
+            {
+                if (!_due)
+                {
+                    _due = true;
+                    var m = Message.Obtain(_soon, _picture)!;
+                    m.Asynchronous = true;
+                    _soon.SendMessage(m);
+                }
+            }
+            else Draw();
             if (Check.On) Picture(now);
-            bool quick = Launcher.Slide != 0 || (Launcher.Cats is null && _own is { SuggestedFps: >= 60 });
-            if (quick && Launcher.Slide != 0) Choreographer.Instance!.PostFrameCallback(this);
-            else Choreographer.Instance!.PostFrameCallbackDelayed(this, quick ? 24 : 32);
+            _fast = busy;
+            if (busy) Choreographer.Instance!.PostFrameCallback(this);
+            else Choreographer.Instance!.PostFrameCallbackDelayed(this, Launcher.Cats is null && _own is { SuggestedFps: >= 60 } ? 24 : 32);
         }
+        double _ownOwed;
 
         /// <summary>For <see cref="Check"/>: what is to be seen on the screen, without the icons, every few seconds.</summary>
         double _pictured;
@@ -324,6 +385,7 @@ public sealed class SnowWallpaper : WallpaperService
         void Draw()
         {
             if (_scene is null || _gone || _width == 0 || SurfaceHolder?.Surface is not { IsValid: true } surface) return;
+            long began = _scene.Still ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
             Canvas? c = null;
             // While the user marks the icons it is only a background for a moment.
             var look = IsPreview || _locked ? Launcher.Look.All : Launcher.Want;
@@ -341,6 +403,7 @@ public sealed class SnowWallpaper : WallpaperService
                 try { if (c is not null) { surface.UnlockCanvasAndPost(c); if (!IsPreview) Launcher.Painted = look; } }
                 catch (Java.Lang.Exception) { _running = false; }
             }
+            if (began != 0) Diary.Picture(System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds);
         }
 
         void Paint(Canvas c)
@@ -394,8 +457,8 @@ public sealed class SnowWallpaper : WallpaperService
         /// <summary>The snow on the icons, each page where a finger has moved it. The lowest row stays.</summary>
         void Caps(Canvas c, double wide)
         {
-            int page = IsPreview ? 0 : Launcher.Page; double slide = IsPreview ? 0 : Launcher.Slide;
-            _scene!.Caps(c, _caps, b => b.Id.StartsWith("dock") ? 0 : slide - page * wide, wide);
+            _scene!.Clear = IsPreview ? 1 : Launcher.Clear;
+            _scene.Caps(c, _caps, View, wide);
         }
 
         void Ice(Canvas c)

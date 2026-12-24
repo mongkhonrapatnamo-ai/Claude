@@ -1,6 +1,6 @@
 """Makes the app's pictures from the design folder: the launcher icon's layers, the logo, and a small picture of each cat model.
 Needs Pillow. From cat-pet/engine, first draw the cats, then run this from cat-pet/android:
-  dotnet run --project tools/CatPet.Snapshots -c Release -- --thumbs <folder> ../../design/cat/packs/{saimai-smooth,bualoy-smooth,kalamae-smooth,bualoy-3d,moji-ai}.auracat
+  dotnet run --project tools/CatPet.Snapshots -c Release -- --thumbs <folder> ../../design/cat/packs/{saimai-smooth,bualoy-smooth,kalamae-smooth,bualoy-3d,moji-ai,bualoy-pixel}.auracat
   python3 -I tools/make_art.py <folder>
 The room of the Christmas theme comes from the Christmas clip's own scene:
   python3 -I ../engine/tools/reel/make_wallpaper.py Resources/drawable-nodpi/room_night.png 240 156 1 24"""
@@ -29,9 +29,10 @@ for (x, y), c in cell.items():
 cat.save(path('drawable-nodpi', 'ic_launcher_cat.png'), optimize=True); line.save(path('drawable-nodpi', 'ic_launcher_line.png'), optimize=True)
 Image.open(os.path.join(DESIGN, 'brand', 'mewander-icon-256.png')).save(path('drawable-nodpi', 'logo.png'), optimize=True)
 
-for pack, name in (('saimai-smooth', 'saimai'), ('bualoy-smooth', 'bualoy'), ('kalamae-smooth', 'kalamae'), ('bualoy-3d', 'furry'), ('moji-ai', 'pixel')):
+for pack, name in (('saimai-smooth', 'saimai'), ('bualoy-smooth', 'bualoy'), ('kalamae-smooth', 'kalamae'), ('bualoy-3d', 'furry'), ('moji-ai', 'pixel'), ('bualoy-pixel', 'bualoy_pixel')):
     im = Image.open(os.path.join(sys.argv[1], pack + '.png')).convert('RGBA'); im = im.crop(im.getbbox()); w, h = 228, 192
     f = min(w / im.width, h / im.height)
-    if name == 'pixel': f = max(1, int(f))
-    im = im.resize((round(im.width * f), round(im.height * f)), Image.NEAREST if name == 'pixel' else Image.LANCZOS)
+    pixel = name.endswith('pixel')
+    if pixel: f = max(1, int(f))
+    im = im.resize((round(im.width * f), round(im.height * f)), Image.NEAREST if pixel else Image.LANCZOS)
     to = Image.new('RGBA', (w, h)); to.paste(im, ((w - im.width) // 2, h - im.height)); to.save(path('drawable-nodpi', f'model_{name}.png'), optimize=True)

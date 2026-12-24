@@ -43,6 +43,8 @@ public sealed class MarkService : Service
     HomeButton? _button;
     bool _busy, _closed;
     int _marked;
+    /// <summary>When the home screen was in sight last.</summary>
+    double _seen;
 
     /// <summary>Asks the system's page whether the screen may be looked at. The answer goes to <see cref="Start"/>.</summary>
     public static Intent? Question(Context c)
@@ -178,6 +180,7 @@ public sealed class MarkService : Service
         var at = OnTop.Params(wide, ViewGroup.LayoutParams.WrapContent, WindowManagerFlags.NotFocusable | WindowManagerFlags.NotTouchModal);
         (at.X, at.Y, at.Title) = ((_size.Width - wide) / 2, _size.Status + _ui.Dp(10), "Mewander marking");
         if (!OnTop.Add(_wm, bar, at)) { _bar = null; StopSelf(); return; }
+        _seen = Launcher.Now;
         Follow();
     }
 
@@ -190,10 +193,15 @@ public sealed class MarkService : Service
         return t;
     }
 
-    /// <summary>The number goes along when the user turns the page. If it is ever wrong, the two arrows put it right.</summary>
+    /// <summary>
+    /// The number goes along when the user turns the page. If it is ever wrong, the two arrows put it right. A while after the user has gone
+    /// to another app it ends by itself: a bank's app may refuse to work as long as the screen can be read.
+    /// </summary>
     void Follow()
     {
         if (_closed || _bar is not { } bar) return;
+        if (_busy || _editor is not null || Launcher.Paper is { Showing: true }) _seen = Launcher.Now;
+        else if (Launcher.Now - _seen > 15) { StopSelf(); return; }
         if (bar.Visibility == ViewStates.Visible) Number();
         bar.PostDelayed(Follow, 200);
     }

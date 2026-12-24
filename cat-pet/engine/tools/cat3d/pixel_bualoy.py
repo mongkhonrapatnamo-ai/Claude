@@ -119,13 +119,45 @@ _____________________#G#g#______________
 ______________________###_______________
 """.split()
 
+BACK = """
+....##................##....
+...#bb#..............#bb#...
+...#bbb#............#bbb#...
+...#bbbb#..........#bbbb#...
+...#:bbbb#........#bbbb:#...
+...#:bbbbb########bbbbb:#...
+...#:bbbbbSbSSSSbSbbbbb:#...
+..#::bbbbbSbSSSSbSbbbbb::#..
+..#:bbbbbbSbbSSbbSbbbbbb:#..
+.#bbbbbbbbSbbSSbbSbbbbbbbb#.
+.#bbbbbbbbbbbSSbbbbbbbbbbb#.
+#bbbbbbbbbbbbSSbbbbbbbbbbbb#
+#SSbbbbbbbbbbbbbbbbbbbbbbSS#
+#SSSSSbbbbbbbbbbbbbbbbSSSSS#
+#:bSSSSSbbbbbbbbbbbbSSSSSb:#
+#:bbbbSSbbbbbbbbbbbbSSbbbb:#
+#:bbbbbbbbbbbbbbbbbbbbbbbb:#
+#SSbbbbbbbbbbbbbbbbbbbbbbSS#
+#SSSSSSbbbbbbbbbbbbbbSSSSSS#
+.#:SSSSSSbbbbbbbbbbSSSSSS:#.
+.#::bbbSSbbbbbbbbbbSSbbb::#.
+..#::bbbbbbbbbbbbbbbbbb::#..
+...#:::bbbbbbbbbbbbbb:::#...
+....##::::bbbbbbbb::::##....
+......##::::::::::::##......
+.......C############C.......
+.......CCCCCCCCCCCCCC.......
+........CCCCCCCCCCCC........
+""".split()
+
 HAPPY = {29: ('bbbbbb', 'bbb#'), 30: ('bbbbbb', 'bbb#'), 31: ('b####b', 'b##b'), 32: ('#bbbb#', '#bb#'), 33: ('bbbbbb', 'bbbb'), 34: ('bbbbbb', 'bbbb'), 35: ('bbbbbb', None)}
 SLEEPY = {29: ('bbbbbb', 'bbb#'), 30: ('bbbbbb', 'bbb#'), 31: ('bbbbbb', 'bbbb'), 32: ('b####b', 'b##b'), 33: ('#epppE', '#ppe'), 34: ('beeeEb', 'beeb'), 35: ('bbbbbb', None)}
 MOUTH = dict(small={38: '.#w#w#', 39: '.w#M#w', 40: '.ww#ww'}, wide={37: '.###w.', 38: '#MMM#w', 39: '#TTT#w', 40: '.###w.'})          # columns 67 to 72; . keeps what is there
 SHUT = {29: ('bbbbbb', 'bbb#'), 30: ('bbbbbb', 'bbb#'), 31: ('bbbbbb', 'bbbb'), 32: ('bbbbbb', 'bbbb'), 33: ('#bbbb#', '#bb#'), 34: ('b####b', 'b##b'), 35: ('bbbbbb', None)}
-PLACE = dict(up=(HEAD, 44, 16), sleep=(SLEEP, 40, 31), lick=(LICK, 40, 16))
+FLICK = ('...........', '...........', '.....###...', '...##bb:#..', '.##bbbb:#..')          # the right ear of the head seen from behind, laid down for a moment
+PLACE = dict(up=(HEAD, 44, 16), sleep=(SLEEP, 40, 31), lick=(LICK, 40, 16), back=(BACK, 34, 11))          # back: seen from behind
 
-def head(kind='up', shut=False, happy=False, sleepy=False, mouth=None, collar=True, tongue=True):
+def head(kind='up', shut=False, happy=False, sleepy=False, mouth=None, collar=True, tongue=True, flick=False):
     """The head as numbers (-1 nothing, -2 leave the frame alone) and its place in the cell."""
     art, x0, y0 = PLACE[kind]; L = [list(r) for r in art]
     if shut or happy or sleepy:
@@ -135,6 +167,7 @@ def head(kind='up', shut=False, happy=False, sleepy=False, mouth=None, collar=Tr
     for y, m in (MOUTH[mouth] if mouth else {}).items():
         for i, c in enumerate(m):
             if c != '.': L[y - y0][23 + i] = c
+    for y, ear in enumerate(FLICK if flick else ()): L[y][17:] = ear
     if kind == 'lick' and not tongue: L[26][27] = 'w'; L[27][26:29] = 'vvv'; L[28][26:28] = 'vv'
     return np.array([[-2 if c == '_' or (not collar and y >= 27) else -1 if c == '.' else NUM[c] for c in r] for y, r in enumerate(L)]), x0, y0
 
@@ -286,6 +319,6 @@ def main():
         for r, row in zip(ROWS[name], C): F.setdefault(r, []).extend(crumbs(fs.frame(a, b, DRAWN, None if name == '1-move' or r == 'jump' else 62)) for b in row)
     P = poses(F); pack(P, out)
     if climb:
-        at = json.loads(Image.open(climb).info['spots']); pack({**P, **{a: (L, d if a in ('climb', 'climbhold') else {**d, 'points': spots(*at[a])}) for (a, d), L in zip(CLIMBS.items(), strips(climb))}}, second)          # the engine finds the ears of a cat on a wall by itself
+        at = json.loads(Image.open(climb).info['spots']); pack({**P, **{a: (L, {**d, 'points': spots(*at[a])}) for (a, d), L in zip(CLIMBS.items(), strips(climb))}}, second)
 
 if __name__ == '__main__': main()

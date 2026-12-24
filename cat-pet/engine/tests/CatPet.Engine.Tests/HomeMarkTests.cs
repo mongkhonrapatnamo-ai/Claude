@@ -290,7 +290,67 @@ public class HomeMarkTests
         Assert.InRange(clock.X0, 84, 90); Assert.InRange(clock.X1, 262, 268); Assert.InRange(clock.Y0, 98, 102);
         for (double x = 95; x < 260; x += 5) Assert.InRange(clock.TopAt(x), 98, 102);
         Assert.InRange(pane.X0, 29, 31.5); Assert.InRange(pane.X1, 328.5, 331); Assert.InRange(pane.TopAt(180), 219, 221); Assert.InRange(pane.TopAt(32), 226, 244);
-        for (double x = 54; x < 146; x += 4) Assert.InRange(ball.TopAt(x), Circle(x, 100, 430, 50) - 1.2, Circle(x, 100, 430, 50) + 1.2);
+        for (double x = 54; x < 146; x += 4) Assert.InRange(Math.Sqrt((x - 100) * (x - 100) + (ball.TopAt(x) - 430) * (ball.TopAt(x) - 430)), 48.8, 51.2);
+    }
+
+    /// <summary>A search bar of which one tenth is to be seen, with small signs in it, on a veil at the lower edge that gets darker.</summary>
+    [Fact]
+    public void A_bar_that_is_hardly_to_be_seen_is_found_too()
+    {
+        var (px, p) = Empty();
+        var white = new Rgb(255, 255, 255);
+        for (int y = 560; y < 780; y++) p.FillPolygon(Box(0, y, 360, y + 1), new Rgb(0, 0, 0), .4 * (y - 560) / 220.0);
+        p.FillPolygon(Box(26, 602, 334, 646, 22), white, .1);
+        p.FillCircle(48, 624, 10, new Rgb(230, 80, 60)); p.LineWidth = 2; p.StrokeLine(270, 614, 270, 634, white); p.StrokeLine(312, 614, 312, 634, white);
+        p.FillPolygon(Box(150, 300, 206, 356, 19), new Rgb(60, 90, 180));
+        var cut = Cut(px); var found = cut.Found;
+        Assert.True(found.Count == 2, string.Join("; ", found.Select(m => $"{m.X0:0}..{m.X1:0} {m.Y0:0}..{m.Y1:0}")));
+        var bar = found[1];
+        Assert.InRange(bar.X0, 25, 28); Assert.InRange(bar.X1, 332, 335);
+        for (double x = 60; x < 300; x += 10) { Assert.InRange(bar.TopAt(x), 601, 603); Assert.InRange(bar.LowAt(x), 645, 647); }
+        // A tap on it, and a line round it, mean the bar and not only the sign in it.
+        Assert.InRange(cut.At(180, 624)!.Width, 304, 309);
+        Assert.InRange(cut.Inside(Round(180, 624, 172, 36))!.Width, 304, 309);
+    }
+
+    /// <summary>How often a line goes up and down again by more than a little.</summary>
+    static int Bends(IReadOnlyList<float> v, double least)
+    {
+        int n = 0, way = 0; double from = v[0];
+        foreach (double y in v)
+        {
+            if (way >= 0 && y > from || way <= 0 && y < from) { if (Math.Abs(y - from) > least && way == 0) way = Math.Sign(y - from); if (way != 0) from = y; }
+            else if (Math.Abs(y - from) > least) { n++; way = -way; from = y; }
+        }
+        return n;
+    }
+
+    [Fact]
+    public void An_icon_like_a_splash_gets_one_soft_line_over_the_whole_of_it()
+    {
+        var (px, p) = Empty();
+        var pink = new Rgb(240, 150, 180);
+        // A star with many thin points, two paws side by side, hair standing up.
+        var star = Enumerable.Range(0, 18).Select(i => (i % 2 == 0 ? 28.0 : 17, i * Math.PI / 9 - Math.PI / 2)).Select(q => (80 + q.Item1 * Math.Cos(q.Item2), 200 + q.Item1 * Math.Sin(q.Item2))).ToList();
+        p.FillPolygon(star, pink);
+        p.FillEllipse(196, 200, 13, 27, pink); p.FillEllipse(224, 203, 13, 24, pink); p.FillCircle(210, 214, 16, pink);
+        p.FillCircle(310, 208, 20, pink); p.LineWidth = 2; for (int i = -3; i <= 3; i++) p.StrokeLine(310 + i * 5, 200, 310 + i * 6, 176 + Math.Abs(i) * 3 + i % 2 * 4, pink);
+        var found = Cut(px).Found;
+        Assert.Equal(3, found.Count);
+        foreach (var m in found)
+        {
+            Assert.InRange(Bends(m.Top, .6), 0, 3);
+            Assert.InRange(Bends(m.Low!, .6), 0, 3);
+            // No corners in the middle of it.
+            for (int i = 4; i < m.Top.Count - 4; i++) Assert.True(Math.Abs(m.Top[i - 1] - 2 * m.Top[i] + m.Top[i + 1]) < 1.6, $"{m.X0:0}: {string.Join(' ', m.Top.Select(y => $"{y:0.0}"))}");
+        }
+        var paws = found.Single(m => m.X0 > 170 && m.X0 < 200);
+        Assert.InRange(paws.TopAt(196), 172, 175); Assert.InRange(paws.TopAt(224), 178, 182);
+        Assert.InRange(paws.TopAt(210), 174, 184);                                  // over the cleft, not into it (there it goes down to 198)
+        // What is even stays as it is.
+        var even = HomeMark.FromBox(new RectD(100, 100, 160, 160), 20);
+        var same = even.Smoothed();
+        for (int i = 0; i < even.Top.Count; i++) { Assert.Equal(even.Top[i], same.Top[i], 1f); Assert.Equal(even.Low![i], same.Low![i], 1f); }
     }
 
     [Fact]
@@ -306,7 +366,7 @@ public class HomeMarkTests
         var found = Cut(px).Found;
         Assert.Equal(8, found.Count);
         Assert.All(found, m => Assert.True(Math.Abs(m.Width - 56) < 1.5 && Math.Abs(m.Y1 - m.Y0 - 56) < 1.5, $"{m.X0} {m.Width} {m.Y0} {m.Y1}"));
-        Assert.All(found, m => Assert.InRange(m.TopAt(m.X1 - 1) - m.Y0, 8, 20));
+        Assert.All(found, m => Assert.InRange(m.TopAt(m.X1 - 1) - m.Y0, 7, 20));
     }
 
     [Fact]

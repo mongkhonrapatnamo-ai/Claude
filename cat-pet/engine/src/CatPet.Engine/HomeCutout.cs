@@ -6,8 +6,8 @@ namespace CatPet.Engine;
 /// </summary>
 public sealed class HomeCutout
 {
-    /// <summary>What counts as something: well covered; or, for a pane of glass, anything that has an even edge.</summary>
-    const float Solid = .45f, Glass = .13f;
+    /// <summary>What counts as something: well covered; or, for a pane of glass, anything that has an even edge, however little is to be seen of it.</summary>
+    const float Solid = .45f, Glass = .13f, Clear = .05f;
 
     readonly int _w, _h;
     /// <summary>The size of a cell in dp. The search works on cells, not on pixels.</summary>
@@ -45,7 +45,22 @@ public sealed class HomeCutout
                     }
                 _cover[y * _w + x] = (float)M.Clamp(1 - (r * dr + g * dg + bl * db) / far / (f * f), 0, 1);
             }
+        Unveil();
         Found = Search(top, height / density - bottom);
+    }
+
+    /// <summary>The phone darkens the picture behind its bars with a veil from side to side. It is taken away: it is not something that stands there.</summary>
+    void Unveil()
+    {
+        var row = new float[_w];
+        for (int y = 0; y < _h; y++)
+        {
+            Array.Copy(_cover, y * _w, row, 0, _w);
+            Array.Sort(row);
+            float veil = row[_w / 25];
+            if (veil is < .01f or > .9f) continue;
+            for (int x = y * _w; x < (y + 1) * _w; x++) _cover[x] = Math.Max(0, (_cover[x] - veil) / (1 - veil));
+        }
     }
 
     /// <summary>The colour there is most of, and what part of the picture has about that colour.</summary>
@@ -75,20 +90,27 @@ public sealed class HomeCutout
     List<HomeMark> Search(double top, double bottom)
     {
         int gap = Math.Max(1, (int)Math.Round(1.4 / _cell));
-        var (thick, solids) = Parts(Solid, gap); var (thin, panes) = Parts(Glass, 1);
+        var (thick, solids) = Parts(Solid, gap);
         bool Out(Part p) { double y = (p.Y0 + p.Y1 + 1) / 2.0 * _cell; return y < top || y > bottom; }
         var marks = new List<HomeMark>();
         var taken = new HashSet<int>();
-        foreach (var p in panes)
+        foreach (float least in new[] { Glass, Clear })
         {
-            // The phone darkens the picture behind its bars with a veil from side to side. That is not a pane.
-            if (Out(p) || (p.X0 * _cell < 2 && p.X1 >= _w - 2 / _cell)) continue;
-            if (p.W * _cell < 40 || p.H * _cell < 26 || p.Area < .8 * p.W * p.H || p.Dense > .55 * p.Area) continue;
-            var covers = new List<float>(p.Area);
-            for (int y = p.Y0; y <= p.Y1; y++) for (int x = p.X0; x <= p.X1; x++) if (thin[y * _w + x] == p.Id) covers.Add(_cover[y * _w + x]);
-            covers.Sort();
-            if (Outline(thin, p, covers[covers.Count / 2] / 2) is { } m) marks.Add(m);
-            for (int y = p.Y0; y <= p.Y1; y++) for (int x = p.X0; x <= p.X1; x++) if (thick[y * _w + x] is var id && id != 0) taken.Add(id);
+            var (thin, panes) = Parts(least, 1);
+            foreach (var p in panes)
+            {
+                if (Out(p) || (p.X0 * _cell < 2 && p.X1 >= _w - 2 / _cell)) continue;
+                if (p.W * _cell < 40 || p.H * _cell < 26 || p.Area < .8 * p.W * p.H || p.Dense > .55 * p.Area) continue;
+                if (marks.Any(m => m.X1 > p.X0 * _cell && m.X0 < (p.X1 + 1) * _cell && m.Y1 > p.Y0 * _cell && m.Y0 < (p.Y1 + 1) * _cell)) continue;
+                var covers = new List<float>(p.Area);
+                for (int y = p.Y0; y <= p.Y1; y++) for (int x = p.X0; x <= p.X1; x++) if (thin[y * _w + x] == p.Id) covers.Add(_cover[y * _w + x]);
+                covers.Sort();
+                float usual = covers[covers.Count / 2];
+                // Hardly to be seen: only what is alike all over is a pane, a shadow is not.
+                if (least < Glass && covers.Count(v => Math.Abs(v - usual) < .02f + .2f * usual) < .7 * covers.Count) continue;
+                if (Outline(thin, p, usual / 2) is { } m) marks.Add(m);
+                for (int y = p.Y0; y <= p.Y1; y++) for (int x = p.X0; x <= p.X1; x++) if (thick[y * _w + x] is var id && id != 0) taken.Add(id);
+            }
         }
         var rest = new List<Part>();
         foreach (var p in solids) if (!Out(p) && !taken.Contains(p.Id)) rest.Add(p);
@@ -107,7 +129,7 @@ public sealed class HomeCutout
     {
         if (!Good) return null;
         int cx = (int)(x / _cell), cy = (int)(y / _cell), reach = (int)Math.Ceiling(7 / _cell), from = -1;
-        foreach (float least in new[] { Solid, Glass })
+        foreach (float least in new[] { Solid, Glass, Clear })
         {
             double near = double.MaxValue;
             for (int j = Math.Max(0, cy - reach); j <= Math.Min(_h - 1, cy + reach); j++)
@@ -147,9 +169,12 @@ public sealed class HomeCutout
                     if (!inside[y * _w + x]) { inside[y * _w + x] = true; area++; if (_cover[y * _w + x] >= Solid) solid++; }
         }
         float least = solid > .12 * area ? Solid : Glass;
-        var (of, all) = Parts(least, Math.Max(1, (int)Math.Round(1.4 / _cell)), inside);
-        // Words under an icon are much less than the icon itself.
-        if (all.Count == 0 || all.Sum(p => p.Area) < .06 * area) return null;
+        int gap = Math.Max(1, (int)Math.Round(1.4 / _cell));
+        var (of, all) = Parts(least, gap, inside);
+        // Words under an icon are much less than the icon itself, and signs in a bar less than the bar.
+        bool Much() => all.Count > 0 && all.Sum(p => p.Area) >= .06 * area;
+        if (!Much() && least == Glass) (of, all) = Parts(least = Clear, gap, inside);
+        if (!Much()) return null;
         int most = all.Max(p => p.Area);
         var kept = all.Where(p => p.Area >= .25 * most).ToList();
         if (kept.Count > 1)
@@ -227,7 +252,7 @@ public sealed class HomeCutout
             double u = M.Clamp(i * wide / n / _cell - .5, 0, v.Length - 1); int k = Math.Min((int)u, Math.Max(0, v.Length - 2));
             return (float)((v.Length < 2 ? v[0] : v[k] + (v[k + 1] - v[k]) * (u - k)) * _cell);
         })];
-        return HomeMark.FromEdges(p.X0 * _cell, wide / n, At(top), At(low));
+        return HomeMark.FromEdges(p.X0 * _cell, wide / n, At(top), At(low))?.Smoothed();
     }
 
     /// <summary>Between two parts of one thing the edge goes straight across.</summary>

@@ -253,7 +253,7 @@ static class Launcher
                     Cover(12);
                     return false;
                 }
-                if (e.FindPointerIndex(_pages.Finger) is >= 0 and var at) Moved(X(at), Y(at));
+                if (e.FindPointerIndex(_pages.Finger) is >= 0 and var at) { double from = Slide; Wait(at); Moved(X(at), Y(at), from); }
                 return false;
             case MotionEventActions.PointerUp:
                 if (e.GetPointerId(i) == _pages.Finger)
@@ -272,7 +272,7 @@ static class Launcher
                 double x = X(0), y = Y(0), dy = y - _y0, pull = _pages.Pull, vx = 0;
                 bool over = Covered, moved = _pages.Dragged;
                 // The system leaves out moves that a busy phone has no time for, the last one at any rate.
-                Moved(x, y);
+                Moved(x, y, Slide);
                 moved |= _pages.Dragged;
                 if (_speed is { } v)
                 {
@@ -312,15 +312,43 @@ static class Launcher
         }
         return false;
 
-        void Moved(double x, double y)
+        // Where the pages begin to go with the finger matters to the end of the way. The home screen looks at the finger once for each picture;
+        // when we are late, several of these looks have come together, and it is found out here which of them was the first that counted.
+        void Wait(int at)
         {
-            double was = Slide;
+            if (_pages.Dragged || _pages.Stayed || e.HistorySize == 0 || _vsync <= 0) return;
+            double t0 = e.GetHistoricalEventTime(0) / 1000.0, x0 = e.GetHistoricalX(at, 0) / density, y0 = e.GetHistoricalY(at, 0) / density;
+            double look = _frame - Late + Math.Ceiling((t0 - _frame + Late) / _vsync) * _vsync;
+            for (int h = 1; h <= e.HistorySize; h++)
+            {
+                bool last = h == e.HistorySize;
+                double t1 = last ? t : e.GetHistoricalEventTime(h) / 1000.0, x1 = last ? X(at) : e.GetHistoricalX(at, h) / density, y1 = last ? Y(at) : e.GetHistoricalY(at, h) / density;
+                for (; look <= t1 && look < t - _vsync / 4; look += _vsync)
+                {
+                    double k = t1 > t0 ? Math.Clamp((look - t0) / (t1 - t0), 0, 1) : 1;
+                    _pages.Move(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, look);
+                    if (_pages.Dragged || _pages.Stayed) return;
+                }
+                (t0, x0, y0) = (t1, x1, y1);
+            }
+        }
+
+        void Moved(double x, double y, double was)
+        {
             _pages.Move(x, y, t);
             if (!Covered && !_pinched && (_pages.Dragged || _pages.Stayed)) Stroked?.Invoke(_x, _y, x, y, Slide - was);
             (_x, _y) = (x, y);
         }
     }
     static double _wrote;
+
+    /// <summary>
+    /// When the screen shows a new picture: one of these moments, and the time between two. A finger is seen by the apps as it was a little
+    /// <see cref="Late"/> before (Android's own number).
+    /// </summary>
+    public static void Beat(double frame, double hertz) => (_frame, _vsync) = (frame, hertz > 20 ? 1 / hertz : 0);
+    static double _frame, _vsync;
+    const double Late = .005;
 
     /// <summary>What was open over the pages is closed: the page is the one from before.</summary>
     static void Uncover(double soon)

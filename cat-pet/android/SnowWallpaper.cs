@@ -66,7 +66,7 @@ public sealed class SnowWallpaper : WallpaperService
         int _iceSeen = -1, _width, _height;
         float _density;
         ScreenSize _screen;
-        double _floor, _last, _asked, _capsAt;
+        double _floor, _last, _asked, _capsAt, _hertz = 60;
         bool _running, _gone, _ownReady, _stale = true, _locked, _fast, _due;
         HomeButton? _button;
         /// <summary>Draws a picture as soon as the finger's last move has been taken in.</summary>
@@ -333,6 +333,7 @@ public sealed class SnowWallpaper : WallpaperService
             if (now - _asked > .3 || now < _asked)
             {
                 _asked = now;
+                if (OperatingSystem.IsAndroidVersionAtLeast(30)) _hertz = DisplayContext?.Display?.RefreshRate ?? 60;
                 bool was = _locked;
                 _locked = _guard?.IsKeyguardLocked == true;
                 if (was && !_locked && !IsPreview && ForHome) Launcher.Shown(homeKey: false);
@@ -340,7 +341,7 @@ public sealed class SnowWallpaper : WallpaperService
                 Launcher.Cats?.Resume();
             }
             bool busy = false, moving = false;
-            if (!IsPreview && !_locked) { Launcher.Step(now); (busy, moving) = (Launcher.Busy, Launcher.Moving); }
+            if (!IsPreview && !_locked) { Launcher.Beat(now, _hertz); Launcher.Step(now); (busy, moving) = (Launcher.Busy, Launcher.Moving); }
             if (_scene is not null) _scene.Still = moving;
             if (!moving) Diary.Rest();
             Arrange();

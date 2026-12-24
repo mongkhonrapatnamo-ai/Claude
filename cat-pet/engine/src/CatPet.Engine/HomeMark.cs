@@ -64,13 +64,15 @@ public sealed class HomeMark
     /// <summary>
     /// What a finger has drawn: once round something (the ends come together), or along its upper edge. Null = too short to mean anything.
     /// </summary>
-    public static HomeMark? Drawn(IReadOnlyList<V2> path)
+    /// <param name="calm">How much the finger trembles (dp): that much is taken out of the line.</param>
+    public static HomeMark? Drawn(IReadOnlyList<V2> path, double calm = 0)
     {
         if (path.Count < 2) return null;
+        if (calm > .2) path = Steady(path, calm);
         double x0 = path.Min(p => p.X), x1 = path.Max(p => p.X), y0 = path.Min(p => p.Y), y1 = path.Max(p => p.Y), w = x1 - x0, big = Math.Max(w, y1 - y0), way = 0;
         if (w < Least) return null;
         for (int i = 1; i < path.Count; i++) way += Far(path[i - 1], path[i]);
-        bool round = y1 - y0 > 10 && way > 1.7 * big && Far(path[0], path[^1]) < Math.Max(16, .34 * big);
+        bool round = IsRound(path, y1 - y0, way, big);
         int n = Math.Max(4, (int)Math.Round(w / Pitch));
         double step = w / n;
         var top = Enumerable.Repeat(float.MaxValue, n + 1).ToArray(); var low = Enumerable.Repeat(float.MinValue, n + 1).ToArray();
@@ -90,6 +92,53 @@ public sealed class HomeMark
         for (int i = 1; i <= n; i++) if (top[i] == float.MaxValue) (top[i], low[i]) = (top[i - 1], low[i - 1]);
         for (int i = n - 1; i >= 0; i--) if (top[i] == float.MaxValue) (top[i], low[i]) = (top[i + 1], low[i + 1]);
         return new HomeMark(x0, step, Calm(top), round ? Calm(low) : null);
+    }
+
+    /// <summary>The ends come together, or it goes most of the way round its middle.</summary>
+    static bool IsRound(IReadOnlyList<V2> path, double high, double way, double big)
+    {
+        if (high <= 10 || way <= 1.7 * big) return false;
+        double open = Far(path[0], path[^1]);
+        if (open < Math.Max(16, .34 * big)) return true;
+        if (open > .7 * big) return false;
+        double mx = (path.Min(p => p.X) + path.Max(p => p.X)) / 2, my = (path.Min(p => p.Y) + path.Max(p => p.Y)) / 2, turned = 0;
+        for (int i = 1; i < path.Count; i++)
+        {
+            double ax = path[i - 1].X - mx, ay = path[i - 1].Y - my, bx = path[i].X - mx, by = path[i].Y - my;
+            turned += Math.Atan2(ax * by - ay * bx, ax * bx + ay * by);
+        }
+        return Math.Abs(turned) > 285 * Math.PI / 180;
+    }
+
+    /// <summary>The same way without the trembling of the finger, as long as it was.</summary>
+    static List<V2> Steady(IReadOnlyList<V2> path, double calm)
+    {
+        double step = M.Clamp(calm / 3, .4, 1.5);
+        var v = MarkStroke.Evenly(path, step);
+        if (Far(v[^1], path[^1]) > .01) v.Add(path[^1]);
+        int n = v.Count, reach = (int)Math.Ceiling(2.5 * calm / step);
+        if (n < 4) return v;
+        var weight = Enumerable.Range(0, reach + 1).Select(i => Math.Exp(-.5 * (i * step / calm) * (i * step / calm))).ToArray();
+        var to = new List<V2>(n + 2);
+        for (int i = 0; i < n; i++)
+        {
+            double x = 0, y = 0, sum = 0;
+            for (int j = Math.Max(0, i - reach); j <= Math.Min(n - 1, i + reach); j++) { double k = weight[Math.Abs(i - j)]; x += k * v[j].X; y += k * v[j].Y; sum += k; }
+            to.Add(new V2(x / sum, y / sum));
+        }
+        // This has drawn the ends in a little: the line goes on to where the finger was, the way it goes there.
+        V2 Beyond(V2 end, V2 before, V2 finger)
+        {
+            double far = Far(before, end);
+            if (far < .01) return end;
+            V2 d = new((end.X - before.X) / far, (end.Y - before.Y) / far);
+            double on = Math.Max(0, (finger.X - end.X) * d.X + (finger.Y - end.Y) * d.Y);
+            return new V2(end.X + d.X * on, end.Y + d.Y * on);
+        }
+        int back = Math.Min(n - 1, reach);
+        V2 first = Beyond(to[0], to[back], v[0]), last = Beyond(to[^1], to[n - 1 - back], v[^1]);
+        to.Insert(0, first); to.Add(last);
+        return to;
     }
 
     static double Far(V2 a, V2 b) { var d = a - b; return Math.Sqrt(d.X * d.X + d.Y * d.Y); }
@@ -116,6 +165,70 @@ public sealed class HomeMark
         top.Length < 3 || !(step > 0) || step * (top.Length - 1) < Least || (low is not null && low.Length != top.Length) ? null : new HomeMark(x0, step, top, low);
 
     // ------------------------------------------------------------------ altering it
+
+    /// <summary>
+    /// The same without what is too fine for snow: spikes are cut off and clefts bridged, as if a ball had been rolled over it and under it.
+    /// Icons, bars and other even shapes stay as they are; one that is drawn like a splash gets one soft line over the whole of it.
+    /// </summary>
+    public HomeMark Smoothed()
+    {
+        // Fine steps: a ball that rolls round the end of a steep edge must not lift it.
+        const int Fine = 4;
+        double r = M.Clamp(.6 * Width, 8, 34), step = Step / Fine;
+        int k = (int)Math.Floor(r / step), spike = Math.Max(1, (int)Math.Round(2.2 / step)), near = (int)Math.Round(7 / step);
+        var ball = new double[k + 1];
+        for (int d = 0; d <= k; d++) ball[d] = Math.Sqrt(Math.Max(0, r * r - d * step * d * step));
+        var top = Rolled(_top, -1); var low = _low is null ? null : Rolled(_low, 1);
+        if (low is not null) for (int i = 0; i < low.Length; i++) low[i] = Math.Max(low[i], top[i]);
+        return new HomeMark(X0, Step, top, low);
+
+        float[] Rolled(float[] edge, int outward)
+        {
+            int n = (edge.Length - 1) * Fine + 1;
+            var h = new double[n];                                        // how far the edge stands out
+            for (int i = 0; i < n; i++) h[i] = outward * (i % Fine == 0 ? edge[i / Fine] : M.Lerp(edge[i / Fine], edge[i / Fine + 1], i % Fine / (double)Fine));
+            var cut = Slid(Slid(h, spike, -1), spike, 1);
+            // The middle of the ball wherever it may be, also beyond both ends; then the lowest that it reaches down to from there.
+            var over = new double[n + 2 * k];
+            for (int j = 0; j < over.Length; j++)
+            {
+                double most = double.NegativeInfinity;
+                for (int i = Math.Max(0, j - 2 * k); i <= Math.Min(n - 1, j); i++) most = Math.Max(most, cut[i] + ball[Math.Abs(j - k - i)]);
+                over[j] = most;
+            }
+            var even = new double[n]; var changed = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                double least = double.PositiveInfinity, steep = Math.Abs(h[Math.Min(n - 1, i + 1)] - h[Math.Max(0, i - 1)]) / 2;
+                for (int d = -k; d <= k; d++) least = Math.Min(least, over[i + k + d] - ball[Math.Abs(d)]);
+                // What is less than this comes from the steps, not from the thing.
+                double by = least - h[i], slack = .25 + steep;
+                even[i] = h[i] + Math.Sign(by) * Math.Max(0, Math.Abs(by) - slack);
+                changed[i] = M.Clamp((Math.Abs(by) - slack) / .6, 0, 1);
+            }
+            // Where something was taken out the line is made soft; what was even before is left alone.
+            var mask = Slid(changed, near, 1);
+            for (int pass = 0; pass < 80; pass++)
+            {
+                double before = even[0];
+                for (int i = 1; i < n - 1; i++) { double was = even[i]; even[i] = M.Lerp(was, (before + 2 * was + even[i + 1]) / 4, mask[i]); before = was; }
+            }
+            return [.. Enumerable.Range(0, edge.Length).Select(i => (float)(even[i * Fine] * outward))];
+        }
+    }
+
+    /// <summary>For each place the most (sign 1) or the least (sign -1) within r of it.</summary>
+    static double[] Slid(double[] v, int r, int sign)
+    {
+        var to = new double[v.Length];
+        for (int i = 0; i < v.Length; i++)
+        {
+            double best = v[i];
+            for (int j = Math.Max(0, i - r); j <= Math.Min(v.Length - 1, i + r); j++) best = sign < 0 ? Math.Min(best, v[j]) : Math.Max(best, v[j]);
+            to[i] = best;
+        }
+        return to;
+    }
 
     /// <summary>With this upper edge instead, given at the same places.</summary>
     internal HomeMark With(float[] top) => new(X0, Step, top, _low is null ? null : [.. _low.Select((l, i) => Math.Max(l, top[i]))]);
@@ -146,7 +259,8 @@ public sealed class HomeMark
             while (i + 1 < gone.Length && !gone[i + 1]) i++;
             if (Part(from, i) is { } part) left.Add(part);
         }
-        return left;
+        // Rubbing over the most of an icon means all of it.
+        return Width < 100 && left.Sum(m => m.Width) < .5 * Width ? [] : left;
     }
 
     /// <summary>Whether a circle going from p to q comes over the upright line at x between the heights a and b.</summary>
@@ -254,6 +368,17 @@ public sealed class HomeMarks
         foreach (var o in _now) if (o.Corrected(line) is { } both) line = both; else next.Add(o);
         next.Add(line);
         Change(next);
+    }
+
+    /// <summary>Takes in a stroke of the finger, as one step to go back. False = nothing changes.</summary>
+    public bool Take(MarkStroke s)
+    {
+        switch (s.What)
+        {
+            case MarkStroke.Kind.Things or MarkStroke.Kind.Shape: Change([.. _now.Where(o => !s.Marks.Any(m => m.Replaces(o))), .. s.Marks]); return true;
+            case MarkStroke.Kind.Line: Draw(s.Marks[0]); return true;
+            default: return false;
+        }
     }
 
     /// <summary>Takes away the one at this point (the smallest, if there are several). False = there is none.</summary>

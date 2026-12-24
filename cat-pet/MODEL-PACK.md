@@ -112,7 +112,7 @@ moji-pixel\
 | `climbbackup` | ข้ามขอบจากด้านหน้าแล้วขึ้นไปนั่ง เล่นครั้งเดียว | `ledge` |
 
 - เครื่องยนต์ต่อทั้งหกท่าให้สนิทกันเองจากตัวเลขพวกนี้ (`ClimbFit` ใน `Climb.cs`)
-- แพ็กที่มีท่าปีนแล้วอยู่ใน [design/cat/3d/with-climbing](../design/cat/3d/with-climbing): แมว 3D สี่ตัว และ `moji-ai` (แมวพิกเซล)
+- แพ็กที่มีท่าปีนแล้วอยู่ใน [design/cat/3d/with-climbing](../design/cat/3d/with-climbing): แมว 3D สี่ตัว, `bualoy-pixel` และ `moji-ai` (แมวพิกเซล)
 - ตัดจากแผ่นที่ AI วาดตามแม่แบบ (`tools/guides/make_climb_guide.py`, `make_climb_back_guide.py`) ด้วย `tools/packfix/climb_from_sheet.py` แล้วใส่แพ็กด้วย `set_anim.py ... add=true wall=62`
 
 ### ตารางเปลี่ยนสี

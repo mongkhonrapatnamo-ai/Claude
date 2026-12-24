@@ -1,5 +1,6 @@
 """Bualoy as pixel art: the frames Gemini drew from Bualoy's guide sheets, cleaned up and packed.
 usage: python3 pixel_bualoy.py <out.auracat> 1-move=<picture> 2-rest=<picture> 4-play=<picture> own=<frames of pixel_body.py>
+                               [climb=<climbing frames of pixel_body.py> with-climbing=<second pack, with those as well>]
 Gemini drew 11 poses (sheets 1, 2 and 4). The other 7 are made here: meowing, yawning, looking up and being stroked on the sitting cat of
 sheet 2 with other faces, stretching, kneading and being held from the 3D model.
 The sheets were drawn one by one, so the face changed a little in every frame. Poses that look the same way all get one and the same head."""
@@ -137,12 +138,15 @@ def head(kind='up', shut=False, happy=False, sleepy=False, mouth=None, collar=Tr
     if kind == 'lick' and not tongue: L[26][27] = 'w'; L[27][26:29] = 'vvv'; L[28][26:28] = 'vv'
     return np.array([[-2 if c == '_' or (not collar and y >= 27) else -1 if c == '.' else NUM[c] for c in r] for y, r in enumerate(L)]), x0, y0
 
-def put(f, at=None, reach=((-7, 8), (-4, 12)), **kind):
-    """The frame with the one head on it, and how far that moved (dx, dy); looks for the best place unless told."""
-    h, x0, y0 = head(**kind); H, W = h.shape; big = np.full((120, 136), -1); big[20:100, 20:116] = f; spot = lambda dx, dy: big[20 + y0 + dy:20 + y0 + dy + H, 20 + x0 + dx:20 + x0 + dx + W]
+def put(f, at=None, reach=((-7, 8), (-4, 12)), bare=False, **kind):
+    """The frame with the one head on it, and how far that moved (dx, dy); looks for the best place unless told. bare: the frame has no head
+    of its own, so nothing around the new one has to go."""
+    h, x0, y0 = head(**kind); h[bare & (h == -1)] = -2; H, W = h.shape; big = np.full((120, 136), -1); big[20:100, 20:116] = f; spot = lambda dx, dy: big[20 + y0 + dy:20 + y0 + dy + H, 20 + x0 + dx:20 + x0 + dx + W]
     if at is None:
         own = head(kind.get('kind', 'up'))[0]; use = own != -2; at = min(((int((spot(dx, dy)[use] != own[use]).sum()), abs(dx) + abs(dy), dx, dy) for dy in range(*reach[1]) for dx in range(*reach[0])))[2:]
-    w = spot(*at); w[h != -2] = h[h != -2]; big[20 + y0 + at[1] - 4:20 + y0 + at[1], 20 + x0 + at[0] + 5:20 + x0 + at[0] + W] = -1; mine = np.zeros(big.shape, bool); mine[20 + y0 + at[1]:20 + y0 + at[1] + H, 20 + x0 + at[0]:20 + x0 + at[0] + W] = h >= 0
+    w = spot(*at); w[h != -2] = h[h != -2]
+    if not bare: big[20 + y0 + at[1] - 4:20 + y0 + at[1], 20 + x0 + at[0] + 5:20 + x0 + at[0] + W] = -1
+    mine = np.zeros(big.shape, bool); mine[20 + y0 + at[1]:20 + y0 + at[1] + H, 20 + x0 + at[0]:20 + x0 + at[0] + W] = h >= 0
     # what is left of the drawn collar and bell beside the new ones becomes fur
     if kind.get('collar', True) and kind.get('kind', 'up') != 'sleep':
         old = np.isin(big, [NUM[c] for c in 'CGgeEN']) & ~mine
@@ -255,22 +259,33 @@ def poses(F):
         P['stretch'] = F['own'][0], dict(fps=5, loop=False); P['knead'] = F['own'][1], dict(fps=9); P['held'] = F['own'][2], dict(fps=8)
     return P
 
+CLIMBS = {'climb': dict(fps=10, stride=11.1, wall=62), 'climbhold': dict(durations=[600, 600, 600, 160], wall=62), 'climbup': dict(fps=5, loop=False, wall=37, ledge=48),
+          'climbback': dict(fps=10, stride=11.1), 'climbbackhold': dict(durations=[500, 500, 180, 500]), 'climbbackup': dict(fps=5, loop=False, ledge=47)}
+
 ROWS = {'1-move': ['walk', 'walk', 'run', 'idle'], '2-rest': ['sit', 'loaf', 'sleep', 'groom'], '4-play': ['crouch', 'jump', 'bat', 'eat']}
 
-def main():
-    out, *S = sys.argv[1:]; F = {}
-    for name, path in (a.split('=', 1) for a in S):
-        if name == 'own':
-            a = np.asarray(Image.open(path).convert('RGBA')).astype(int); lut = {c: i for i, (_, c) in enumerate(PAL)}; a = np.array([[lut[tuple(p[:3])] if p[3] else -1 for p in r] for r in a.tolist()])
-            F[name] = [[f for f in np.split(r, a.shape[1] // 96, 1) if (f >= 0).any()] for r in np.split(a, a.shape[0] // 80)]; continue
-        a = np.asarray(Image.open(path).convert('RGB')); C = fs.cells(a); assert [len(r) for r in C] == [4] * len(ROWS[name]), f'{name}: cells {[len(r) for r in C]}'
-        for r, row in zip(ROWS[name], C): F.setdefault(r, []).extend(crumbs(fs.frame(a, b, DRAWN, None if name == '1-move' or r == 'jump' else 62)) for b in row)
-    P = poses(F); lut = np.array([(*c, 255) for _, c in PAL] + [(0, 0, 0, 0)], np.uint8)
+def strips(path):
+    """The frames of pixel_body.py, one list per row, as numbers."""
+    a = np.asarray(Image.open(path).convert('RGBA')).astype(int); lut = {c: i for i, (_, c) in enumerate(PAL)}; a = np.array([[lut[tuple(p[:3])] if p[3] else -1 for p in r] for r in a.tolist()])
+    return [[f for f in np.split(r, a.shape[1] // 96, 1) if (f >= 0).any()] for r in np.split(a, a.shape[0] // 80)]
+
+def pack(P, out):
+    lut = np.array([(*c, 255) for _, c in PAL] + [(0, 0, 0, 0)], np.uint8)
     J = dict(format=1, id='bualoy-pixel', name='Bualoy (pixel)', name_th='บัวลอย (พิกเซล)', author='Gemini + Aura Desk', license='Free to use and change', kind='sprite', cell=dict(w=96, h=80), anchor=dict(x=48, y=62), smooth=False, faces='right', pixelSize=2, recolorMode='shade',
              recolor={h: s for _, h, s in COLOURS if s}, animations={a: {**dict(sheet=a + '.png', frames=len(L), loop=True), **d} for a, (L, d) in P.items()})
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('pack.json', json.dumps(J, ensure_ascii=False, indent=1))
         for a, (L, _) in P.items(): b = io.BytesIO(); Image.fromarray(lut[np.concatenate(L, 1)]).save(b, 'PNG', optimize=True); z.writestr(a + '.png', b.getvalue())
     print(out, {a: len(L) for a, (L, _) in P.items()})
+
+def main():
+    out, *S = sys.argv[1:]; S = dict(a.split('=', 1) for a in S); F = {}; climb, second = S.pop('climb', None), S.pop('with-climbing', None)
+    for name, path in S.items():
+        if name == 'own': F[name] = strips(path); continue
+        a = np.asarray(Image.open(path).convert('RGB')); C = fs.cells(a); assert [len(r) for r in C] == [4] * len(ROWS[name]), f'{name}: cells {[len(r) for r in C]}'
+        for r, row in zip(ROWS[name], C): F.setdefault(r, []).extend(crumbs(fs.frame(a, b, DRAWN, None if name == '1-move' or r == 'jump' else 62)) for b in row)
+    P = poses(F); pack(P, out)
+    if climb:
+        at = json.loads(Image.open(climb).info['spots']); pack({**P, **{a: (L, d if a in ('climb', 'climbhold') else {**d, 'points': spots(*at[a])}) for (a, d), L in zip(CLIMBS.items(), strips(climb))}}, second)          # the engine finds the ears of a cat on a wall by itself
 
 if __name__ == '__main__': main()

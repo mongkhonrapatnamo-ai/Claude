@@ -11,8 +11,8 @@ internal static partial class Outfit
     /// Where a hat sits in one frame: the spot between the ears in cell pixels and the head's turn (degrees, clockwise).
     /// Down = how far below it the middle of the head is (a head with its ears laid back is measured from higher up the forehead).
     /// </summary>
-    /// Neck is the middle of the neck when the pack gives it.
-    internal readonly record struct Spot(double X, double Y, double Angle, double Down = 9.5, (double X, double Y)? Neck = null);
+    /// Neck is the middle of the neck when the pack gives it, NeckAngle its turn when it is not that of the head.
+    internal readonly record struct Spot(double X, double Y, double Angle, double Down = 9.5, (double X, double Y)? Neck = null, double? NeckAngle = null);
 
     // ------------------------------------------------------------------ hats as pixel art
 
@@ -262,6 +262,7 @@ internal static partial class Outfit
         }
         if (red > 0)
         {
+            if (sp is { Neck: not null, NeckAngle: { } own }) an = Math.Abs(own) < 9 ? 0 : own * Math.PI / 180;
             DrawBand(pack, original, px, nx, ny, an, k, acc, outline);
             return;
         }
@@ -369,7 +370,7 @@ internal static partial class Outfit
         if (a.Points is { Length: > 0 } pts)
         {
             var q = pts[Math.Min(i, pts.Length - 1)];
-            return new Spot(q.HeadX, q.HeadY, q.HeadAngle, Neck: q.NeckX != 0 || q.NeckY != 0 ? (q.NeckX, q.NeckY) : null);
+            return new Spot(q.HeadX, q.HeadY, q.HeadAngle, Neck: q.NeckX != 0 || q.NeckY != 0 ? (q.NeckX, q.NeckY) : null, NeckAngle: q.NeckAngle);
         }
         if (a.Spots is null)
         {

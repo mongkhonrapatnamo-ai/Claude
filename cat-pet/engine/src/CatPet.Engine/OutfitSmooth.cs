@@ -284,7 +284,7 @@ internal static partial class Outfit
         var (nx, ny) = s.Neck ?? (s.X - sn * tall * k, s.Y + cs * tall * k);
         // The back end of the collar tells how the neck leans. Where fur or the head hides it, it leans as much as the head.
         var spots = CollarSpots(pack, Collar(pack), original, (nx, ny));
-        double lie = 28 * Math.PI / 180 + an * f, bx = -Math.Cos(lie) * reach, by = -Math.Sin(lie) * reach;
+        double lie = 28 * Math.PI / 180 + (s.NeckAngle ?? s.Angle) * Math.PI / 180 * f, bx = -Math.Cos(lie) * reach, by = -Math.Sin(lie) * reach;
         if (Back(pack, spots, (nx, ny)) is { } end && end is { X: < -1.5, Y: < -.8 } && Len(end.X, end.Y) is var l && l > reach * .6)
         {
             double g = Math.Clamp(l, reach * .85, reach * 1.08) / l;

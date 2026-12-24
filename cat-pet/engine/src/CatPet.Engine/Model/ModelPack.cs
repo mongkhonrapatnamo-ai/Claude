@@ -57,7 +57,11 @@ public sealed class SpriteAnimation
     }
 }
 
-public readonly record struct AttachPoint(double HeadX, double HeadY, double HeadAngle, double NeckX, double NeckY);
+/// <summary>
+/// Where the head and the neck are in a frame (cell pixels; degrees, clockwise). A head that looks up or back is turned more than the neck
+/// under it: then the neck has an angle of its own.
+/// </summary>
+public readonly record struct AttachPoint(double HeadX, double HeadY, double HeadAngle, double NeckX, double NeckY, double? NeckAngle = null);
 
 /// <summary>
 /// A cat model: either a sprite model (frames from PNG sheets) or a shared look for the built-in drawn cat.
@@ -596,8 +600,9 @@ public sealed partial class ModelPack
             foreach (var e in pts.EnumerateArray())
             {
                 if (e.ValueKind != JsonValueKind.Object) continue;
-                double[] h = Arr(e, "head", 3), n = Arr(e, "neck", 2);
-                list2.Add(new AttachPoint(h[0], h[1], h[2], n[0], n[1]));
+                double[] h = Arr(e, "head", 3), n = Arr(e, "neck", 3);
+                bool turned = e.TryGetProperty("neck", out var nk) && nk.ValueKind == JsonValueKind.Array && nk.GetArrayLength() > 2;
+                list2.Add(new AttachPoint(h[0], h[1], h[2], n[0], n[1], turned ? n[2] : null));
             }
             if (list2.Count == 1 || list2.Count == frames) anim.Points = [.. list2];
         }
@@ -664,7 +669,7 @@ public sealed partial class ModelPack
                 if (a.Ledge is { } lg) o["ledge"] = Math.Round(lg, 2);
                 if (a.Offsets is { } off) o["offsets"] = off.Select(t => new[] { t.Dx, t.Dy });
                 if (a.Points is { } pts)
-                    o["points"] = pts.Select(q => new { head = new[] { q.HeadX, q.HeadY, q.HeadAngle }, neck = new[] { q.NeckX, q.NeckY } });
+                    o["points"] = pts.Select(q => new { head = new[] { q.HeadX, q.HeadY, q.HeadAngle }, neck = q.NeckAngle is { } turn ? new[] { q.NeckX, q.NeckY, turn } : [q.NeckX, q.NeckY] });
                 anims[n] = o;
             }
         }

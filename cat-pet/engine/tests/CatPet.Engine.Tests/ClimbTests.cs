@@ -326,4 +326,47 @@ public class ClimbTests
             Assert.InRange(f.UpFrom / k, 32, 62); Assert.InRange(f.BackFrom / k, 28, 44);
         }
     }
+
+    [Fact]
+    public void A_hat_leaves_the_face_of_a_climbing_cat_free()
+    {
+        // The head looks up at the wall: a hat straight on top of it would hang over the eyes.
+        if (Cat3dTests.Folder is null) return;
+        var dir = Path.Combine(Cat3dTests.Folder, "..", "3d", "with-climbing");
+        if (!Directory.Exists(dir)) return;
+        foreach (var file in Directory.GetFiles(dir, "*.auracat"))
+        {
+            var pack = ModelPack.LoadZip(file);
+            var eyes = pack.Recolor.Where(kv => ModelPack.Group(kv.Value) == "eye").Select(kv => kv.Key).ToHashSet();
+            foreach (string hat in CatProfile.Hats[1..])
+            {
+                var bare = new CatProfile { Model = pack.Id };
+                pack.ApplyOwnColors(bare);
+                var worn = new CatProfile { Model = pack.Id };
+                pack.ApplyOwnColors(worn);
+                (worn.Hat, worn.Scarf, worn.Acc) = (hat, true, "#3d7bff");
+                SpriteSkin without = new(pack, new Palette(bare), bare), with = new(pack, new Palette(worn), worn);
+                foreach (string name in new[] { "climb", "climbhold", "climbup" })
+                    for (int i = 0; i < pack.Animations[name].Frames.Count; i++)
+                    {
+                        var a = pack.Animations[name];
+                        uint[] own = a.Frames[i], f0 = without.Frame(a, i), f1 = with.Frame(a, i);
+                        int w = pack.CellW, seen = 0, all = 0;
+                        for (int q = 0; q < own.Length; q++)
+                        {
+                            if (own[q] >> 24 < 128 || !eyes.Contains(own[q] & 0xFFFFFF)) continue;
+                            // The eye itself and the forehead right over it.
+                            for (int k = 0; k <= 3; k++)
+                            {
+                                int p = q - k * pack.Scale * w;
+                                all++;
+                                if (f1[p + with.Room * w] == f0[p + without.Room * w]) seen++;
+                            }
+                        }
+                        // None while it blinks.
+                        Assert.True(seen >= all * .7, $"{pack.Id} {name} {i} {hat}: {seen} of {all} to be seen");
+                    }
+            }
+        }
+    }
 }

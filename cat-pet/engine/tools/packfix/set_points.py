@@ -1,13 +1,14 @@
 """Tells a sprite pack where the head and neck are in one animation, so hats and scarves sit right in poses the engine cannot read.
 Usage (from cat-pet/engine):
-  python3 -I tools/packfix/set_points.py <in.auracat> <out.auracat> <anim> <x,y,angle,neckx,necky> [<next frame> ...]
+  python3 -I tools/packfix/set_points.py <in.auracat> <out.auracat> <anim> <x,y,angle,neckx,necky[,neckangle]> [<next frame> ...]
 x,y = the spot between the ears, neckx,necky = the middle of the collar, in cell pixels; angle = the head's turn in degrees, clockwise.
+A head that looks up is turned more than its neck: neckangle is the neck's own turn (left out: the same as the head's).
 One point for every frame, or a single one for all of them. Check with: CatPet.Snapshots -- --outfits <dir> <out.auracat>"""
 import io, json, sys, zipfile
 
 src, dst, anim = sys.argv[1:4]
 pts = [[float(v) for v in a.split(',')] for a in sys.argv[4:]]
-if not pts or any(len(p) != 5 for p in pts): sys.exit('each frame needs five numbers: x,y,angle,neckx,necky')
+if not pts or any(len(p) not in (5, 6) for p in pts): sys.exit('each frame needs five or six numbers: x,y,angle,neckx,necky[,neckangle]')
 with zipfile.ZipFile(src) as z:
     entries = [(i.filename, z.read(i.filename)) for i in z.infolist()]
 files = dict(entries)

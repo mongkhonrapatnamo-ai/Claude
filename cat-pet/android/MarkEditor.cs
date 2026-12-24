@@ -234,14 +234,16 @@ sealed class MarkEditor : LinearLayout
                     Pinch(e, start: false);
                     return true;
                 case MotionEventActions.Move when _down:
-                    if (!_moved && Math.Abs(x - _x0) + Math.Abs(y - _y0) < 9 * _dp) return true;
+                    if (!_moved && !Far(x, y)) return true;
                     _moved = true;
                     for (int i = 0; i < e.HistorySize; i++) _path.Add(At(e.GetHistoricalX(i), e.GetHistoricalY(i)));
                     _path.Add(At(x, y));
                     break;
                 case MotionEventActions.Up when _down:
                     _down = false;
-                    if (_moved) Drawn(); else Tapped(At(x, y));
+                    // A quick stroke may come without any step in between.
+                    _moved |= Far(x, y);
+                    if (_moved) { _path.Add(At(x, y)); Drawn(); } else Tapped(At(x, y));
                     _path.Clear();
                     Refresh();
                     return true;
@@ -254,6 +256,9 @@ sealed class MarkEditor : LinearLayout
             Invalidate();
             return true;
         }
+
+        /// <summary>Too far from where the finger came down for a tap.</summary>
+        bool Far(float x, float y) => Math.Abs(x - _x0) + Math.Abs(y - _y0) >= 9 * _dp;
 
         void Pinch(MotionEvent e, bool start)
         {

@@ -355,11 +355,12 @@ public sealed class SnowWallpaper : WallpaperService
             if (w is not null)
             {
                 if (_o is { Christmas: true, Lights: true }) _scene.Lights(c, w, wide, _screen.Status / (double)_density);
-                _scene.Body(c, w, wide, _floor, high);
                 c.Save();
                 _scene.Look(c, view, wide);
                 _scene.Back(c, w, Layers.Furniture | Layers.Ground | (_o.FallingSnow ? Layers.Flakes : 0) | (ownCats ? Layers.Bowl | Layers.Rolled : 0));
                 c.Restore();
+                // Over the lower edge of the furniture, which stands a little deep.
+                _scene.Body(c, w, wide, _floor, high);
             }
             if (!_locked && _caps.Snow.Banks.Count > 0) Caps(c, wide);
             if (w is not null && ownCats)

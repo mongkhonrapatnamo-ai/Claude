@@ -19,9 +19,11 @@ static class Models
         new("kalamae-smooth", "Kalamae 3D", "กะละแม 3D", "Kalamae", "กะละแม", Resource.Drawable.model_kalamae),
         new("bualoy-3d", "Furry Bualoy", "บัวลอยขนฟู", "Bualoy", "บัวลอย", Resource.Drawable.model_furry),
         new("moji-ai", "Pixel cat", "แมวพิกเซล", "Cha Yen", "ชาเย็น", Resource.Drawable.model_pixel),
+        new("bualoy-pixel", "Pixel Bualoy", "บัวลอยพิกเซล", "Bualoy", "บัวลอย", Resource.Drawable.model_bualoy_pixel),
     ];
 
-    public static Entry Pixel => All[^1];
+    /// <summary>The one that was added to everybody's cats once.</summary>
+    public static Entry Pixel => All.First(e => e.Id == "moji-ai");
 
     static readonly ConcurrentDictionary<string, Task<ModelPack>> Packs = new();
 

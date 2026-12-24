@@ -207,7 +207,7 @@ sealed class Scene(float density) : IDisposable
         foreach (var bank in w.Snow.Banks)
         {
             if (bank.IsGround) continue;
-            double x = Goes(bank) ? bank.X - view : bank.X;
+            double x = Goes(bank) ? bank.X - view + Launcher.Off(view, width, Launcher.PageOf(bank.Id)) : bank.X;
             if (x > width || x + bank.Width < 0) continue;
             if (Goes(bank)) _plain.Alpha = (int)(255 * Clear);
             PutKept(c, "s:" + bank.Id, (bank, bank.Version, bank.Width), s => Sprites.Snow(bank, s), x, bank.Y);

@@ -65,6 +65,31 @@ public class HomePagesTests
         Assert.Equal(2, p.Page);
     }
 
+    // On the Galaxy A56 one page is 395.6 dp from the next, on a screen of 411.4; on Android's own home screen it is 11 more than the screen.
+    [Theory]
+    [InlineData(-15.8)]
+    [InlineData(10.8)]
+    public void Pages_need_not_be_as_far_apart_as_the_screen_is_wide(double gap)
+    {
+        var p = Three(0);
+        p.Gap = gap;
+        Assert.Equal(W + gap, p.Pitch, 6);
+        p.Press(0, 300, 400, 1); p.Move(290, 400, 1.01); p.Move(190, 400, 1.02);
+        Assert.Equal(100, p.At, 6);                                         // they go with the finger all the same
+        Assert.Equal(100 / (W + gap), p.Place, 6);
+        p.Release(190, 400, 1.03, -2000);
+        p.Step(3);
+        Assert.True(p.AtRest);
+        Assert.Equal((1, 1.0), (p.Page, Math.Round(p.Place, 6)));
+        Assert.Equal(W + gap, p.At, 6);
+        // Another width, or another gap: the page stays.
+        p.Resize(700); Assert.Equal((1, 1.0), (p.Page, Math.Round(p.Place, 6)));
+        p.Gap = 0; Assert.Equal(700, p.At, 6);
+        Assert.True(p.AtRest);
+        p.Go(2, 5); p.Step(7);
+        Assert.Equal(1400, p.At, 6);
+    }
+
     // Measured in a recording of a Galaxy A56 (30 pictures a second): how far a page was from its place, in pages, after it was let go.
     [Theory]
     [InlineData(0, .22, new[] { .17, .15, .12, .10, .07, .05, .04, .03, .02, .01 })]

@@ -13,7 +13,7 @@ using CatPet.Engine;
 
 namespace Mewander;
 
-/// <summary>The app's only page: the cats in their room, the button that lets them out, and all settings below.</summary>
+/// <summary>The app's only page: the cats in their room, the buttons that let them out and switch the snow on and off, and all settings below.</summary>
 [Activity(Name = "app.mewander.cat.MainActivity", Label = "@string/app_name", MainLauncher = true, Exported = true, LaunchMode = LaunchMode.SingleTask,
     WindowSoftInputMode = SoftInput.AdjustResize | SoftInput.StateHidden, ScreenOrientation = ScreenOrientation.Portrait,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize)]
@@ -27,7 +27,8 @@ public sealed class MainActivity : Activity
     Voice _voice = null!;
     Stage _stage = null!;
     LinearLayout _page = null!, _cats = null!, _help = null!;
-    Button _go = null!;
+    Button _go = null!, _snow = null!;
+    Switch? _snowToo;
     ScrollView _scroll = null!;
     int _cat;
     bool _waiting, _building;
@@ -131,7 +132,17 @@ public sealed class MainActivity : Activity
         _stage.Tapped += () => Toys(playing is not null);
         toys.Chosen += what => { toys.Playing = playing = _stage.Toy(what); Toys(playing is not null); };
         _go = _ui.Button("", true, () => { if (Home.IsOut) CatService.Stop(this); else LetOut(); });
-        root.AddView(_go, _ui.Wide(12, _ui.Dp(54)));
+        // Each for itself: it may snow without cats, and the cats may walk without snow.
+        _snow = _ui.Button("", false, () => { _o.Snow = !_o.Snow; Save(); });
+        var two = new LinearLayout(this);
+        two.AddView(_go, new LinearLayout.LayoutParams(0, _ui.Dp(54), 1.6f));
+        two.AddView(_snow, new LinearLayout.LayoutParams(0, _ui.Dp(54), 1) { LeftMargin = _ui.Dp(10) });
+        foreach (var b in new[] { _go, _snow })
+        {
+            b.SetMaxLines(1); b.SetPadding(_ui.Dp(12), 0, _ui.Dp(12), 0);
+            b.SetAutoSizeTextTypeUniformWithConfiguration(11, 17, 1, (int)Android.Util.ComplexUnitType.Sp);
+        }
+        root.AddView(two, _ui.Wide(12));
 
         _scroll = new ScrollView(this) { VerticalScrollBarEnabled = false };
         _page = _ui.Column();
@@ -183,6 +194,10 @@ public sealed class MainActivity : Activity
     void ShowState()
     {
         _go.Text = Home.IsOut ? Lang.T("Bring them home", "เรียกแมวกลับเข้าแอป") : Lang.T("Let the cats out", "ปล่อยแมวออกมาเดินเล่น");
+        _snow.Text = _o.Snow ? Lang.T("Snow off", "ปิดหิมะ") : Lang.T("Snow on", "เปิดหิมะ");
+        _snow.ContentDescription = _o.Snow ? Lang.T("It is snowing. Turn all snow off", "หิมะเปิดอยู่ แตะเพื่อปิดหิมะทั้งหมด") : Lang.T("All snow is off. Turn it on", "หิมะปิดอยู่ แตะเพื่อเปิด");
+        _ui.Fill(_snow, _o.Snow, Resource.Drawable.ic_snow);
+        if (_snowToo is { } too && too.Checked != _o.Snow) too.Checked = _o.Snow;
         _help.RemoveAllViews();
         if (CatService.Allowed(this)) return;
         var card = _ui.Column();
@@ -276,11 +291,15 @@ public sealed class MainActivity : Activity
     void Christmas()
     {
         var s = _ui.Section(_page, Lang.T("Christmas and snow", "คริสต์มาสและหิมะ"));
-        Switch snow = null!;
         _ui.Toggle(s, Lang.T("Christmas theme", "ธีมคริสต์มาส"), Lang.T("Snow to wade through, a tree, a present and warm hats", "หิมะให้เดินลุย ต้นคริสต์มาส ของขวัญ และหมวกอุ่น ๆ"),
-            _o.Christmas, v => { _o.Christmas = v; Save(); ShowCats(); snow.Checked = _o.Snow; });
+            _o.Christmas, v => { _o.Christmas = v; Save(); ShowCats(); });
         // It goes along with the theme until it is set by itself.
-        snow = _ui.Toggle(s, Lang.T("Snow", "หิมะ"), Lang.T("Stays when the theme is off, if you like", "เปิดไว้อย่างเดียวได้ แม้ปิดธีมคริสต์มาส"), _o.Snow, v => { if (v == _o.Snow) return; _o.Snow = v; Save(); });
+        _snowToo = _ui.Toggle(s, Lang.T("All snow", "หิมะทั้งหมด"), Lang.T("Falling, on the ground, on the icons, and the ice. The same as the button at the top.", "หิมะตก หิมะบนพื้น บนไอคอน และน้ำแข็งขอบจอ เหมือนปุ่มข้างบน"),
+            _o.Snow, v => { if (v == _o.Snow) return; _o.Snow = v; Save(); });
+        _ui.Chip(_ui.Strip(s, 2), Lang.T("+ Snow button in the pull-down panel", "+ ปุ่มหิมะในแถบที่ปัดลงมา"), false, () =>
+        {
+            if (!SnowTile.Offer(this)) Toast.MakeText(this, Lang.T("Pull the panel down twice, tap the pencil, and drag “Mewander snow” into it.", "ปัดแถบด้านบนลงมาสองครั้ง แตะรูปดินสอ แล้วลาก “หิมะ Mewander” เข้าไป"), ToastLength.Long)!.Show();
+        });
         Where(s, () => _o.SnowAlways, v => _o.SnowAlways = v);
         _ui.Toggle(s, Lang.T("Falling snow", "หิมะตก"), Lang.T("Over the whole screen", "ตกทั่วทั้งจอ"), _o.FallingSnow, v => { _o.FallingSnow = v; Save(); });
         Where(s, () => _o.FlakesAlways, v => _o.FlakesAlways = v);
@@ -376,7 +395,7 @@ public sealed class MainActivity : Activity
         void Line(bool good, string yes, string no) => s.AddView(_ui.Text(good ? "✓  " + yes : "✗  " + no, 14, good ? _ui.Teal : _ui.Warn, bold: !good), _ui.Wide(6));
         Line(home, Lang.T("Snowy wallpaper on the home screen", "วอลเปเปอร์หิมะอยู่บนหน้าจอหลักแล้ว"), Lang.T("Snowy wallpaper not on the home screen yet: step 1", "ยังไม่ได้ตั้งวอลเปเปอร์หิมะบนหน้าจอหลัก ทำข้อ 1"));
         Line(marked > 0, Lang.T($"Icons marked on {marked} of {_o.Pages.Count} pages", $"วาดตำแหน่งไอคอนแล้ว {marked} จาก {_o.Pages.Count} หน้า"), Lang.T("Icons not marked yet: step 2", "ยังไม่ได้วาดตำแหน่งไอคอน ทำข้อ 2"));
-        if (!_o.Snow) Line(false, "", Lang.T("Snow is switched off (Christmas and snow)", "ปิดหิมะอยู่ เปิดได้ที่หัวข้อคริสต์มาสและหิมะ"));
+        if (!_o.Snow) Line(false, "", Lang.T("Snow is switched off: button at the top of this page", "ปิดหิมะอยู่ เปิดได้ที่ปุ่มบนสุดของหน้านี้"));
         if (!_o.OnIcons) Line(false, "", Lang.T("Snow on icons is switched off, see below", "ปิดหิมะบนไอคอนอยู่ เปิดได้ข้างล่าง"));
         if (home) Line(locked, Lang.T("Snowy wallpaper on the lock screen", "วอลเปเปอร์หิมะอยู่บนหน้าล็อกแล้ว"), Lang.T("Not on the lock screen: set it again and choose both screens", "หน้าล็อกยังไม่มี ตั้งอีกครั้งแล้วเลือกทั้งสองหน้าจอ"));
 
@@ -415,6 +434,16 @@ public sealed class MainActivity : Activity
             if (Diary.Any && GetSystemService(ClipboardService) is Android.Content.ClipboardManager board) board.PrimaryClip = ClipData.NewPlainText("Mewander", Diary.Text(this));
             Toast.MakeText(this, Diary.Any ? Lang.T("Copied", "คัดลอกแล้ว") : Lang.T("Nothing yet. Swipe on the home screen first.", "ยังไม่มีบันทึก ไปปัดหน้าจอหลักก่อน"), ToastLength.Short)!.Show();
         });
+        Apart(s);
+    }
+
+    /// <summary>For home screens whose pages are further apart, or closer together, than is known.</summary>
+    void Apart(LinearLayout s)
+    {
+        _ui.Label(s, Lang.T("Does the snow of the next page come in beside its icons while you swipe, and fit only when the page stands still? Then change this a little.",
+            "ตอนกำลังปัด หิมะของหน้าถัดไปเยื้องจากไอคอน แล้วค่อยตรงตอนหยุดหรือเปล่า ถ้าใช่ ให้เลื่อนตรงนี้ทีละนิด"), 14);
+        _ui.Slider(s, Lang.T("Distance between pages", "ระยะระหว่างหน้า"), -30, 30, (int)Math.Round(Launcher.Gap(_o)),
+            v => (v > 0 ? "+" : "") + v + (_o.PageGap is null && v == (int)Math.Round(Launcher.Gap(_o)) ? Lang.T(" (usual)", " (ค่าของเครื่องนี้)") : ""), v => { _o.PageGap = v; Save(); });
     }
 
     bool OfferPaper()

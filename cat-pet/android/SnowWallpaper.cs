@@ -274,8 +274,8 @@ public sealed class SnowWallpaper : WallpaperService
             if (!_stale && Math.Abs(floor - _floor) < .5) return;
             bool moved = Math.Abs(floor - _floor) >= .5 || _frost.Columns != (int)Math.Ceiling(wide / Frost.Block);
             _floor = floor;
-            if (moved) { bool was = _frost.Any; _frost.SetScreen(wide, floor, _screen.Status / (double)_density); if (!was && _o.Ice) _frost.Lay(); }
-            _frost.On = _o.Ice;
+            if (moved) { bool was = _frost.Any; _frost.SetScreen(wide, floor, _screen.Status / (double)_density); if (!was && _o.Icy) _frost.Lay(); }
+            _frost.On = _o.Icy;
             if (_stale)
             {
                 _stale = false;

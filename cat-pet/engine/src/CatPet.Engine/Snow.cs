@@ -545,6 +545,16 @@ public sealed class SnowField
         }
     }
 
+    /// <summary>
+    /// Snow that is <see cref="Settled"/> goes with its surface at once, and none is shaken off: on a phone all icons move when a page is turned.
+    /// </summary>
+    internal void Carry()
+    {
+        if (!Settled) return;
+        foreach (var b in _banks.Values)
+            if (!b.IsGround && _w.FindSpan(b.Id) is { } s && Math.Abs(s.LineX1 - s.LineX0 - b.Width) < .5) { b.X = s.LineX0; b.Y = s.Crest; }
+    }
+
     void Spill(SnowBank b, double part)
     {
         if (_w.ReducedMotion || b.MaxDepth < 1.5) return;

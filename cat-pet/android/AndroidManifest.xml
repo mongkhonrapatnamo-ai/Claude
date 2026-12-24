@@ -21,6 +21,12 @@
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Pet cats that walk over other apps until the user puts them away" />
     </service>
     <service android:name="app.mewander.cat.MarkService" android:exported="false" android:foregroundServiceType="mediaProjection" />
+    <service android:name="app.mewander.cat.SnowTile" android:exported="true" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:label="@string/snow_tile" android:icon="@drawable/ic_snow">
+      <intent-filter>
+        <action android:name="android.service.quicksettings.action.QS_TILE" />
+      </intent-filter>
+      <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+    </service>
     <service android:name="app.mewander.cat.SnowWallpaper" android:exported="true" android:permission="android.permission.BIND_WALLPAPER" android:label="@string/wallpaper_name">
       <intent-filter>
         <action android:name="android.service.wallpaper.WallpaperService" />

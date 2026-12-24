@@ -59,9 +59,11 @@ sealed class HomeWorld(CatWorld w, Options o)
             (_onPages, _low) = on ? Launcher.Icons(o, _pages, _wide, _high) : ([], []);
             w.Climbs = _onPages.Count + _low.Count > 0;
         }
-        else if (!moved || _low.Count == 0) return;
+        else if (!moved) return;
         // The lowest row stays on the screen while the pages move under it.
-        w.SetSurfaces(_onPages.Concat(_low.Select(s => s with { X0 = s.X0 + _view, X1 = s.X1 + _view })));
+        w.SetSurfaces(_onPages.Select(s => Shifted(s, Launcher.Off(_view, _wide, Launcher.PageOf(s.Id)))).Concat(_low.Select(s => Shifted(s, _view))));
+
+        static CatPet.Engine.Surface Shifted(CatPet.Engine.Surface s, double by) => by == 0 ? s : s with { X0 = s.X0 + by, X1 = s.X1 + by };
     }
 
     void Screens(bool one)

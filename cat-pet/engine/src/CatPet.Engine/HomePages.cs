@@ -20,8 +20,32 @@ public sealed class HomePages
     public int Count { get => _count; set { _count = Math.Max(1, value); if (Page >= _count) Set(_count - 1); } }
     int _count = 1;
 
-    /// <summary>How far one page is from the next: the width of the screen.</summary>
+    /// <summary>The width of the screen.</summary>
     public double Width { get; private set; } = 360;
+
+    /// <summary>
+    /// How much further one page is from the next than the screen is wide. More than 0: there is a gap between them, as on Android's own home
+    /// screen. Less than 0: their edges lie over one another, as on Samsung's. It is seen only while they move.
+    /// </summary>
+    public double Gap
+    {
+        get => _gap;
+        set
+        {
+            if (value == _gap || !double.IsFinite(value) || Width + value < Width / 2) return;
+            double k = (Width + value) / Pitch;
+            (_raw, _from, _to, _gap) = (_raw * k, _from * k, _to * k, value);
+        }
+    }
+    double _gap;
+
+    /// <summary>How far one page is from the next.</summary>
+    public double Pitch => Width + _gap;
+    /// <summary>The width of a page itself. Where pages lie over one another, each keeps as much free at both sides.</summary>
+    double Own => Width + 2 * Math.Min(0, _gap);
+
+    /// <summary>Where the screen is in the row of pages: 1.5 = half way from the second page to the third.</summary>
+    public double Place => At / Pitch;
 
     /// <summary>The page in front. While the pages glide it is the one they glide to.</summary>
     public int Page { get; private set; }
@@ -35,7 +59,7 @@ public sealed class HomePages
     public double At => Math.Clamp(_raw, 0, Last);
     /// <summary>How far a finger pulls beyond the first page (less than 0) or the last one.</summary>
     public double Pull => _raw - At;
-    double Last => (Count - 1) * Width;
+    double Last => (Count - 1) * Pitch;
 
     /// <summary>A finger is on the home screen; it moves the pages.</summary>
     public bool Down => _down;
@@ -44,7 +68,7 @@ public sealed class HomePages
     public bool Stayed => _stayed;
     public bool Gliding => _glide;
     /// <summary>All pages are in their places.</summary>
-    public bool AtRest => !_glide && !Dragged && Math.Abs(_raw - Page * Width) < .5;
+    public bool AtRest => !_glide && !Dragged && Math.Abs(_raw - Page * Pitch) < .5;
     /// <summary>How fast <see cref="At"/> grows (dp per second).</summary>
     public double Speed => Pull == 0 ? _speed : 0;
 
@@ -52,7 +76,7 @@ public sealed class HomePages
     public void Set(int page)
     {
         Page = Math.Clamp(page, 0, Count - 1);
-        _raw = Page * Width; _glide = _drag = false; _speed = 0;
+        _raw = Page * Pitch; _glide = _drag = false; _speed = 0;
     }
 
     /// <summary>The pages glide to this one, as with the home button.</summary>
@@ -62,7 +86,7 @@ public sealed class HomePages
     public void Resize(double width)
     {
         if (width == Width || width <= 0) return;
-        double k = width / Width;
+        double k = (width + _gap) / Pitch;
         (_raw, _from, _to, Width) = (_raw * k, _from * k, _to * k, width);
     }
 
@@ -133,9 +157,9 @@ public sealed class HomePages
         if (!_drag) return 0;
         _drag = false;
         double gone = x - _x0;
-        bool flick = _moved > Slop * 2 && Math.Abs(speed) > Flick, far = Math.Abs(gone) > Width * Far;
+        bool flick = _moved > Slop * 2 && Math.Abs(speed) > Flick, far = Math.Abs(gone) > Own * Far;
         // Pulled far to one side and flicked to the other: back to where it was.
-        bool back = flick && Math.Abs(gone) > Width * TooFar && Math.Sign(speed) != Math.Sign(gone);
+        bool back = flick && Math.Abs(gone) > Own * TooFar && Math.Sign(speed) != Math.Sign(gone);
         int was = Page, by = 0;
         if (flick) by = back ? 0 : speed > 0 ? -1 : 1; else if (far) by = gone > 0 ? -1 : 1;
         int to = Page + by;
@@ -143,7 +167,7 @@ public sealed class HomePages
         double time = Settle;
         if (Math.Abs(speed) >= Slow)
         {
-            double half = Width / 2, way = Math.Min(1, Math.Abs(to * Width - _raw) / Width), dist = half + half * Math.Sin((way - .5) * .3 * Math.PI / 2);
+            double half = Width / 2, way = Math.Min(1, Math.Abs(to * Pitch - _raw) / Width), dist = half + half * Math.Sin((way - .5) * .3 * Math.PI / 2);
             time = 4 * dist / Math.Max(Least, Math.Abs(speed));
         }
         Snap(to, time, t);
@@ -158,12 +182,12 @@ public sealed class HomePages
         if (_drag) { _drag = false; Snap(Nearest, Settle, t); }
     }
 
-    int Nearest => Math.Clamp((int)Math.Round(_raw / Width), 0, Count - 1);
+    int Nearest => Math.Clamp((int)Math.Round(_raw / Pitch), 0, Count - 1);
 
     void Snap(int page, double time, double t)
     {
         Page = page;
-        (_from, _to, _start, _long, _glide) = (_raw, page * Width, t, time, true);
+        (_from, _to, _start, _long, _glide) = (_raw, page * Pitch, t, time, true);
         (_seen, _t) = (_raw, t);
         if (Math.Abs(_from - _to) < .5) { _raw = _to; _glide = false; _speed = 0; }
     }

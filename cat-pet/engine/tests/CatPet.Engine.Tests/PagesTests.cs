@@ -246,6 +246,28 @@ public class PagesTests
         Assert.True(w.Snow.Banks.Single().DepthAt(3.9 * 891) > 3);      // it has snowed on the new part too
     }
 
+    /// <summary>The lowest row of icons stays on the screen, so in the world it runs along with the view, as fast as a page is turned.</summary>
+    [Fact]
+    public void Snow_stays_on_icons_that_move_with_the_view()
+    {
+        var w = Home(2, cats: 0);
+        void Row(double view) => w.SetSurfaces([new("dock:0", SurfaceKind.Widget, view + 40, view + 100, 700)]);
+        Row(0);
+        w.Snow.On = true; w.Snow.Settled = true; w.Snow.Caps = SnowCaps.Front; w.Snow.Lay();
+        for (int i = 0; i < 40; i++) w.Step(.05);
+        var row = w.Snow.Banks.Single(b => b.Id == "dock:0");
+        double deep = row.MaxDepth;
+        Assert.True(deep > 3);
+        for (int i = 1; i <= 8; i++)
+        {
+            Row(i * 45);
+            Assert.Equal(i * 45 + 40, row.X, 3);                            // at once, before the next step
+            if (i % 2 == 0) w.Step(.03);
+        }
+        Assert.Equal(deep, row.MaxDepth, 2);
+        Assert.Empty(w.Particles);
+    }
+
     /// <summary>The look of the snow is changed in the app, while the home screen with its snow is put away.</summary>
     [Fact]
     public void Snow_that_is_put_away_changes_its_look_and_melts_like_the_rest()

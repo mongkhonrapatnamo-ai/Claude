@@ -115,6 +115,18 @@ sealed class Ui(Context c, bool? dark = null)
         return b;
     }
 
+    /// <summary>Shows on a button whether something is on, with its sign.</summary>
+    public void Fill(Button b, bool on, int sign)
+    {
+        var text = on ? OnTeal : Teal;
+        b.SetTextColor(text);
+        b.Background = Round(on ? Teal : Soft, 26, press: true);
+        var d = c.GetDrawable(sign)!.Mutate();
+        d.SetTint(text); d.SetBounds(0, 0, Dp(22), Dp(22));
+        b.SetCompoundDrawablesRelative(d, null, null, null);
+        b.CompoundDrawablePadding = Dp(4);
+    }
+
     /// <summary>A row that scrolls sideways.</summary>
     public LinearLayout Strip(LinearLayout to, int top = 8)
     {

@@ -22,7 +22,22 @@ static class Launcher
 
     /// <summary>The page in front (0 = the first), and how far the pages are from their place while they move (dp, more = to the right).</summary>
     public static int Page => _pages.Page;
-    public static double Slide => _pages.Page * _pages.Width - _pages.At;
+    public static double Slide => _pages.Page * _pages.Pitch - _pages.At;
+
+    /// <summary>
+    /// How much further apart the pages are than the screen is wide (dp), unless the user has set it. On Samsung's home screen they lie over
+    /// one another a little: measured on a Galaxy A56. Others are not known.
+    /// </summary>
+    public static double Gap(Options o) => o.PageGap ?? (string.Equals(Build.Manufacturer, "samsung", StringComparison.OrdinalIgnoreCase) ? -15.6 : 0);
+
+    /// <summary>
+    /// The world of the cats has its pages side by side, each as wide as the screen. So while the pages move, their icons are not quite where
+    /// they are in it, but this much further to the right, seen from <paramref name="view"/>.
+    /// </summary>
+    public static double Off(double view, double wide, int page) => page < 0 || _pages.Gap == 0 ? 0 : -_pages.Gap * Math.Clamp(view / wide - page, -1, 1);
+
+    /// <summary>The page of a surface or its snow (see <see cref="Icons"/>); less than 0 = it is on none.</summary>
+    public static int PageOf(string id) => id.Length > 2 && id[0] == 'p' && id.IndexOf(':') is > 1 and var end && int.TryParse(id.AsSpan(1, end - 1), out int page) ? page : -1;
 
     /// <summary>The pages move, with a finger or on their way to their place.</summary>
     public static bool Moving => _pages.Dragged || _pages.Gliding;
@@ -97,8 +112,8 @@ static class Launcher
     public static double View(double width, double ahead = 0)
     {
         double at = _pages.At;
-        if (ahead > 0 && _pages.Dragged) at = Math.Clamp(at + _pages.Speed * ahead, 0, (_pages.Count - 1) * _pages.Width);
-        return at * width / _pages.Width;
+        if (ahead > 0 && _pages.Dragged) at = Math.Clamp(at + _pages.Speed * ahead, 0, (_pages.Count - 1) * _pages.Pitch);
+        return at / _pages.Pitch * width;
     }
 
     /// <summary>The home button was pressed, or the home screen came back.</summary>
@@ -212,7 +227,7 @@ static class Launcher
         double Y(int finger) => e.GetY(finger) / density;
         double Span() { double dx = X(0) - X(1), dy = Y(0) - Y(1); return Math.Sqrt(dx * dx + dy * dy); }
         if (!_tells) _pages.Count = Marking ? Options.MaxPages : o.Pages.Count;
-        _pages.Resize(width);
+        _pages.Resize(width); _pages.Gap = Gap(o);
         if (e.ActionMasked != MotionEventActions.Move || Now - _wrote > .03) { _wrote = Now; Diary.Note(e.ActionMasked.ToString(), X(i), Y(i), e.PointerCount); }
         switch (e.ActionMasked)
         {

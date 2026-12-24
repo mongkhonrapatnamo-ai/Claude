@@ -190,6 +190,7 @@ public sealed partial class CatWorld
         }
         foreach (var t in _toys)
             if (t.On is { IsGround: false } on) t.On = Plat(on.Id);
+        Snow.Carry();
     }
 
     void RebuildGrounds()

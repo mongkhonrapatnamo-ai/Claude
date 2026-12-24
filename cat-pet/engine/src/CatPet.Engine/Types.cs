@@ -48,7 +48,15 @@ public enum SurfaceKind
 /// A horizontal edge a cat can stand on, in world units (DIPs, y down). <paramref name="Id"/> must stay the same while the
 /// surface exists (for a window, use its HWND): cats standing on it then move with it, and fall when it goes away.
 /// </summary>
-public sealed record Surface(string Id, SurfaceKind Kind, double X0, double X1, double Y, int Monitor = 0);
+public sealed record Surface(string Id, SurfaceKind Kind, double X0, double X1, double Y, int Monitor = 0)
+{
+    /// <summary>
+    /// For an edge that is not level, such as that of a round icon: how far it lies below Y at evenly spaced places from
+    /// X0 to X1, the ends included. Snow follows it and gets thin where it is steep; cats stand where it is level enough. Null = it is level.
+    /// Give the same array again while the shape stays the same.
+    /// </summary>
+    public float[]? Edge { get; init; }
+}
 
 /// <summary>One monitor, in world units. The ground is the bottom of <paramref name="WorkArea"/>.</summary>
 public sealed record ScreenArea(int Index, RectD Bounds, RectD WorkArea);
@@ -297,4 +305,50 @@ internal sealed class Span
     public int Level;
     public bool IsGround => Kind == SurfaceKind.Ground;
     public double Width => EdgeX1 - EdgeX0;
+
+    /// <summary>The whole edge of a surface that is not level (<see cref="Surface.Edge"/>); the places above are then those of the stretch a cat can stand on.</summary>
+    public float[]? Edge;
+    double _line0, _line1, _crest;
+    public double LineX0 => Edge is null ? EdgeX0 : _line0;
+    public double LineX1 => Edge is null ? EdgeX1 : _line1;
+    /// <summary>Its highest point; <see cref="Edge"/> counts down from here.</summary>
+    public double Crest => Edge is null ? Y : _crest;
+    /// <summary>Nowhere level enough to stand on: only snow lies there.</summary>
+    public bool Bare;
+
+    /// <summary>The height of the edge at x.</summary>
+    public double At(double x) => Edge is null ? Y : _crest + Run(Edge, _line0, _line1, x);
+
+    /// <summary>A value between those given at evenly spaced places from x0 to x1.</summary>
+    internal static double Run(float[] v, double x0, double x1, double x)
+    {
+        double u = M.Clamp((x - x0) / Math.Max(1e-9, x1 - x0), 0, 1) * (v.Length - 1);
+        int i = Math.Min((int)u, v.Length - 2);
+        return v[i] + (v[i + 1] - v[i]) * (u - i);
+    }
+
+    /// <summary>Takes over an edge that is not level, and finds the widest stretch of it on which a cat can stand.</summary>
+    public void Shape(float[] edge, double x0, double x1, double y)
+    {
+        const double Steep = .5, Reach = 3, Least = 20;
+        (Edge, _line0, _line1, _crest) = (edge, x0, x1, y);
+        double best = 0, from = double.NaN, a = 0, b = 0;
+        for (double x = x0; ; x = Math.Min(x + 1, x1))
+        {
+            double l = Math.Max(x0, x - Reach), r = Math.Min(x1, x + Reach);
+            bool level = Math.Abs(Run(edge, x0, x1, r) - Run(edge, x0, x1, l)) <= Steep * (r - l);
+            if (level && double.IsNaN(from)) from = x;
+            if (!double.IsNaN(from) && (!level || x >= x1))
+            {
+                if (x - from > best) (best, a, b) = (x - from, from, x);
+                from = double.NaN;
+            }
+            if (x >= x1) break;
+        }
+        Bare = best < Least;
+        // Where an edge simply ends, a cat keeps the same distance from there as on any other.
+        X0 = a <= x0 ? a + 6 : a; X1 = b >= x1 ? b - 6 : b;
+        EdgeX0 = Math.Max(x0, X0 - 8); EdgeX1 = Math.Min(x1, X1 + 8);
+        Y = At((X0 + X1) / 2);
+    }
 }

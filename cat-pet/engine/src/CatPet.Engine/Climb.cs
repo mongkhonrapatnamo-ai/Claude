@@ -194,7 +194,7 @@ public sealed partial class CatWorld
 
     /// <summary>Where the anchor is when the climb turns into the pose that goes over the edge.</summary>
     static double Change(ClimbFit f, Ascent a, Span ledge, double u) =>
-        ledge.Y + (a.Back ? f.BackLedge + Math.Max(0, f.BackFrom) : f.UpLedge + Math.Max(0, f.UpFrom)) * u;
+        ledge.At(M.Clamp(a.X, ledge.X0, ledge.X1)) + (a.Back ? f.BackLedge + Math.Max(0, f.BackFrom) : f.UpLedge + Math.Max(0, f.UpFrom)) * u;
 
     Ascent? PickClimb(Cat c)
     {
@@ -302,7 +302,7 @@ public sealed partial class CatWorld
                 OverEdge(c, a, f, ledge, u);
                 if (a.T < a.Wait) return;
                 c.Wall = null; c.PlatformId = ledge.Id;
-                c.X = M.Clamp(c.X, ledge.X0, ledge.X1); c.Y = ledge.Y;
+                c.X = M.Clamp(c.X, ledge.X0, ledge.X1); c.Y = ledge.At(c.X);
                 Snow.Land(c, ledge, 260);
                 c.After = Pick(CatState.Sit, CatState.Idle, CatState.Groom, CatState.Loaf);
                 Next(c);
@@ -315,7 +315,7 @@ public sealed partial class CatWorld
     static void OverEdge(Cat c, Ascent a, ClimbFit f, Span ledge, double u)
     {
         c.X = a.Back ? a.X : a.X - a.Dir * f.UpWall * u;
-        c.Y = ledge.Y + (a.Back ? f.BackLedge : f.UpLedge) * u;
+        c.Y = ledge.At(M.Clamp(a.X, ledge.X0, ledge.X1)) + (a.Back ? f.BackLedge : f.UpLedge) * u;
     }
 
     static double OverTime(Cat c, Ascent a) =>

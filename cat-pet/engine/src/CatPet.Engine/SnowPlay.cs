@@ -32,7 +32,8 @@ public sealed partial class CatWorld
             if (x < b.X || x > b.X + b.Width) continue;
             // A finger is wide, and may start on a bare patch.
             double h = isTouch && b.IsGround ? Math.Max(b.DepthAt(x), b.Deep * .7) + 12 : b.DepthAt(x) + 3;
-            if (h > 5 && y > b.Y - h && y < b.Y + (isTouch && b.IsGround ? 44 : 3)) return b;
+            double line = b.LineAt(x);
+            if (h > 5 && y > line - h && y < line + (isTouch && b.IsGround ? 44 : 3)) return b;
         }
         return null;
     }
@@ -50,11 +51,11 @@ public sealed partial class CatWorld
         double took = Snow.Take(b, Math.Min(w.X, nx) - 5 * _scale, Math.Max(w.X, nx) + 5 * _scale);
         w.Area += took * kept * Packed;
         w.X = nx; w.T = t;
-        if (took > 0) Flurry(nx, b.Y - 6, (int)M.Clamp(1 + took * (1.2 - kept) / 45, 1, 7), Math.Sign(dx) * Math.Min(30 + speed * .1, 170), 60 + Math.Min(speed * .06, 90), .9);
+        if (took > 0) Flurry(nx, b.LineAt(nx) - 6, (int)M.Clamp(1 + took * (1.2 - kept) / 45, 1, 7), Math.Sign(dx) * Math.Min(30 + speed * .1, 170), 60 + Math.Min(speed * .06, 90), .9);
         double r = Math.Sqrt(w.Area / Math.PI);
         if (r < Seed * _scale) return;
         // Enough for a ball: from here on the pointer holds that.
-        var ball = new Toy(ToyKind.Snowball, _nextToy++) { R = r, X = nx, Y = b.Y - r, IsHeld = true, Look = (int)Snow.Style, Px = 3 * _scale };
+        var ball = new Toy(ToyKind.Snowball, _nextToy++) { R = r, X = nx, Y = b.LineAt(nx) - r, IsHeld = true, Look = (int)Snow.Style, Px = 3 * _scale };
         _toys.Add(ball);
         _wipe = null;
         _toyDrag = new ToyDragInfo { Toy = ball, Sx = x, Sy = y, T0 = Time };
@@ -102,13 +103,13 @@ public sealed partial class CatWorld
         }
         s.Onto = null;
         // Low down it is pushed along the ground and picks up snow; higher up it is carried.
-        if (Snow.Banks.FirstOrDefault(b => nx >= b.X && nx <= b.X + b.Width && y > b.Y - 2.2 * s.R - 12 && y < b.Y + (b.IsGround ? 1e4 : 12)) is { } snow)
+        if (Snow.Banks.FirstOrDefault(b => nx >= b.X && nx <= b.X + b.Width && y > b.LineAt(nx) - 2.2 * s.R - 12 && y < b.LineAt(nx) + (b.IsGround ? 1e4 : 12)) is { } snow)
         {
             double took = Snow.Take(snow, Math.Min(ox, nx) - s.R * .4, Math.Max(ox, nx) + s.R * .4);
             Grow(s, took);
             s.Angle += (nx - ox) / s.R;
-            (s.X, s.Y) = (nx, snow.Y - s.R);
-            if (took > 20) Flurry(nx + Math.Sign(nx - ox) * s.R, snow.Y - 5, 2, Math.Sign(nx - ox) * 50, 55, .7);
+            (s.X, s.Y) = (nx, snow.LineAt(nx) - s.R);
+            if (took > 20) Flurry(nx + Math.Sign(nx - ox) * s.R, snow.LineAt(nx) - 5, 2, Math.Sign(nx - ox) * 50, 55, .7);
             return;
         }
         (s.X, s.Y) = (nx, M.Clamp(y, Top + s.R, GroundAt(nx).Y - s.R));

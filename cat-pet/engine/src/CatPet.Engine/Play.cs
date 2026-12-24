@@ -148,10 +148,10 @@ public sealed partial class CatWorld
         {
             Span? best = null;
             foreach (var s in _all)
-                if (py + t.R <= s.Y + 2 && t.Y + t.R >= s.Y && t.X > s.X0 - 2 && t.X < s.X1 + 2 && (best is null || s.Y < best.Y)) best = s;
+                if (py + t.R <= s.At(t.X - t.Vx * dt) + 2 && t.Y + t.R >= s.At(t.X) && t.X > s.X0 - 2 && t.X < s.X1 + 2 && (best is null || s.Y < best.Y)) best = s;
             if (best is not null)
             {
-                t.Y = best.Y - t.R;
+                t.Y = best.At(t.X) - t.R;
                 t.Vy = t.Kind switch
                 {
                     ToyKind.Ball => t.Vy > 60 ? -t.Vy * (t == _ptr ? .5 : .72) : 0,

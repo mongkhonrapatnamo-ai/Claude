@@ -13,6 +13,7 @@ if (args.Length > 0 && args[0] == "--outfits") { OutfitTool.Write(args[1], args[
 if (args.Length > 0 && args[0] == "--xmas-art") { XmasArt.Write(args[1], args[2]); return; }
 if (args.Length > 0 && args[0] == "--home-scene") { HomeScene.Write(args[1], args[2], double.Parse(args[3], System.Globalization.CultureInfo.InvariantCulture), args[4], args.Length > 5 ? int.Parse(args[5]) : 5, args.Length > 6 ? args[6] : "both"); return; }
 if (args.Length > 0 && args[0] == "--pages-scene") { PagesScene.Write(args[1], args[2], double.Parse(args[3], System.Globalization.CultureInfo.InvariantCulture), args[4], args[5], args.Length > 6 ? int.Parse(args[6]) : 5, args.Length > 7 ? int.Parse(args[7]) : 8); return; }
+if (args.Length > 0 && args[0] == "--marks-scene") { MarksScene.Write(args[1], args[2], double.Parse(args[3], System.Globalization.CultureInfo.InvariantCulture), args[4]); return; }
 if (args.Length > 0 && args[0] == "--snow-desk") { SnowDesk.Write(args[1], args[2], double.Parse(args[3], System.Globalization.CultureInfo.InvariantCulture), args[4], args.Length > 5 ? int.Parse(args[5]) : SnowField.Usual); return; }
 if (args.Length > 0 && args[0] == "--xmas") { XmasScene.Write(args[1], args[2], args.Length > 3 ? args[3] : null); return; }
 if (args.Length > 0 && args[0] == "--mischief") { MischiefScene.Write(args[1], args[2], args[3]); return; }

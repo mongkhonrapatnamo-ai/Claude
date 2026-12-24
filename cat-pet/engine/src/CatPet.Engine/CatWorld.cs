@@ -130,7 +130,7 @@ public sealed partial class CatWorld
         c.InBox = c.IntoBox = null;
         if (surfaceId is not null && Plat(surfaceId) is { } s)
         {
-            c.PlatformId = s.Id; c.X = M.Clamp(x, s.X0, s.X1); c.Y = s.Y;
+            c.PlatformId = s.Id; c.X = M.Clamp(x, s.X0, s.X1); c.Y = s.At(c.X);
         }
         else
         {
@@ -168,7 +168,15 @@ public sealed partial class CatWorld
             if (!double.IsFinite(s.X0) || !double.IsFinite(s.X1) || !double.IsFinite(s.Y)) continue;
             double x0 = Math.Min(s.X0, s.X1), x1 = Math.Max(s.X0, s.X1);
             if (s.Kind == SurfaceKind.Ground) { grounds.Add(s with { X0 = x0, X1 = x1 }); continue; }
-            if (x1 - x0 < 40 || string.IsNullOrEmpty(s.Id)) continue;
+            if (string.IsNullOrEmpty(s.Id)) continue;
+            if (s.Edge is { Length: > 1 } edge && x1 - x0 >= 12)
+            {
+                var shaped = new Span { Id = s.Id, Kind = s.Kind, Monitor = s.Monitor };
+                shaped.Shape(edge, x0, x1, s.Y);
+                _plats[s.Id] = shaped;
+                continue;
+            }
+            if (x1 - x0 < 40) continue;
             _plats[s.Id] = new Span { Id = s.Id, Kind = s.Kind, EdgeX0 = x0, EdgeX1 = x1, X0 = x0 + 6, X1 = x1 - 6, Y = s.Y, Monitor = s.Monitor };
         }
         bool groundsChanged = grounds.Count != _groundSurfaces.Count || grounds.Where((g, i) => g != _groundSurfaces[i]).Any();
@@ -210,13 +218,14 @@ public sealed partial class CatWorld
         RebuildAll();
     }
 
-    void RebuildAll() => _all = [.. _grounds, .. _plats.Values, .. _decorSpans.Values];
+    void RebuildAll() => _all = [.. _grounds, .. _plats.Values.Where(p => !p.Bare), .. _decorSpans.Values];
 
     /// <summary>Cats stay wholly on the screen instead of standing half out of it at the sides: for a narrow screen, such as a phone's.</summary>
     public bool KeepInView { get; set; }
 
     internal double MinX, MaxX, Top;
-    internal IReadOnlyList<Span> Surfs => _all;
+    /// <summary>Everything snow can lie on.</summary>
+    internal IEnumerable<Span> Surfs => _all.Concat(_plats.Values.Where(p => p.Bare));
     internal Span PrimaryGround => _grounds.FirstOrDefault(g => g.Monitor == 0) ?? _grounds[0];
 
     /// <summary>The ground under x, or the nearest one.</summary>
@@ -657,7 +666,7 @@ public sealed partial class CatWorld
                 foreach (var s in _all)
                 {
                     if (s.Id == c.Ignore && c.AirT < .3) continue;
-                    if (py <= s.Y + .5 && c.Y >= s.Y && c.X >= s.X0 - 3 && c.X <= s.X1 + 3 && (best is null || s.Y < best.Y)) best = s;
+                    if (py <= s.At(c.X - c.Vx * dt) + .5 && c.Y >= s.At(c.X) && c.X >= s.X0 - 3 && c.X <= s.X1 + 3 && (best is null || s.Y < best.Y)) best = s;
                 }
                 if (best is not null) { Land(c, best); return; }
             }
@@ -685,7 +694,7 @@ public sealed partial class CatWorld
                 StartFall(c, c.PlatformId);
                 return;
             }
-            c.Y = p.Y;
+            c.Y = p.At(c.X);
             if (c.X < p.EdgeX0 + 2 || c.X > p.EdgeX1 - 2) { StartFall(c, p.Id); return; }
         }
         if (c.PlatformId is null && c.InBox is null)
@@ -713,7 +722,7 @@ public sealed partial class CatWorld
 
     void Land(Cat c, Span s)
     {
-        c.IsAirborne = false; c.Y = s.Y; c.PlatformId = s.IsGround ? null : s.Id;
+        c.IsAirborne = false; c.Y = s.At(c.X); c.PlatformId = s.IsGround ? null : s.Id;
         Snow.Land(c, s, c.Vy);
         c.Vx = 0; c.Vy = 0; c.LandT = .16; c.Ignore = null; c.IntoBox = null; c.OffWall = false;
         bool keep = c.KeepState;

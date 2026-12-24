@@ -300,6 +300,7 @@ public sealed class HomePicture
                 int mid = (a.Y + b.Y) / 2, l = Corner(a.X0 + 4, -1, a.Y, mid, weak), r = Corner(a.X1 - 4, 1, a.Y, mid, weak);
                 double y0 = a.Y + (b.Y - a.Y) * .35, y1 = a.Y + (b.Y - a.Y) * .65;
                 if (!Upright(ref l, 1, y0, y1) || !Upright(ref r, -1, y0, y1)) continue;
+                if (l < _w * .02 && r > _w * .98) continue;          // from edge to edge: a band in the wallpaper, not a thing on it
                 var bar = new RectD(l, a.Y, r, b.Y);
                 taken.Add(j);
                 // What was taken for icons inside it was not.

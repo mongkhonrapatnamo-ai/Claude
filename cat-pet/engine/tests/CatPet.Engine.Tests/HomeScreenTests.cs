@@ -34,6 +34,28 @@ public class HomeScreenTests
         Assert.True(seen > framed * .98 && plainSeen > plain * .9 && barsSeen > bars * .7 && wrong < found * .04, all);
     }
 
+    /// <summary>Northern lights, hills, a horizon: a wallpaper may have level edges from one side of the screen to the other. They are not things.</summary>
+    [Fact]
+    public void Bands_in_the_wallpaper_are_not_taken_for_bars()
+    {
+        int w = 540, h = 1170, bands = 0, icons = 0, seen = 0;
+        for (int seed = 0; seed < 6; seed++)
+        {
+            var r = new Random(seed); var paper = new uint[w * h]; int y = 0;
+            while (y < h)
+            {
+                int till = Math.Min(h, y + r.Next(70, 170)); uint c = 0xFF000000u | (uint)r.Next(0x1000000);
+                for (; y < till; y++) Array.Fill(paper, c, y * w, w);
+            }
+            var home = new FakeHome(seed, wallpaper: paper);
+            var pic = new HomePicture(home.Shot(), w, h);
+            double s = home.Icons[0].Box.X1 - home.Icons[0].Box.X0;
+            bands += pic.Found.Count(f => f.X0 < w * .02 && f.X1 > w * .98);
+            foreach (var (box, framed) in home.Icons.Where(i => i.Framed)) { icons++; if (pic.Found.Any(f => Same(f, box, s))) seen++; }
+        }
+        Assert.True(bands == 0 && seen > icons * .8, $"bands {bands}, icons {seen}/{icons}");
+    }
+
     [Fact]
     public void A_tap_finds_the_icon_meant_and_a_stroke_the_bar()
     {

@@ -389,14 +389,14 @@ public sealed class MainActivity : Activity
         s.AddView(_ui.Button(home ? Lang.T("Open the wallpaper page again", "เปิดหน้าตั้งวอลเปเปอร์อีกครั้ง") : Lang.T("Set as wallpaper", "ตั้งเป็นวอลเปเปอร์"), !home, () => OfferPaper()), _ui.Wide(10));
 
         Step("2", Lang.T("Draw on your real home screen", "วาดบนหน้าจอหลักจริง"),
-            Lang.T("Your home screen opens with a small bar. Swipe to a page and tap “Draw this page”: the app finds icons, folders and widgets of any shape. Then draw more, rub out or zoom in as you like. The phone asks to share the screen: choose the entire screen. It is read only when you tap the button, and no picture is kept or sent.",
-                "หน้าจอหลักจะเปิดขึ้นพร้อมแถบเล็ก ๆ ปัดไปหน้าที่ต้องการแล้วกด “วาดหน้านี้” แอปจะหาไอคอน โฟลเดอร์ และวิดเจ็ตให้ทุกรูปทรง จากนั้นวาดเพิ่ม ลบ หรือซูมได้ตามใจ มือถือจะถามเรื่องแชร์หน้าจอ ให้เลือกทั้งหน้าจอ แอปอ่านหน้าจอเฉพาะตอนกดปุ่ม ไม่เก็บและไม่ส่งภาพไปไหน"));
+            Lang.T("Your home screen opens with a small bar. Swipe to a page and tap “Draw this page”: the app finds icons, folders and widgets of any shape. Then draw more, rub out or zoom in as you like. The phone first asks whether to start recording or casting, its usual question: tap Start. The screen is read only when you tap “Draw this page”, and no picture is kept or sent.",
+                "หน้าจอหลักจะเปิดขึ้นพร้อมแถบเล็ก ๆ ปัดไปหน้าที่ต้องการแล้วกด “วาดหน้านี้” แอปจะหาไอคอน โฟลเดอร์ และวิดเจ็ตให้ทุกรูปทรง จากนั้นวาดเพิ่ม ลบ หรือซูมได้ตามใจ ก่อนเริ่ม มือถือจะถามว่าจะบันทึกหรือแคสต์หน้าจอไหม เป็นคำถามปกติของเครื่อง ให้กดเริ่ม แอปอ่านหน้าจอเฉพาะตอนกด “วาดหน้านี้” ไม่เก็บและไม่ส่งภาพไปไหน"));
         s.AddView(_ui.Button(Lang.T("Open the home screen and draw", "เปิดหน้าจอหลักแล้ววาด"), home || marked == 0, () => Mark(anew: true)), _ui.Wide(10));
         _ui.Label(s, Lang.T("Or use a screenshot of a page:", "หรือใช้ภาพแคปหน้าจอของแต่ละหน้าแทน:"), 14);
         var pages = _ui.Strip(s);
         for (int i = 0; i < _o.Pages.Count; i++)
         {
-            int k = i, n = _o.Pages[i].Count;
+            int k = i, n = _o.IsRough(i) ? _o.Pages[i].Count : _o.Pages[i].Count + _o.Dock.Count;
             _ui.Chip(pages, Lang.T($"Page {i + 1}", $"หน้า {i + 1}") + (n > 0 ? Lang.T($": {n} ✓", $": {n} จุด ✓") : ""), n > 0, () => { _askedPage = k; Ask(AskScreenshot); });
         }
         if (_o.Pages.Count < Options.MaxPages) _ui.Chip(pages, Lang.T("+ another page", "+ เพิ่มหน้า"), false, () => { _o.Pages.Add([]); Save(); ShowHome(); ShowDecor(); });

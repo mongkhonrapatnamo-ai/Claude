@@ -275,7 +275,7 @@ sealed class MarkEditor : LinearLayout
         {
             if (_leaving) return;
             _leaving = true;
-            _pen.Drop(); _light?.Cancel();
+            _pen.Drop(); _light?.Cancel(); (_beam, _lit) = (-1, 1);
             _all.Visibility = ViewStates.Gone;
             if (!_real || Width == 0) { gone(); return; }
             float from = _open;
@@ -289,7 +289,10 @@ sealed class MarkEditor : LinearLayout
             a.SetDuration(ms);
             a.SetInterpolator(even ? new LinearInterpolator() : new PathInterpolator(.25f, .1f, .1f, 1));
             a.Update += (_, _) => { if (!_closed) step(from + (to - from) * a.AnimatedFraction); };
-            a.AnimationEnd += (_, _) => { if (!_closed) end?.Invoke(); };
+            // One that is stopped halfway has not come to its end.
+            bool stopped = false;
+            a.AnimationCancel += (_, _) => stopped = true;
+            a.AnimationEnd += (_, _) => { if (!_closed && !stopped) end?.Invoke(); };
             a.Start();
             return a;
         }
@@ -300,6 +303,8 @@ sealed class MarkEditor : LinearLayout
         void Shine()
         {
             _light?.Cancel();
+            // On a phone that is set to show no animations.
+            if (!ValueAnimator.AreAnimatorsEnabled()) { (_beam, _lit) = (-1, 1); _sheet.Fresh(); return; }
             bool known = Ready;
             _lit = known ? 0 : -1;
             _light = Run(0, 1, 620, k => { _beam = k; if (known) _lit = k; _sheet.Fresh(); }, () =>

@@ -261,4 +261,146 @@ public class HomePagesTests
         p.Cancel(3.2);
         Assert.Equal(2, p.Page);
     }
+
+    /// <summary>
+    /// The home screen itself, as Android makes it: the finger's moves are handed to it once for each picture, all up to 5 ms before it, and the
+    /// place at that very time is worked out from the moves around it.
+    /// </summary>
+    sealed class HomeScreen(double x0)
+    {
+        readonly List<(double T, double X)> _heard = [(0, x0)];
+        int _done = 1;
+        double _x = x0;
+        bool _drag;
+        public double At = W;
+
+        public void Heard(double t, double x) => _heard.Add((t, x));
+
+        /// <summary>The finger goes up: it is told of all moves at once, as they were.</summary>
+        public void Up()
+        {
+            double x = _heard[^1].X;
+            if (_drag) At = Math.Clamp(At - (x - _x), 0, 2 * W);
+        }
+
+        public void Picture(double frame)
+        {
+            double look = frame - .005;
+            int n = _heard.FindLastIndex(h => h.T <= look) + 1;
+            if (n <= _done) return;
+            _done = n;
+            var (t, x) = _heard[n - 1]; var before = _heard[n - 2];
+            if (n < _heard.Count && _heard[n] is var next && next.T - t >= .002) x += (next.X - x) * (look - t) / (next.T - t);
+            else if (n == _heard.Count && t - before.T is >= .002 and <= .02) x += (x - before.X) * Math.Min(look - t, Math.Min((t - before.T) / 2, .008)) / (t - before.T);
+            if (_drag) At = Math.Clamp(At - (x - _x), 0, 2 * W); else if (Math.Abs(x - x0) > HomePages.Slop) _drag = true; else return;
+            _x = x;
+        }
+    }
+
+    /// <summary>How far the finger is on its way (0 to 1): it starts softly and may be faster at the end.</summary>
+    static double Way(double u) => u < .15 ? u * u / .3 : u - .075;
+
+    [Theory]
+    [InlineData(240, 120)]
+    [InlineData(120, 120)]
+    [InlineData(125, 60)]
+    [InlineData(360, 120)]
+    public void In_every_picture_the_snow_is_where_the_icons_are(int moves, int pictures)
+    {
+        var rnd = new Random(5);
+        double worst = 0, before = 0; int seen = 0;
+        for (int go = 0; go < 60; go++)
+        {
+            double x0 = 330, far = 60 + rnd.NextDouble() * 260, time = .08 + rnd.NextDouble() * rnd.NextDouble() * 1.4, wait = rnd.NextDouble() * .12, begin = 1 + rnd.NextDouble();
+            double every = 1.0 / pictures, frame = begin - rnd.NextDouble() * every - 6 * every;
+            var p = Three(); var home = new HomeScreen(x0);
+            var old = Three();                                             // without knowing when the home screen looks
+            // What happens, in its order: moves are heard of 1.5 ms after they are made.
+            var all = new List<(double At, double T, double X, bool Move)>();
+            for (double t = begin + 1.0 / moves; t < begin + wait + time; t += 1.0 / moves)
+                if (t > begin + wait) all.Add((t + .0015, t, x0 - far * Way((t - begin - wait) / time), true));
+            for (double f = frame; f < begin + wait + time; f += every) all.Add((f + .003, f, 0, false));
+            bool down = false;
+            foreach (var e in all.OrderBy(e => e.At))
+            {
+                if (!down && e.At > begin) { p.Press(0, x0, 400, begin); old.Press(0, x0, 400, begin); down = true; }
+                if (e.Move) { p.Move(e.X, 400, e.T); old.Move(e.X, 400, e.T); home.Heard(e.T, e.X); continue; }
+                p.Beat(e.T, every); home.Picture(e.T);
+                worst = Math.Max(worst, Math.Abs(p.In(e.T) - home.At)); before = Math.Max(before, Math.Abs(old.At - home.At));
+                seen++;
+            }
+            // Let go: from there the pages glide.
+            var (_, end, x, _) = all.Where(e => e.Move).MaxBy(e => e.T);
+            home.Up();
+            p.Release(x, 400, end + .001, -300, end + .003);
+            worst = Math.Max(worst, Math.Abs(p.At - home.At));
+        }
+        Assert.True(seen > 1000);
+        Assert.True(worst < 2.5, $"{worst:0.0} dp off, at most; {before:0.0} without looking when it does");
+        Assert.True(before > 4 * worst, $"{worst:0.0} and {before:0.0}");
+    }
+
+    [Fact]
+    public void A_phone_too_busy_to_tell_of_the_first_moves_does_not_lose_the_way()
+    {
+        // The finger goes to the left at 1200 dp a second; for 60 ms nothing of it is heard.
+        const double every = 1 / 120.0;
+        var p = Three(); var home = new HomeScreen(330);
+        for (int i = 0; i < 4; i++) p.Beat(1 + i * every, every);
+        double begin = 1 + 3.4 * every;
+        p.Press(0, 330, 400, begin);
+        for (int i = 4; i < 30; i++)
+        {
+            double frame = 1 + i * every;
+            for (double t = frame - every; t < frame; t += every / 2) if (t > begin) home.Heard(t, 330 - (t - begin) * 1200);
+            home.Picture(frame);
+            if (i is > 4 and < 12) continue;
+            p.Beat(frame, every);
+            double last = frame - every / 2;
+            if (last > begin) p.Move(330 - (last - begin) * 1200, 400, last);
+            if (i >= 12) Assert.InRange(p.In(frame) - home.At, -4, 4);
+        }
+    }
+
+    [Fact]
+    public void Pictures_that_are_seen_earlier_or_later_have_their_own_place()
+    {
+        const double every = 1 / 120.0;
+        var p = Three(); var home = new HomeScreen(330);
+        var at = new List<double>();
+        p.Press(0, 330, 400, 1);
+        double At(double t) => 330 - (t - 1) * 900;
+        for (int i = 1; i < 30; i++)
+        {
+            // Two moves for each picture; the second is heard of only after it has begun.
+            double frame = 1 + i * every, early = frame - every * .6, late = frame - every * .1;
+            home.Heard(early, At(early)); home.Heard(late, At(late)); home.Picture(frame);
+            p.Move(At(early), 400, early);
+            p.Beat(frame, every);
+            at.Add(home.At);
+            if (i > 12)
+            {
+                Assert.Equal(home.At, p.In(frame, guess: true), 1.2);
+                Assert.Equal(home.At + 900 * every, p.In(frame + every), 1.5);
+            }
+            p.Move(At(late), 400, late);
+            Assert.Equal(home.At, p.In(frame), 1e-6);
+            for (int back = 1; back < 4 && i > back + 3; back++) Assert.Equal(at[^(1 + back)], p.In(frame - back * every), .01);
+        }
+        // Let go: the pictures drawn before that go on showing the pages with the finger.
+        double end = 1 + 29.5 * every, was = p.In(1 + 29 * every);
+        p.Release(At(end), 400, end, -900);
+        p.Beat(1 + 30 * every, every); p.Step(1 + 30 * every);
+        Assert.Equal(was, p.In(1 + 29 * every), 1e-6);
+        Assert.Equal(p.At, p.In(1 + 30 * every), 1e-6);
+        double next = p.In(1 + 31 * every);
+        p.Beat(1 + 31 * every, every); p.Step(1 + 31 * every);
+        Assert.Equal(p.At, next, 1e-6);
+        // Nothing is guessed of a finger that rests.
+        p.Step(3); p.Press(0, 330, 400, 3.1); p.Move(300, 400, 3.11);
+        for (int i = 1; i < 12; i++) p.Beat(3.11 + i * every, every);
+        double rest = p.At;
+        Assert.True(p.Dragged);
+        Assert.Equal(rest, p.In(3.11 + 13 * every), 1e-6);
+    }
 }

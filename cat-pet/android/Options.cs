@@ -135,6 +135,8 @@ sealed class Options
     public bool Icy => Snow && Ice;
     /// <summary>How much further apart the pages of the home screen are than the screen is wide (dp). Null = as is usual for this phone.</summary>
     public double? PageGap;
+    /// <summary>The snow goes with the pages by so many pictures later than is worked out for this phone (less than 0 = earlier).</summary>
+    public int Later;
     /// <summary>The wallpaper shows a picture of the user's (<see cref="Backdrop.File"/>) instead of the winter night.</summary>
     public bool OwnPicture;
     /// <summary>
@@ -191,6 +193,7 @@ sealed class Options
         ToyButtons = B("toyButtons", ToyButtons); SoftSnow = B("softSnow", SoftSnow); PlaySnow = B("playSnow", PlaySnow); OnIcons = B("onIcons", OnIcons); Ice = B("ice", Ice); OwnPicture = B("ownPicture", OwnPicture);
         PagesFor = D("pagesFor", PagesFor, 200, 2000);
         PageGap = D("pageGap", double.NaN, -40, 40) is var gap && double.IsNaN(gap) ? null : gap;
+        Later = (int)D("later", 0, -3, 3);
         if (j["pages"] is JsonArray pages && pages.Count > 0)
         {
             Pages.Clear();
@@ -233,7 +236,7 @@ sealed class Options
         ["hideInFullScreen"] = HideInFullScreen, ["onKeyboard"] = OnKeyboard,
         ["smooth"] = Smooth, ["sounds"] = Sounds, ["purr"] = Purr,
         ["snow"] = _snow is { } snow ? JsonValue.Create(snow) : null, ["toyButtons"] = ToyButtons, ["softSnow"] = SoftSnow, ["playSnow"] = PlaySnow, ["onIcons"] = OnIcons, ["ice"] = Ice, ["ownPicture"] = OwnPicture,
-        ["pagesFor"] = Math.Round(PagesFor, 1), ["pageGap"] = PageGap is { } gap ? JsonValue.Create(gap) : null,
+        ["pagesFor"] = Math.Round(PagesFor, 1), ["pageGap"] = PageGap is { } gap ? JsonValue.Create(gap) : null, ["later"] = Later,
         // A page that still has its old boxes keeps them as they were.
         ["pages"] = new JsonArray([.. Pages.Select((p, i) => _boxes.Contains(i) ? new JsonArray([.. p.Select(m => new JsonArray(Math.Round(m.X0, 1), Math.Round(m.Y0, 1), Math.Round(m.X1, 1), Math.Round(m.Y1, 1)))]) : Marks(p))]),
         ["dock"] = Marks(Dock), ["even"] = true,

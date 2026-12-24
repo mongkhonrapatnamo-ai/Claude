@@ -106,15 +106,30 @@ static class Launcher
     public static bool AtRest => Open && _pages.AtRest && Now > _rest;
 
     /// <summary>
-    /// How far the left edge of the screen is from that of the first page (dp). <paramref name="ahead"/>: where it will be so many seconds
-    /// after the finger's last move, for what is seen a little later than it is drawn.
+    /// How far the left edge of the screen is from that of the first page (dp), as the home screen has it in the picture that is seen together
+    /// with the one drawn now: by the wallpaper (see <see cref="Ready"/>), or in <paramref name="windows"/>, which the system shows just as late
+    /// as those of the home screen. They are drawn at the very beginning, when the finger's last move may not have been heard of yet.
     /// </summary>
-    public static double View(double width, double ahead = 0)
+    public static double View(double width, bool windows = false) =>
+        _pages.In(_frame - (windows ? 0 : _early + _later) * _every, windows) / _pages.Pitch * width;
+
+    /// <summary>
+    /// How long before it is seen a picture of the home screen has to be ready (seconds; Android 13 and later tell it, 0 = not known).
+    /// </summary>
+    public static double Budget;
+
+    /// <summary>
+    /// The system gives the home screen its time for each picture and shows it only then, even if it was ready long before. The picture of a
+    /// wallpaper is shown as soon as it is ready. So it may be seen by a picture or two earlier than the icons drawn at the same time, and has to
+    /// show where they were then. <paramref name="after"/>: how long after the beginning of this picture the wallpaper will be ready.
+    /// </summary>
+    public static void Ready(double after)
     {
-        double at = _pages.At;
-        if (ahead > 0 && _pages.Dragged) at = Math.Clamp(at + _pages.Speed * ahead, 0, (_pages.Count - 1) * _pages.Pitch);
-        return at / _pages.Pitch * width;
+        double by = Budget > 0 ? (Budget - after) / _every : 0;
+        // Not to and fro when it is just between two.
+        if (by < _early - .15 || by > _early + 1.15) _early = (int)Math.Clamp(Math.Floor(by), 0, 3);
     }
+    static int _early, _later;
 
     /// <summary>The home button was pressed, or the home screen came back.</summary>
     public static void Shown(bool homeKey)
@@ -221,21 +236,22 @@ static class Launcher
     /// <summary>Takes in a touch on the home screen. True = it was a tap on none of the icons.</summary>
     public static bool Touch(MotionEvent e, double density, double width, Options o)
     {
-        double t = e.EventTime / 1000.0;
+        double t = OperatingSystem.IsAndroidVersionAtLeast(34) ? e.EventTimeNanos / 1e9 : e.EventTime / 1000.0 + .0005;
         int i = e.ActionIndex;
         double X(int finger) => e.GetX(finger) / density;
         double Y(int finger) => e.GetY(finger) / density;
         double Span() { double dx = X(0) - X(1), dy = Y(0) - Y(1); return Math.Sqrt(dx * dx + dy * dy); }
         if (!_tells) _pages.Count = Marking ? Options.MaxPages : o.Pages.Count;
-        _pages.Resize(width); _pages.Gap = Gap(o);
+        _pages.Resize(width); _pages.Gap = Gap(o); _later = o.Later;
         if (e.ActionMasked != MotionEventActions.Move || Now - _wrote > .03) { _wrote = Now; Diary.Note(e.ActionMasked.ToString(), X(i), Y(i), e.PointerCount); }
         switch (e.ActionMasked)
         {
             case MotionEventActions.Down:
-                (_x0, _y0, _x, _y, _t0, _t, _pinched) = (X(0), Y(0), X(0), Y(0), t, t, false);
+                (_x0, _y0, _x, _y, _t0, _pinched) = (X(0), Y(0), X(0), Y(0), t, false);
                 _pages.Press(e.GetPointerId(0), _x0, _y0, t);
                 (_speed ??= VelocityTracker.Obtain())?.Clear();
-                _speed?.AddMovement(e);
+                _speed?.AddMovement(e); _heard = 0;
+                Diary.Note("timing", Budget * 1000, _every * 1000, _early + _later * 10);
                 if (_aside) { _aside = false; _open = Now + .3; }              // the feed keeps its touches to itself, so it is not open
                 return false;
             case MotionEventActions.PointerDown:
@@ -244,7 +260,7 @@ static class Launcher
                 return false;
             case MotionEventActions.Move:
                 if (!_pages.Down) return false;
-                _speed?.AddMovement(e);
+                _speed?.AddMovement(e); _heard++;
                 if (e.PointerCount > 1 && !_pinched && Span() is var span && span < _span * .75 && _span - span > 40)
                 {
                     // Two fingers drawn together: the home screen is being arranged. Its pages go to their places.
@@ -253,13 +269,13 @@ static class Launcher
                     Cover(12);
                     return false;
                 }
-                if (e.FindPointerIndex(_pages.Finger) is >= 0 and var at) { double from = Slide; Wait(X(at), Y(at)); Moved(X(at), Y(at), from); }
+                if (e.FindPointerIndex(_pages.Finger) is >= 0 and var at) Moved(X(at), Y(at));
                 return false;
             case MotionEventActions.PointerUp:
                 if (e.GetPointerId(i) == _pages.Finger)
                 {
                     int other = i == 0 ? 1 : 0;
-                    _pages.Change(e.GetPointerId(other), _x = X(other), _y = Y(other)); _t = t;
+                    _pages.Change(e.GetPointerId(other), _x = X(other), _y = Y(other));
                     _speed?.Clear();
                 }
                 return false;
@@ -272,7 +288,7 @@ static class Launcher
                 double x = X(0), y = Y(0), dy = y - _y0, pull = _pages.Pull, vx = 0;
                 bool over = Covered, moved = _pages.Dragged;
                 // The system leaves out moves that a busy phone has no time for, the last one at any rate.
-                Moved(x, y, Slide);
+                Moved(x, y);
                 moved |= _pages.Dragged;
                 if (_speed is { } v)
                 {
@@ -280,9 +296,11 @@ static class Launcher
                     v.ComputeCurrentVelocity(1000, (float)(8000 * density));
                     vx = v.GetXVelocity(e.GetPointerId(0)) / density;
                 }
+                // So quick a flick that nothing was heard of it on the way.
+                if (_heard == 0 && t - _t0 is > .01 and < .25) vx = (x - _x0) / (t - _t0);
                 int was = Page;
                 bool stayed = _pages.Stayed;
-                int by = _pages.Release(x, y, t, vx);
+                int by = _pages.Release(x, y, t, vx, Math.Min(Now, t + .004));
                 if (by != 0 && Now - _nothing.At < .5 && Math.Abs(_nothing.X - x) + Math.Abs(_nothing.Y - y) < 3) { _pages.Set(was); by = 0; }
                 Diary.Note("up", vx, by, Page);
                 if (moved)
@@ -312,36 +330,32 @@ static class Launcher
         }
         return false;
 
-        // Where the pages begin to go with the finger matters to the end of the way. The home screen looks at the finger once for each picture.
-        // When looks have been missed here, the way since the last one is gone in such steps, to find out which of them was the first that counted.
-        void Wait(double x, double y)
+        void Moved(double x, double y)
         {
-            if (_pages.Dragged || _pages.Stayed || _vsync <= 0 || t - _t < 1.5 * _vsync || t - _t > .5) return;
-            double look = _frame - Late + Math.Floor((_t - _frame + Late) / _vsync + 1.01) * _vsync;
-            for (; look < t - _vsync / 4; look += _vsync)
-            {
-                double k = (look - _t) / (t - _t);
-                _pages.Move(_x + (x - _x) * k, _y + (y - _y) * k, look);
-                if (_pages.Dragged || _pages.Stayed) return;
-            }
-        }
-
-        void Moved(double x, double y, double was)
-        {
+            double was = Slide;
             _pages.Move(x, y, t);
             if (!Covered && !_pinched && (_pages.Dragged || _pages.Stayed)) Stroked?.Invoke(_x, _y, x, y, Slide - was);
-            (_x, _y, _t) = (x, y, t);
+            (_x, _y) = (x, y);
         }
     }
-    static double _wrote, _t;
+    static double _wrote;
+    static int _heard;
 
     /// <summary>
-    /// When the screen shows a new picture: one of these moments, and the time between two. A finger is seen by the apps as it was a little
-    /// <see cref="Late"/> before (Android's own number).
+    /// The screen shows a new picture at <paramref name="frame"/>. To be called for each one before it is drawn; the home screen draws its own at
+    /// the same time.
     /// </summary>
-    public static void Beat(double frame, double hertz) => (_frame, _vsync) = (frame, hertz > 20 ? 1 / hertz : 0);
-    static double _frame, _vsync;
-    const double Late = .005;
+    public static void Beat(double frame, double hertz)
+    {
+        if (frame <= _frame) return;
+        double gap = frame - _frame;
+        _every = hertz > 20 ? 1 / hertz : 1 / 60.0;
+        // A phone may show more pictures than it says.
+        if (gap > .004 && gap < _every * .75) _every = gap;
+        _frame = frame;
+        _pages.Beat(frame, _every);
+    }
+    static double _frame, _every = 1 / 60.0;
 
     /// <summary>What was open over the pages is closed: the page is the one from before.</summary>
     static void Uncover(double soon)
@@ -362,7 +376,7 @@ static class Launcher
         _pages.Step(t);
         if (moving && !_pages.Gliding) _rest = Now + .06;
         Correct();
-        double to = Math.Clamp(1 - (Math.Abs(_pages.Speed) - 500) / 2500, .3, 1) * Math.Clamp(1 + (.03 - Math.Abs(_pages.Pull) / _pages.Width) / .12, 0, 1);
+        double to = Math.Clamp(1 - (Math.Abs(_pages.Speed) - 800) / 3000, .45, 1) * Math.Clamp(1 + (.03 - Math.Abs(_pages.Pull) / _pages.Width) / .12, 0, 1);
         // Gone at once, back softly.
         Clear += (to - Clear) * (1 - Math.Exp(-dt / (to < Clear ? .02 : .05)));
         if (Math.Abs(to - Clear) < .01) Clear = to;

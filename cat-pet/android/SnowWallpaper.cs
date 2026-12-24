@@ -264,7 +264,26 @@ public sealed class SnowWallpaper : WallpaperService
         double View => IsPreview ? 0 : Launcher.View(_width / (double)_density);
 
         /// <summary>The cats' world goes with the pages.</summary>
-        void PutView() { if (Launcher.Cats is { } r) r.Follow(); else if (_ownReady) PutOwn(); }
+        void PutView()
+        {
+            // The graphics chip needs a moment as well.
+            if (!IsPreview) Launcher.Ready(Java.Lang.JavaSystem.NanoTime() / 1e9 - _last + _takes + .0025);
+            if (Launcher.Cats is { } r) r.Follow(); else if (_ownReady) PutOwn();
+        }
+        /// <summary>How long a picture takes to be drawn (seconds).</summary>
+        double _takes = .004;
+
+        /// <summary>Asks the system how much time it gives for a picture.</summary>
+        [System.Runtime.Versioning.SupportedOSPlatform("android33.0")]
+        sealed class Budget : Java.Lang.Object, Choreographer.IVsyncCallback
+        {
+            public static readonly Budget Ask = new();
+            public void OnVsync(Choreographer.FrameData data)
+            {
+                double time = (data.PreferredFrameTimeline.DeadlineNanos - data.FrameTimeNanos) / 1e9;
+                if (time is > .001 and < .1) Launcher.Budget = time;
+            }
+        }
 
         /// <summary>Takes over changed options and a changed screen.</summary>
         void Arrange()
@@ -334,6 +353,7 @@ public sealed class SnowWallpaper : WallpaperService
             {
                 _asked = now;
                 if (OperatingSystem.IsAndroidVersionAtLeast(30)) _hertz = DisplayContext?.Display?.RefreshRate ?? 60;
+                if (OperatingSystem.IsAndroidVersionAtLeast(33) && Launcher.Busy) Choreographer.Instance!.PostVsyncCallback(Budget.Ask);
                 bool was = _locked;
                 _locked = _guard?.IsKeyguardLocked == true;
                 if (was && !_locked && !IsPreview && ForHome) Launcher.Shown(homeKey: false);
@@ -386,7 +406,7 @@ public sealed class SnowWallpaper : WallpaperService
         void Draw()
         {
             if (_scene is null || _gone || _width == 0 || SurfaceHolder?.Surface is not { IsValid: true } surface) return;
-            long began = _scene.Still ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+            long began = System.Diagnostics.Stopwatch.GetTimestamp();
             Canvas? c = null;
             // While the user marks the icons it is only a background for a moment.
             var look = IsPreview || _locked ? Launcher.Look.All : Launcher.Want;
@@ -408,7 +428,9 @@ public sealed class SnowWallpaper : WallpaperService
                 try { if (c is not null) { surface.UnlockCanvasAndPost(c); if (!IsPreview && there) Launcher.Painted = look; } }
                 catch (Java.Lang.Exception) { _running = false; }
             }
-            if (began != 0) Diary.Picture(System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+            double took = System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalSeconds;
+            _takes += (Math.Min(took, .05) - _takes) * .15;
+            if (_scene.Still) Diary.Picture(took * 1000);
         }
 
         /// <summary>

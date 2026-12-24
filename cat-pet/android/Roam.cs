@@ -216,25 +216,26 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         {
             _asked = now;
             _locked = _guard?.IsKeyguardLocked == true;
+            _hertz = _probe.Display?.RefreshRate ?? 60;
             _seesHome = Launcher.InFront(_tasks, _ctx.PackageName!);
         }
         // Our own wallpaper knows at once when it is seen; without it the phone is asked now and then.
         bool ours = Launcher.Paper is { ForHome: true };
         _home = !_locked && !MainActivity.InFront && _screenH > _screenW && (ours ? Paper && _seesHome != false : _seesHome == true);
-        // The finger's next move comes only after the windows have been drawn, but the icons are drawn with it.
-        Follow(1 / Math.Max(30.0, _probe.Display?.RefreshRate ?? 60));
+        Launcher.Beat(now, _hertz);
+        Follow(windows: true);
     }
 
     /// <summary>
     /// Takes over where the pages of the home screen are now. Only our own wallpaper feels them being turned; without it the home screen
     /// is one page, and on a phone that does not even tell whether it is in front, what belongs there is to be seen everywhere.
     /// </summary>
-    public void Follow(double ahead = 0)
+    public void Follow(bool windows = false)
     {
         if (_floor == 0) return;
         bool ours = Launcher.Paper is { ForHome: true };
         var place = _locked ? Place.Locked : _home || (!ours && _seesHome is null) ? Place.Home : Place.App;
-        _world.Show(place, ours ? _o.Pages.Count : 1, ours ? Launcher.View(Wide, ahead) : 0, _home && _o.OnIcons && Launcher.Open,
+        _world.Show(place, ours ? _o.Pages.Count : 1, ours ? Launcher.View(Wide, windows) : 0, _home && _o.OnIcons && Launcher.Open,
             Wide, _screenH / (double)_density, _back.Lights0 / (double)_density, _left / (double)_density, _right / (double)_density, _floor);
     }
 
@@ -307,6 +308,8 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
     }
     bool _fast;
     double _owed;
+    /// <summary>How many pictures the screen shows in a second.</summary>
+    float _hertz = 60;
 
     public void DoFrame(long nanos)
     {
@@ -360,7 +363,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         if (fps < 24 && (_w.Particles.Count > 0 || Flakes)) fps = 24;
         // The cats go with the page under the finger.
         if (_fast = busy) { Choreographer.Instance!.PostFrameCallback(this); return; }
-        float vsync = 1000 / Math.Max(30, _probe.Display?.RefreshRate ?? 60);
+        float vsync = 1000 / Math.Max(30, _hertz);
         Choreographer.Instance!.PostFrameCallbackDelayed(this, Math.Max(0, (long)(1000.0 / fps - vsync / 2)));
     }
 

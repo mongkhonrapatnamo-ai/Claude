@@ -437,9 +437,13 @@ public sealed class MainActivity : Activity
         Apart(s);
     }
 
-    /// <summary>For home screens whose pages are further apart, or closer together, than is known.</summary>
+    /// <summary>For home screens that show their pages a little earlier or later than is worked out, or have them further apart or closer together.</summary>
     void Apart(LinearLayout s)
     {
+        _ui.Label(s, Lang.T("Is all the snow a little ahead of its icons, or behind them, for as long as you swipe? Then change its timing.",
+            "ตลอดตอนที่ปัด หิมะทุกก้อนนำหน้าหรือตามหลังไอคอนนิดหนึ่งหรือเปล่า ถ้าใช่ ให้เลื่อนจังหวะตรงนี้"), 14);
+        _ui.Slider(s, Lang.T("Timing of the snow", "จังหวะหิมะตอนปัด"), -3, 3, _o.Later,
+            v => v == 0 ? Lang.T("Automatic", "อัตโนมัติ") : v > 0 ? Lang.T($"{v} later", $"ช้าลง {v} ขั้น") : Lang.T($"{-v} earlier", $"เร็วขึ้น {-v} ขั้น"), v => { _o.Later = v; Save(); });
         _ui.Label(s, Lang.T("Does the snow of the next page come in beside its icons while you swipe, and fit only when the page stands still? Then change this a little.",
             "ตอนกำลังปัด หิมะของหน้าถัดไปเยื้องจากไอคอน แล้วค่อยตรงตอนหยุดหรือเปล่า ถ้าใช่ ให้เลื่อนตรงนี้ทีละนิด"), 14);
         _ui.Slider(s, Lang.T("Distance between pages", "ระยะระหว่างหน้า"), -30, 30, (int)Math.Round(Launcher.Gap(_o)),

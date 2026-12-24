@@ -42,7 +42,9 @@ public sealed class MarkService : Service
     Bitmap? _picture;
     HomeButton? _button;
     bool _busy, _closed;
-    int _marked;
+    int _marked, _came;
+    /// <summary>When the last picture of the screen came, and how far they are apart while it moves (seconds).</summary>
+    double _cameAt, _apart = .016;
     /// <summary>When the home screen was in sight last.</summary>
     double _seen;
 
@@ -221,41 +223,66 @@ public sealed class MarkService : Service
         if (Launcher.Paper is not { Showing: true, ForHome: true }) { Say(Lang.T("Open the home screen first", "เปิดหน้าจอหลักก่อน แล้วกดอีกครั้ง")); return; }
         _busy = true;
         int page = Launcher.Page;
-        _bar!.Visibility = ViewStates.Gone;
-        (Bitmap Picture, HomeCutout? Cut)? seen = null;
+        _bar!.Animate()!.Alpha(0)!.SetDuration(110)!.Start();
+        (Bitmap Picture, Task<MarkEditor.Finder> Finder)? seen = null;
         try { seen = await LookAt(); }
         catch (Java.Lang.Exception e) { Log.Warn("Mewander", "marking: " + e); }
         _busy = false;
-        Launcher.Ask(Launcher.Look.All);
         if (_closed) { seen?.Picture.Recycle(); return; }
+        _bar.Visibility = ViewStates.Gone;
         if (seen is not { } s)
         {
-            _bar.Visibility = ViewStates.Visible;
+            Launcher.Ask(Launcher.Look.All);
+            ShowAgain();
             Say(Lang.T("The screen could not be read. Please try again.", "อ่านหน้าจอไม่สำเร็จ ลองกดอีกครั้ง"));
             return;
         }
-        Edit(page, s.Picture, s.Cut);
+        Edit(page, s.Picture, s.Finder);
+        // The picture lies over the screen by now, so nobody sees the wallpaper come back.
+        _bar.PostDelayed(() => { if (!_closed && !_busy) Launcher.Ask(Launcher.Look.All); }, 400);
     }
 
-    /// <summary>The page as it is, and what stands on it. Null = the phone gave no pictures.</summary>
-    async Task<(Bitmap, HomeCutout?)?> LookAt()
+    /// <summary>The bar comes back.</summary>
+    void ShowAgain()
     {
+        if (_bar is not { } bar) return;
+        Number();
+        bar.Alpha = 0; bar.Visibility = ViewStates.Visible;
+        bar.Animate()!.Alpha(1)!.SetDuration(180)!.Start();
+    }
+
+    /// <summary>
+    /// The page as it is, and what finds the things on it (that may still be at work). Null = the phone gave no pictures. The wallpaper goes
+    /// softly from one colour to another and back meanwhile, and each time is looked at as soon as it stands still.
+    /// </summary>
+    async Task<(Bitmap, Task<MarkEditor.Finder>)?> LookAt()
+    {
+        int w = _size.Width, h = _size.Height;
         Connect(true);
         try
         {
-            HomeCutout? cut = null;
-            // A quick look is enough for most phones. A slow one gets more time.
-            foreach (int wait in new[] { 140, 500, 1500 })
+            // Most phones are quick. A slow one gets more time.
+            foreach (int patience in new[] { 1, 3, 8 })
             {
-                if (await Seen(Launcher.Look.Dark, wait) is not { } dark || await Seen(Launcher.Look.Light, wait) is not { } light) continue;
-                cut = await Task.Run(() => new HomeCutout(dark, light, _size.Width, _size.Height, _density, _size.Status / (double)_density, _size.Navigation / (double)_density));
-                if (Check.On) Log.Verbose("Mewander", $"marking: waited {wait}, good {cut.Good}, found {cut.Found.Count}");
-                if (!cut.Good) { cut = null; continue; }
-                for (int i = 0; i < 6; i++)
-                    if (await Seen(Launcher.Look.Bare, wait) is { } real && !Still(real, light, dark)) return (Picture(real), cut);
+                if (await Seen(Launcher.Look.Dark, patience) is not { } a) continue;
+                var one = Task.Run(() => Copy(a, w, h));
+                if (await Seen(Launcher.Look.Light, patience) is not { } b) continue;
+                var pair = Task.Run(async () => Copy(b, w, h) is { } light && await one is { } dark && HomeCutout.Usable(dark, light) ? (Dark: dark, Light: light) : ((uint[] Dark, uint[] Light)?)null);
+                var back = Seen(Launcher.Look.Bare, patience);
+                if (await pair is not { } two) { (await back)?.Close(); continue; }
+                var finder = Task.Run(() =>
+                {
+                    long began = System.Diagnostics.Stopwatch.GetTimestamp();
+                    var cut = new HomeCutout(two.Dark, two.Light, w, h, _density, _size.Status / (double)_density, _size.Navigation / (double)_density);
+                    Diary.Note("found", cut.Found.Count, System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds, patience);
+                    return new MarkEditor.Finder(cut.Found, cut.At, cut.Inside);
+                });
+                for (int i = 0; i < 6; i++, back = Seen(Launcher.Look.Bare, patience))
+                    if (await back is { } c && await Task.Run(() => Copy(c, w, h) is { } real && !Still(real, two.Light, two.Dark) ? Picture(real) : null) is { } picture) return (picture, finder);
             }
             // The wallpaper does not come through. Then the icons are looked for in the picture alone.
-            return await Seen(Launcher.Look.Bare, 600) is { } last ? (Picture(last), cut) : null;
+            if (await Seen(Launcher.Look.Bare, 8) is not { } last || await Task.Run(() => Copy(last, w, h) is { } px ? Picture(px) : null) is not { } only) return null;
+            return (only, Task.Run(() => IconsActivity.Rough(only, _density)));
         }
         finally { Connect(false); }
     }
@@ -271,8 +298,8 @@ public sealed class MarkService : Service
 
     Bitmap Picture(uint[] px)
     {
-        var b = Pixels.New(_size.Width, _size.Height);
-        Pixels.Copy(px, _size.Width, _size.Height, 0, 0, b);
+        var b = Mewander.Pixels.New(_size.Width, _size.Height);
+        Mewander.Pixels.Copy(px, _size.Width, _size.Height, 0, 0, b);
         return b;
     }
 
@@ -283,7 +310,7 @@ public sealed class MarkService : Service
         if (_projection is null) return;
         if (_reader is null)
         {
-            _reader = ImageReader.NewInstance(_size.Width, _size.Height, (ImageFormatType)1, 3);     // 1 = PixelFormat.RGBA_8888
+            _reader = ImageReader.NewInstance(_size.Width, _size.Height, (ImageFormatType)1, 5);     // 1 = PixelFormat.RGBA_8888; three may be in use here at once
             _reader!.SetOnImageAvailableListener(new Arrived(this), new Handler(Looper.MainLooper!));
         }
         if (_display is null)
@@ -298,20 +325,37 @@ public sealed class MarkService : Service
             if (of._closed || reader?.AcquireLatestImage() is not { } next) return;
             of._newest?.Close();
             of._newest = next;
+            double now = Launcher.Now, since = now - of._cameAt;
+            if (since < .6) of._apart += (since - of._apart) * .3;
+            of._cameAt = now; of._came++;
         }
     }
 
-    /// <summary>Has the wallpaper show something, and gives the screen as it is then (0xAARRGGBB).</summary>
-    async Task<uint[]?> Seen(Launcher.Look what, int wait)
+    /// <summary>
+    /// Has the wallpaper show something, waits until it is there and nothing moves any more, and gives the picture of the screen as it is then.
+    /// The phone gives a picture whenever something has changed; so when none has come for a moment, the last one is how it is.
+    /// </summary>
+    async Task<Image?> Seen(Launcher.Look what, int patience)
     {
+        int had = _came;
+        double began = Launcher.Now;
         Launcher.Ask(what);
-        for (int i = 0; i < 40 && Launcher.Painted != what; i++) await Task.Delay(25);
-        await Task.Delay(wait);
-        for (int i = 0; i < 40 && _newest is null; i++) await Task.Delay(25);
-        return _closed || _newest is not { } img ? null : Copy(img, _size.Width, _size.Height);
+        while (Launcher.Painted != what && Launcher.Now - began < 2 && !_closed) await Task.Delay(8);
+        for (double there = Launcher.Now; !_closed; await Task.Delay(8))
+        {
+            double now = Launcher.Now, quiet = patience * Math.Clamp(2.5 * _apart, .05, .4);
+            if (_came > had && now - Math.Max(_cameAt, there) > quiet) break;
+            if (now - there > .4 * patience) break;
+        }
+        var img = _closed ? null : _newest;
+        if (img is not null) _newest = null;
+        return img;
     }
 
-    static unsafe uint[]? Copy(Image img, int w, int h)
+    /// <summary>The picture as 0xAARRGGBB; it is given back to the phone afterwards. Not for the main thread: it is large.</summary>
+    static uint[]? Copy(Image img, int w, int h) { try { return Pixels(img, w, h); } catch (Java.Lang.IllegalStateException) { return null; } finally { img.Close(); } }
+
+    static unsafe uint[]? Pixels(Image img, int w, int h)
     {
         if (img.GetPlanes() is not [var plane, ..] || plane.Buffer is not { } buffer) return null;
         var from = (byte*)buffer.GetDirectBufferAddress();
@@ -327,12 +371,11 @@ public sealed class MarkService : Service
 
     // ------------------------------------------------------------------ drawing on it
 
-    void Edit(int page, Bitmap picture, HomeCutout? cut)
+    void Edit(int page, Bitmap picture, Task<MarkEditor.Finder> finder)
     {
         double wide = _size.Width / (double)_density, high = _size.Height / (double)_density;
         _picture = picture;
-        var finder = cut is not null ? new MarkEditor.Finder(cut.Found, cut.At, cut.Inside) : IconsActivity.Rough(picture, _density);
-        _editor = new MarkEditor(this, _o, picture, _density, finder, _o.IsRough(page) ? null : _o.Spots(page, wide), page + 1, _size.Status, _size.Navigation);
+        _editor = new MarkEditor(this, _o, picture, _density, finder, _o.IsRough(page) ? null : [.. _o.Spots(page, wide)], page + 1, _size.Status, _size.Navigation, real: true);
         _editor.Cancelled += Shut;
         _editor.Saved += marks =>
         {
@@ -347,14 +390,21 @@ public sealed class MarkService : Service
         _cover.AddView(_editor);
         var at = OnTop.Params(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent, 0);
         at.Title = "Mewander drawing";
-        if (!OnTop.Add(_wm, _cover, at)) Shut();
+        if (!OnTop.Add(_wm, _cover, at)) { CloseEditor(); ShowAgain(); }
     }
 
     void Shut()
     {
-        CloseEditor();
-        if (_projection is null) { StopSelf(); return; }        // ended meanwhile: another page needs to be asked for again
-        if (_bar is not null) { _bar.Visibility = ViewStates.Visible; Number(); }
+        if (_editor is not { } e) return;
+        Launcher.Ask(Launcher.Look.All);
+        // The picture goes back over the real screen, so that nothing jumps when it is taken away.
+        e.Leave(() =>
+        {
+            if (_closed || _editor != e) return;
+            CloseEditor();
+            if (_projection is null) StopSelf();                // ended meanwhile: another page needs to be asked for again
+            else ShowAgain();
+        });
     }
 
     void CloseEditor()
@@ -375,6 +425,7 @@ public sealed class MarkService : Service
         protected override void OnAttachedToWindow()
         {
             base.OnAttachedToWindow();
+            SetClipChildren(false);                             // the picture is as large as the screen when it comes and when it goes
             if (OperatingSystem.IsAndroidVersionAtLeast(33)) FindOnBackInvokedDispatcher()?.RegisterOnBackInvokedCallback(0, _listener = new Back(back));
         }
 

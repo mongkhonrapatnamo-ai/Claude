@@ -201,6 +201,13 @@ sealed class Options
             }
         }
         Dock = Marks(j["dock"]);
+        // Outlines that were found with a version before 0.6 may be jagged. They are made even once, so that nothing needs to be looked for again.
+        if (!B("even", false))
+        {
+            static HomeMark Even(HomeMark m) => m.IsLine ? m : m.Smoothed();
+            for (int p = 0; p < Pages.Count; p++) if (!_boxes.Contains(p)) Pages[p] = [.. Pages[p].Select(Even)];
+            Dock = [.. Dock.Select(Even)];
+        }
         if (j["cats"] is JsonArray a)
             foreach (var n in a.Take(MaxCats))
                 if (n?["look"] is JsonObject look)
@@ -229,7 +236,7 @@ sealed class Options
         ["pagesFor"] = Math.Round(PagesFor, 1), ["pageGap"] = PageGap is { } gap ? JsonValue.Create(gap) : null,
         // A page that still has its old boxes keeps them as they were.
         ["pages"] = new JsonArray([.. Pages.Select((p, i) => _boxes.Contains(i) ? new JsonArray([.. p.Select(m => new JsonArray(Math.Round(m.X0, 1), Math.Round(m.Y0, 1), Math.Round(m.X1, 1), Math.Round(m.Y1, 1)))]) : Marks(p))]),
-        ["dock"] = Marks(Dock),
+        ["dock"] = Marks(Dock), ["even"] = true,
         ["cats"] = new JsonArray([.. Cats.Select(p => new JsonObject { ["own"] = p.Own, ["look"] = JsonNode.Parse(p.Look.ToJson()) })]),
     };
 

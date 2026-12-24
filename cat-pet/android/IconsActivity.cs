@@ -62,16 +62,16 @@ public sealed class IconsActivity : Activity
         var wait = _ui.Column();
         wait.SetGravity(GravityFlags.Center);
         wait.AddView(new ProgressBar(this), new LinearLayout.LayoutParams(_ui.Dp(56), _ui.Dp(56)));
-        var text = _ui.Text(Lang.T("Looking for the icons…", "กำลังหาไอคอน…"), 16, _ui.Ink); text.Gravity = GravityFlags.Center;
+        var text = _ui.Text(Lang.T("Opening the picture…", "กำลังเปิดภาพ…"), 16, _ui.Ink); text.Gravity = GravityFlags.Center;
         wait.AddView(text, _ui.Wide(12));
         SetContentView(wait);
         var size = ScreenSize.Of(this, WindowManager!);
         double wide = size.Width / (double)Resources!.DisplayMetrics!.Density;
-        var (pic, found) = await Task.Run(() => Backdrop.Read(this, from, 2400) is { } b ? (b, Rough(b, (float)(b.Width / wide))) : ((Bitmap?)null, (MarkEditor.Finder?)null));
+        var pic = await Task.Run(() => Backdrop.Read(this, from, 2400));
         if (IsDestroyed) { pic?.Recycle(); return; }
         // A screenshot has the shape of the screen. Anything else would put the snow in wrong places.
         bool shape = pic is not null && Math.Abs(pic.Height / (double)pic.Width / (size.Height / (double)size.Width) - 1) < .025;
-        if (pic is null || found is null || !shape)
+        if (pic is null || !shape)
         {
             Toast.MakeText(this, pic is null ? Lang.T("This picture cannot be opened", "เปิดรูปนี้ไม่ได้")
                 : Lang.T("Choose a screenshot of this phone's home screen, not cut", "เลือกภาพแคปหน้าจอหลักของเครื่องนี้ แบบที่ไม่ได้ครอป"), ToastLength.Long)!.Show();
@@ -80,7 +80,8 @@ public sealed class IconsActivity : Activity
             return;
         }
         _picture = pic;
-        _editor = new MarkEditor(this, _o, pic, (float)(pic.Width / wide), found, _o.IsRough(_page) ? null : _o.Spots(_page, wide), _page + 1, 0, 0);
+        float density = (float)(pic.Width / wide);
+        _editor = new MarkEditor(this, _o, pic, density, Task.Run(() => Rough(pic, density)), _o.IsRough(_page) ? null : [.. _o.Spots(_page, wide)], _page + 1, 0, 0, real: false);
         _editor.Cancelled += Finish;
         _editor.Saved += marks =>
         {

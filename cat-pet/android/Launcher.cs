@@ -232,7 +232,7 @@ static class Launcher
         switch (e.ActionMasked)
         {
             case MotionEventActions.Down:
-                (_x0, _y0, _x, _y, _t0, _pinched) = (X(0), Y(0), X(0), Y(0), t, false);
+                (_x0, _y0, _x, _y, _t0, _t, _pinched) = (X(0), Y(0), X(0), Y(0), t, t, false);
                 _pages.Press(e.GetPointerId(0), _x0, _y0, t);
                 (_speed ??= VelocityTracker.Obtain())?.Clear();
                 _speed?.AddMovement(e);
@@ -253,13 +253,13 @@ static class Launcher
                     Cover(12);
                     return false;
                 }
-                if (e.FindPointerIndex(_pages.Finger) is >= 0 and var at) { double from = Slide; Wait(at); Moved(X(at), Y(at), from); }
+                if (e.FindPointerIndex(_pages.Finger) is >= 0 and var at) { double from = Slide; Wait(X(at), Y(at)); Moved(X(at), Y(at), from); }
                 return false;
             case MotionEventActions.PointerUp:
                 if (e.GetPointerId(i) == _pages.Finger)
                 {
                     int other = i == 0 ? 1 : 0;
-                    _pages.Change(e.GetPointerId(other), _x = X(other), _y = Y(other));
+                    _pages.Change(e.GetPointerId(other), _x = X(other), _y = Y(other)); _t = t;
                     _speed?.Clear();
                 }
                 return false;
@@ -312,24 +312,17 @@ static class Launcher
         }
         return false;
 
-        // Where the pages begin to go with the finger matters to the end of the way. The home screen looks at the finger once for each picture;
-        // when we are late, several of these looks have come together, and it is found out here which of them was the first that counted.
-        void Wait(int at)
+        // Where the pages begin to go with the finger matters to the end of the way. The home screen looks at the finger once for each picture.
+        // When looks have been missed here, the way since the last one is gone in such steps, to find out which of them was the first that counted.
+        void Wait(double x, double y)
         {
-            if (_pages.Dragged || _pages.Stayed || e.HistorySize == 0 || _vsync <= 0) return;
-            double t0 = e.GetHistoricalEventTime(0) / 1000.0, x0 = e.GetHistoricalX(at, 0) / density, y0 = e.GetHistoricalY(at, 0) / density;
-            double look = _frame - Late + Math.Ceiling((t0 - _frame + Late) / _vsync) * _vsync;
-            for (int h = 1; h <= e.HistorySize; h++)
+            if (_pages.Dragged || _pages.Stayed || _vsync <= 0 || t - _t < 1.5 * _vsync || t - _t > .5) return;
+            double look = _frame - Late + Math.Floor((_t - _frame + Late) / _vsync + 1.01) * _vsync;
+            for (; look < t - _vsync / 4; look += _vsync)
             {
-                bool last = h == e.HistorySize;
-                double t1 = last ? t : e.GetHistoricalEventTime(h) / 1000.0, x1 = last ? X(at) : e.GetHistoricalX(at, h) / density, y1 = last ? Y(at) : e.GetHistoricalY(at, h) / density;
-                for (; look <= t1 && look < t - _vsync / 4; look += _vsync)
-                {
-                    double k = t1 > t0 ? Math.Clamp((look - t0) / (t1 - t0), 0, 1) : 1;
-                    _pages.Move(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, look);
-                    if (_pages.Dragged || _pages.Stayed) return;
-                }
-                (t0, x0, y0) = (t1, x1, y1);
+                double k = (look - _t) / (t - _t);
+                _pages.Move(_x + (x - _x) * k, _y + (y - _y) * k, look);
+                if (_pages.Dragged || _pages.Stayed) return;
             }
         }
 
@@ -337,10 +330,10 @@ static class Launcher
         {
             _pages.Move(x, y, t);
             if (!Covered && !_pinched && (_pages.Dragged || _pages.Stayed)) Stroked?.Invoke(_x, _y, x, y, Slide - was);
-            (_x, _y) = (x, y);
+            (_x, _y, _t) = (x, y, t);
         }
     }
-    static double _wrote;
+    static double _wrote, _t;
 
     /// <summary>
     /// When the screen shows a new picture: one of these moments, and the time between two. A finger is seen by the apps as it was a little

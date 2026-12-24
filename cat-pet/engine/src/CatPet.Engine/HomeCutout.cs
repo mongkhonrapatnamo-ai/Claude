@@ -28,26 +28,38 @@ public sealed class HomeCutout
         if (width < 100 || height < 100 || !(density > 0) || one.Length < width * height || two.Length < width * height) throw new ArgumentException("too small");
         int f = Math.Max(1, (int)Math.Round(density / 1.5));
         (_w, _h, _cell) = (width / f, height / f, f / density);
-        var (a, shareA) = Common(one, width * height); var (b, shareB) = Common(two, width * height);
+        if (Plain(one, two, width * height) is not var (a, b)) return;
         double dr = a.R - b.R, dg = a.G - b.G, db = a.B - b.B, far = dr * dr + dg * dg + db * db;
-        if (far < 60 * 60 || Math.Min(shareA, shareB) < .2) return;
         Good = true;
         _cover = new float[_w * _h];
-        for (int y = 0; y < _h; y++)
+        Parallel.For(0, _h, y =>
+        {
             for (int x = 0; x < _w; x++)
             {
-                double r = 0, g = 0, bl = 0;
+                int r = 0, g = 0, bl = 0;
                 for (int j = y * f; j < (y + 1) * f; j++)
-                    for (int i = x * f; i < (x + 1) * f; i++)
+                    for (int i = j * width + x * f, end = i + f; i < end; i++)
                     {
-                        uint p = one[j * width + i], q = two[j * width + i];
+                        uint p = one[i], q = two[i];
                         r += (int)(p >> 16 & 255) - (int)(q >> 16 & 255); g += (int)(p >> 8 & 255) - (int)(q >> 8 & 255); bl += (int)(p & 255) - (int)(q & 255);
                     }
                 _cover[y * _w + x] = (float)M.Clamp(1 - (r * dr + g * dg + bl * db) / far / (f * f), 0, 1);
             }
+        });
         Unveil();
         Found = Search(top, height / density - bottom);
     }
+
+    /// <summary>The two plain colours, if the pictures are mostly these and they differ enough. This is quick; the search takes longer.</summary>
+    static (Rgb, Rgb)? Plain(uint[] one, uint[] two, int n)
+    {
+        var (a, shareA) = Common(one, n); var (b, shareB) = Common(two, n);
+        double dr = a.R - b.R, dg = a.G - b.G, db = a.B - b.B;
+        return dr * dr + dg * dg + db * db < 60 * 60 || Math.Min(shareA, shareB) < .2 ? null : (a, b);
+    }
+
+    /// <summary>Whether something can be found in two such pictures.</summary>
+    public static bool Usable(uint[] one, uint[] two) => Plain(one, two, Math.Min(one.Length, two.Length)) is not null;
 
     /// <summary>The phone darkens the picture behind its bars with a veil from side to side. It is taken away: it is not something that stands there.</summary>
     void Unveil()
@@ -67,16 +79,18 @@ public sealed class HomeCutout
     static (Rgb C, double Share) Common(uint[] px, int n)
     {
         static int Bin(uint c) => (int)((c >> 19 & 31) << 10 | (c >> 11 & 31) << 5 | c >> 3 & 31);
+        // Not every pixel is needed for that.
+        int step = n > 600_000 ? 19 : 3;
         var count = new int[1 << 15];
-        for (int i = 0; i < n; i += 3) count[Bin(px[i])]++;
+        for (int i = 0; i < n; i += step) count[Bin(px[i])]++;
         int most = 0;
         for (int i = 1; i < count.Length; i++) if (count[i] > count[most]) most = i;
         double r = 0, g = 0, b = 0; int m = 0;
-        for (int i = 0; i < n; i += 3) if (Bin(px[i]) == most) { r += px[i] >> 16 & 255; g += px[i] >> 8 & 255; b += px[i] & 255; m++; }
+        for (int i = 0; i < n; i += step) if (Bin(px[i]) == most) { r += px[i] >> 16 & 255; g += px[i] >> 8 & 255; b += px[i] & 255; m++; }
         var c = new Rgb(r / m, g / m, b / m);
         int near = 0;
-        for (int i = 0; i < n; i += 3) if (Math.Abs((px[i] >> 16 & 255) - c.R) + Math.Abs((px[i] >> 8 & 255) - c.G) + Math.Abs((px[i] & 255) - c.B) < 24) near++;
-        return (c, near / (n / 3.0));
+        for (int i = 0; i < n; i += step) if (Math.Abs((px[i] >> 16 & 255) - c.R) + Math.Abs((px[i] >> 8 & 255) - c.G) + Math.Abs((px[i] & 255) - c.B) < 24) near++;
+        return (c, near / (n / (double)step));
     }
 
     /// <summary>Cells that hang together.</summary>

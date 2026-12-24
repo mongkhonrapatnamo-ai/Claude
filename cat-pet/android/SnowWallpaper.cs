@@ -168,7 +168,7 @@ public sealed class SnowWallpaper : WallpaperService
         void Changed() { _stale = true; if (IsVisible) Go(); }
 
         /// <summary>Paints at once, as something else is to be seen now.</summary>
-        public void Again() { if (IsVisible) { Go(); Draw(); } }
+        public void Again() { if (IsVisible) { Go(); Draw(); Hurry(); } }
 
         void Go()
         {
@@ -299,7 +299,7 @@ public sealed class SnowWallpaper : WallpaperService
             var old = _pic;
             _pic = (want.Own ? BitmapFactory.DecodeFile(Backdrop.File(_ctx)) : null)
                 ?? BitmapFactory.DecodeResource(_ctx.Resources, Resource.Drawable.winter_night, new BitmapFactory.Options { InScaled = false });
-            _picFor = want;
+            _picFor = want; _mean = null;
             old?.Recycle();
             if (_scene is not null) _scene.Bright = want.Own && _pic is not null && Backdrop.Light(_pic) > .6;
             if (OperatingSystem.IsAndroidVersionAtLeast(27)) NotifyColorsChanged();
@@ -366,7 +366,7 @@ public sealed class SnowWallpaper : WallpaperService
             }
             else Draw();
             if (Check.On) Picture(now);
-            _fast = busy;
+            _fast = busy |= Turning;
             if (busy) Choreographer.Instance!.PostFrameCallback(this);
             else Choreographer.Instance!.PostFrameCallbackDelayed(this, Launcher.Cats is null && _own is { SuggestedFps: >= 60 } ? 24 : 32);
         }
@@ -390,22 +390,69 @@ public sealed class SnowWallpaper : WallpaperService
             Canvas? c = null;
             // While the user marks the icons it is only a background for a moment.
             var look = IsPreview || _locked ? Launcher.Look.All : Launcher.Want;
+            bool there = Turn(look);
             try
             {
                 c = surface.LockHardwareCanvas();
                 if (c is null) return;
-                if (look == Launcher.Look.All) Paint(c);
-                else if (look == Launcher.Look.Bare) Sky(c);
-                else c.DrawColor(look == Launcher.Look.Dark ? Color.Rgb(20, 30, 60) : Color.Rgb(120, 160, 200));
+                if (_veil < 1)
+                {
+                    if (_bare < 1) Paint(c);
+                    if (_bare > 0) Sky(c, _bare);
+                }
+                if (_veil > 0) c.DrawColor(Color.Argb((int)Math.Round(_veil * 255), (int)_tint.R, (int)_tint.G, (int)_tint.B));
             }
             catch (Java.Lang.Exception e) when (e is Java.Lang.IllegalStateException or Java.Lang.IllegalArgumentException) { }
             finally
             {
-                try { if (c is not null) { surface.UnlockCanvasAndPost(c); if (!IsPreview) Launcher.Painted = look; } }
+                try { if (c is not null) { surface.UnlockCanvasAndPost(c); if (!IsPreview && there) Launcher.Painted = look; } }
                 catch (Java.Lang.Exception) { _running = false; }
             }
             if (began != 0) Diary.Picture(System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds);
         }
+
+        /// <summary>
+        /// What it shows while the user marks the icons: how much a plain colour covers it, which one, and how much of all but the picture is
+        /// gone. It goes from one to the next softly, as if the picture took a breath.
+        /// </summary>
+        double _veil, _bare, _turnAt;
+        Rgb _tint;
+        Launcher.Look _look;
+        (double Veil, double Bare, Rgb Tint) _was;
+        const double Breath = .15;
+
+        bool Turning => Launcher.Now - _turnAt < Breath + .1;
+
+        /// <summary>One more step to a look. True = it is there.</summary>
+        bool Turn(Launcher.Look to)
+        {
+            double now = Launcher.Now;
+            bool plain = to is Launcher.Look.Dark or Launcher.Look.Light;
+            if (to != _look)
+            {
+                (_look, _turnAt, _was) = (to, now, (_veil, _bare, _tint));
+                // What is not to be seen may change at once.
+                if (_veil <= 0) _was.Tint = Tint(to);
+                if (_veil >= 1 && !plain) _was.Bare = to == Launcher.Look.Bare ? 1 : 0;
+            }
+            double k = Math.Clamp((now - _turnAt) / Breath, 0, 1), s = k * k * (3 - 2 * k);
+            _veil = _was.Veil + ((plain ? 1 : 0) - _was.Veil) * s;
+            if (!plain) _bare = _was.Bare + ((to == Launcher.Look.Bare ? 1 : 0) - _was.Bare) * s;
+            if (plain) _tint = _was.Tint.Mix(Tint(to), s);
+            return k >= 1;
+        }
+
+        /// <summary>The two plain colours are of the hue the picture has, one dark and one light.</summary>
+        Rgb Tint(Launcher.Look look)
+        {
+            var m = _mean ??= _pic is null ? new Rgb(60, 80, 130) : Backdrop.Mean(_pic);
+            double k = 255 / Math.Max(8, Math.Max(m.R, Math.Max(m.G, m.B)));
+            var hue = new Rgb(Math.Min(255, m.R * k), Math.Min(255, m.G * k), Math.Min(255, m.B * k));
+            if (look == Launcher.Look.Dark) return new Rgb(0, 0, 0).Mix(hue, .27);
+            var pale = hue.Mix(new Rgb(255, 255, 255), .4);
+            return new Rgb(pale.R * .76, pale.G * .76, pale.B * .76);
+        }
+        Rgb? _mean;
 
         void Paint(Canvas c)
         {
@@ -439,20 +486,28 @@ public sealed class SnowWallpaper : WallpaperService
             Ice(c);
         }
 
-        void Sky(Canvas c)
+        void Sky(Canvas c, double much = 1)
         {
-            if (_pic is null) { c.DrawColor(Color.Rgb(24, 36, 74)); return; }
+            int alpha = (int)Math.Round(255 * much);
+            if (_pic is null) { c.DrawColor(Color.Argb(alpha, 24, 36, 74)); return; }
+            _smooth.Alpha = _blocks.Alpha = alpha;
+            Sky(c, alpha);
+            _smooth.Alpha = _blocks.Alpha = 255;
+        }
+
+        void Sky(Canvas c, int alpha)
+        {
             if (_picFor.Own)
             {
-                float k = Math.Max(_width / (float)_pic.Width, _height / (float)_pic.Height), w = _pic.Width * k, h = _pic.Height * k;
+                float k = Math.Max(_width / (float)_pic!.Width, _height / (float)_pic.Height), w = _pic.Width * k, h = _pic.Height * k;
                 c.DrawBitmap(_pic, null, new RectF((_width - w) / 2, (_height - h) / 2, (_width + w) / 2, (_height + h) / 2), _smooth);
                 return;
             }
             // The winter night: its own ground line comes to the ground.
             const int Under = 32;
-            float floor = (float)_floor * _density, above = _pic.Height - Under, z = Math.Max(_width / (float)_pic.Width, floor / above), left = (_width - _pic.Width * z) / 2;
+            float floor = (float)_floor * _density, above = _pic!.Height - Under, z = Math.Max(_width / (float)_pic.Width, floor / above), left = (_width - _pic.Width * z) / 2;
             c.DrawBitmap(_pic, null, new RectF(left, floor - above * z, left + _pic.Width * z, floor + Under * z), _blocks);
-            if (floor + Under * z < _height) { _sky.Color = Color.Rgb(122, 150, 201); c.DrawRect(0, floor + Under * z, _width, _height, _sky); }
+            if (floor + Under * z < _height) { _sky.Color = Color.Argb(alpha, 122, 150, 201); c.DrawRect(0, floor + Under * z, _width, _height, _sky); }
         }
 
         /// <summary>The snow on the icons, each page where a finger has moved it. The lowest row stays.</summary>

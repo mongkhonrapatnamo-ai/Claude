@@ -41,7 +41,7 @@
 2. รวม `D:\catpet-src\cat-pet\engine` เข้า `D:\widget\external\CatPet` **ห้ามทับการแก้ที่ทำไว้บนคอม** (ปีน เดินบนแท็บ นำเข้าภาพ)
    - รวมแบบสามทางด้วย `git merge-file <ของคอม> <ฐาน> <ของใหม่>`
    - ฐานคือไฟล์จาก commit ที่คอมรวมครั้งล่าสุด (น่าจะเป็น `2daf828` ให้ดูในสมุดจดก่อน) ดึงด้วย `git -C D:\catpet-src show 2daf828:cat-pet/engine/src/CatPet.Engine/<ไฟล์>`
-   - ไฟล์ใหม่: `Climb.cs`, `Pages.cs`, `DayLife.cs`, `Festive.cs`, `Mischief.cs`, `Outfit.cs`, `OutfitSmooth.cs`, `Season.cs`, `Snow.cs`, `SnowPlay.cs`, `Frost.cs`, `HomePicture.cs`, `HomeMark.cs`, `HomeCutout.cs`, `Model\FrameList.cs`, เทสต์ `Cat3dTests.cs`, `ClimbTests.cs`, `PagesTests.cs`, `ChristmasTests.cs`, `DayLifeTests.cs`, `FakeHome.cs`, `HomeScreenTests.cs`, `HomeMarkTests.cs`, `MischiefTests.cs`, `OutfitTests.cs`, `SnowPlayTests.cs`, โฟลเดอร์ `tools\packfix`, `tools\cat3d`, `tools\CatPet.Snapshots`
+   - ไฟล์ใหม่: `Climb.cs`, `Pages.cs`, `DayLife.cs`, `Festive.cs`, `Mischief.cs`, `Outfit.cs`, `OutfitSmooth.cs`, `Season.cs`, `Snow.cs`, `SnowPlay.cs`, `Frost.cs`, `HomePicture.cs`, `HomeMark.cs`, `HomeCutout.cs`, `HomePages.cs`, `MarkStroke.cs`, `Model\FrameList.cs`, เทสต์ `Cat3dTests.cs`, `ClimbTests.cs`, `PagesTests.cs`, `ChristmasTests.cs`, `DayLifeTests.cs`, `FakeHome.cs`, `HomeScreenTests.cs`, `HomeMarkTests.cs`, `HomePagesTests.cs`, `MarkStrokeTests.cs`, `MischiefTests.cs`, `OutfitTests.cs`, `SnowPlayTests.cs`, โฟลเดอร์ `tools\packfix`, `tools\cat3d`, `tools\CatPet.Snapshots`
    - ไฟล์ที่แก้: `Brain.cs`, `Cat.cs`, `CatProfile.cs`, `CatWorld.cs`, `Decor.cs`, `Meals.cs`, `Play.cs`, `Raster.cs`, `Renderer.cs`, `Sprites.cs`, `Types.cs`, `Model\ModelPack.cs`, `Model\PngReader.cs`, `Model\SpriteSkin.cs`, เทสต์ `PlayAndDecorTests.cs`, `WorldTests.cs`
 3. โค้ดปีนที่เขียนไว้บนคอมต้องปรับห้าจุด
    - `SpriteAnimation.Frames` เป็น `FrameList` แล้ว (ประหยัดแรมประมาณ 7 เท่า) อ่านหนึ่งเฟรมได้สำเนา อย่าอ่านซ้ำทุกพิกเซลในลูป
@@ -50,7 +50,7 @@
    - เครื่องยนต์ไม่วาดซ้ำเมื่อภาพเหมือนเดิม โค้ดที่เขียนลง `frame.Pixels` เองต้องเรียก `frame.Touch()` หลังเขียน (`frame.Draw` เรียกให้แล้ว)
    - เพิ่มสถานะปีนใน `DayWish` (เช้า 1.2 กลางวัน .8 เย็น 1.4 ค่ำ .8 ดึก .2) และห้ามใส่ใน `FreeForMischief`
    - **repo มีโค้ดปีนของตัวเองแล้ว** (`Climb.cs`) แมวปีนข้างกำแพง เหนี่ยวตัวขึ้นขอบ และปีนขึ้นตรง ๆ โฮสต์แค่บอกกำแพงด้วย `world.SetWalls` (`ClimbWall`: ข้างหน้าต่าง ขอบจอ ขอบหน้าเว็บ) และเปิด `world.ClimbsUp` ถ้าอยากให้ปีนขึ้นตรง ๆ ให้ใช้ของ repo แล้วต่อเข้ากับตัวหาขอบของคอม ถ้าต่อแล้วท่าไหนแย่กว่าเดิม ให้คงของคอมไว้และไม่เรียก `SetWalls` **ห้ามมีสองระบบพร้อมกัน**
-   - `Pages.cs` (`View`, `PackAway`, `Unpack`) ใช้กับหน้าจอหลักหลายหน้าของมือถือ คอมไม่ต้องเรียก ค่าเริ่มต้นไม่เปลี่ยนอะไร
+   - `Pages.cs` (`View`, `PackAway`, `Unpack`), `HomePages.cs`, `MarkStroke.cs` ใช้กับหน้าจอหลักหลายหน้าของมือถือ คอมไม่ต้องเรียก ค่าเริ่มต้นไม่เปลี่ยนอะไร
    - แมวไม่นั่งหรือนอนบังกันแล้ว (`Settle`, `Aside` ใน `Brain.cs`) ก่อนจะพักมันเดินหลบไปที่ว่างข้าง ๆ ก่อน ได้ผลบนคอมด้วยโดยไม่ต้องเรียกอะไร
    - ชามข้าวกับที่นอนแมวไม่จมหิมะแล้ว (`Sweep` ใน `Snow.cs`) หิมะรอบสองอย่างนี้ถูกกวาดออกเอง
 4. ให้โฮสต์ใช้ความเร็วที่เพิ่มขึ้น
@@ -121,7 +121,10 @@
 1. ท่าเดิน: แพ็ก `moji-ai` บนคอมมีท่าปีนที่ใน repo ไม่มี **ห้ามเอาแพ็กจาก repo มาทับ** ให้เปลี่ยนแค่ท่าเดินในแพ็กบนคอม
    - `python -I tools\packfix\set_anim.py <แพ็กบนคอม> <แพ็กใหม่> walk D:\catpet-src\design\cat\ai\moji-walk12-frames.png fps=14 stride=15.4`
    - ถ้าไม่มี Python หรือ Pillow ห้ามติดตั้งเอง ให้ทำขั้นเดียวกันด้วย C#
-2. หมวกในท่าปีน: รัน `CatPet.Snapshots -- --outfits <โฟลเดอร์> <แพ็กใหม่>` แล้วเปิดดูทุกเฟรม
+2. หมวกในท่าปีน (ผู้ใช้เจอบนมือถือ 24 ธ.ค.: หมวกบังหน้าแมวตอนปีน แก้แล้วใน commit `2af5aa5`)
+   - แมวพิกเซลเงยหน้าตอนปีน หมวกจึงต้องเอนไปข้างหลังตามแนวหู ส่วนผ้าพันคอไม่เอนตาม จุดยึดจึงมีมุมของคอแยกได้: `"neck": [x, y, มุม]` อ่านได้ใน `ModelPack.cs` รุ่นใหม่
+   - ถ้าท่าปีนในแพ็กของคอมเป็นภาพเดียวกับของ repo ให้คัดค่า `points` ของท่าปีน 6 ท่าจาก `design\cat\3d\with-climbing\moji-ai.auracat` มาใส่ ถ้าไม่ใช่ให้ตั้งเองตามข้อถัดไป
+   - รัน `CatPet.Snapshots -- --outfits <โฟลเดอร์> <แพ็กใหม่>` แล้วเปิดดูทุกเฟรม ต้องเห็นตาแมวทุกท่า ทุกหมวก
    - ท่าที่ขึ้น `none` หรือหมวก/ผ้าพันคอผิดที่ ให้ใส่จุดด้วย `tools\packfix\set_points.py`
    - ค่าเริ่มต้นสำหรับลอง: ปีนด้านข้าง `48,23,-8,47,37` และปีนตรง `50,24,0,50,36` (ปรับตามภาพจริง ท่าดึงตัวขึ้นขอบต้องใส่ทีละเฟรม)
 3. หน้าตั้งค่าแมว เพิ่มส่วน "Outfit / ชุดแต่งตัว"

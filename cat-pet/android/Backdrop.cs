@@ -82,13 +82,16 @@ static class Backdrop
     }
 
     /// <summary>How bright a picture is on the whole, 0..1.</summary>
-    public static double Light(Bitmap pic)
+    public static double Light(Bitmap pic) { var m = Mean(pic); return (m.R * .3 + m.G * .59 + m.B * .11) / 255; }
+
+    /// <summary>Its colour on the whole.</summary>
+    public static CatPet.Engine.Rgb Mean(Bitmap pic)
     {
         const int N = 24;
         using var small = Bitmap.CreateScaledBitmap(pic, N, N, true)!;
         var px = new int[N * N];
         small.GetPixels(px, 0, N, 0, 0, N, N);
-        return px.Average(p => ((p >> 16 & 255) * .3 + (p >> 8 & 255) * .59 + (p & 255) * .11) / 255);
+        return new(px.Average(p => p >> 16 & 255), px.Average(p => p >> 8 & 255), px.Average(p => p & 255));
     }
 
     /// <summary>The system's own picker: it hands over only the one picture that is tapped, so the app needs no permission.</summary>

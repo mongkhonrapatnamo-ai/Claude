@@ -310,11 +310,38 @@ public class HomeMarkTests
     }
 
     [Fact]
+    public void A_line_round_something_means_the_thing_itself()
+    {
+        var (px, p) = Empty();
+        var white = new Rgb(255, 255, 255);
+        p.FillCircle(100, 300, 40, new Rgb(200, 60, 60)); p.LineWidth = 1.5; for (int i = 0; i < 9; i++) p.StrokeLine(66 + i * 9, 352, 66 + i * 9, 361, white);
+        p.FillPolygon(Box(200, 280, 330, 340, 10), white, .25);
+        p.FillPolygon(Box(60, 500, 100, 540, 6), white); p.FillPolygon(Box(120, 510, 160, 540, 6), white);
+        var cut = Cut(px);
+        // Loosely round a ball and the words below it, round a pane of glass, round two things at once.
+        var ball = cut.Inside(Round(100, 312, 62, 66))!;
+        Assert.InRange(ball.X0, 59, 61); Assert.InRange(ball.X1, 139, 141);
+        for (double x = 66; x < 134; x += 4) Assert.InRange(ball.TopAt(x), Circle(x, 100, 300, 40) - 1.2, Circle(x, 100, 300, 40) + 1.2);
+        var pane = cut.Inside(Round(265, 310, 95, 60))!;
+        Assert.InRange(pane.X0, 198, 202); Assert.InRange(pane.TopAt(265), 278.5, 281.5);
+        var two = cut.Inside(Round(110, 520, 75, 45))!;
+        Assert.InRange(two.X0, 59, 61); Assert.InRange(two.X1, 159, 161); Assert.InRange(two.TopAt(80), 499, 501); Assert.InRange(two.TopAt(140), 509, 511); Assert.InRange(two.TopAt(110), 500, 512);
+        // Where there is nothing, nothing is found; a part of something large is what was drawn.
+        Assert.Null(cut.Inside(Round(300, 600, 40, 40)));
+        var part = cut.Inside(Round(100, 310, 18, 18))!;
+        Assert.InRange(part.X0, 80, 84); Assert.InRange(part.TopAt(100), 290, 294);
+        // A tap finds what is there, also small things, and nothing on the bare wallpaper.
+        Assert.InRange(cut.At(100, 300)!.Width, 79, 81); Assert.InRange(cut.At(265, 310)!.Width, 128, 132); Assert.Null(cut.At(300, 600));
+        Assert.InRange(cut.At(65, 505)!.Width, 39, 41);
+    }
+
+    [Fact]
     public void Pictures_that_do_not_fit_give_nothing()
     {
         var home = new FakeHome(3);
         Assert.False(new HomeCutout(home.Shot(), home.Shot(), home.W, home.H, home.S).Good);
         Assert.False(new HomeCutout(On(home.Front, Dark), On(home.Front, Dark), home.W, home.H, home.S).Good);
-        Assert.Empty(new HomeCutout(On(home.Front, Dark), home.Shot(), home.W, home.H, home.S).Found is { Count: 0 } f ? f : []);
+        var none = new HomeCutout(home.Shot(), home.Shot(), home.W, home.H, home.S);
+        Assert.Empty(none.Found); Assert.Null(none.At(100, 200)); Assert.Null(none.Inside(Round(100, 200, 50, 50)));
     }
 }

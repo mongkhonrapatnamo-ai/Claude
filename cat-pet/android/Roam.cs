@@ -198,7 +198,11 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         if (_floor == 0) _floor = _floorTo;
     }
 
-    bool Hidden => _fullScreen && _o.HideInFullScreen && !_locked && !Paper;
+    bool Hidden => _aside || (_fullScreen && _o.HideInFullScreen && !_locked && !Paper);
+
+    /// <summary>Nothing of the cats is to be seen for a while: the user marks the icons.</summary>
+    public void StandAside(bool on) { _aside = on; if (on) StopPlay(); Resume(); }
+    bool _aside;
 
     // ------------------------------------------------------------------ the home screen
 
@@ -248,7 +252,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         {
             // Not over the lowest icons.
             double top = _floor - High;
-            foreach (var r in _o.Spots(Launcher.Page, Wide)) if (r.Y1 > top && r.Y1 < _floor - 8) top = r.Y1;
+            foreach (var m in _o.Spots(Launcher.Page, Wide)) if (m.Y1 + (m.IsLine ? 56 : 0) is var y1 && y1 > top && y1 < _floor - 8) top = y1;
             int y = (int)(top * _density), h = (int)((_floor - top) * _density);
             if (_stripAt.Y != y || _stripAt.Height != h || _stripAt.Width != _screenW)
             {

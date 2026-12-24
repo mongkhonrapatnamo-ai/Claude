@@ -56,7 +56,7 @@ sealed class HomeWorld(CatWorld w, Options o)
         if (_again || _iconsFor != (_pages, _wide, on))
         {
             _again = false; _icons = on; _iconsFor = (_pages, _wide, on);
-            (_onPages, _low) = on ? Launcher.Icons(o, _pages, _wide, _high, 3) : ([], []);
+            (_onPages, _low) = on ? Launcher.Icons(o, _pages, _wide, _high) : ([], []);
             w.Climbs = _onPages.Count + _low.Count > 0;
         }
         else if (!moved || _low.Count == 0) return;

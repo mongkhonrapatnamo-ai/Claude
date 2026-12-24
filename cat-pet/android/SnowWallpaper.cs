@@ -27,11 +27,18 @@ public sealed class SnowWallpaper : WallpaperService
         return false;
     }
 
-    /// <summary>Whether it is the phone's wallpaper now.</summary>
-    public static bool IsSet(Context c)
+    /// <summary>Whether it is the wallpaper of the home screen, and of the lock screen, now. From Android 14 on each may have its own.</summary>
+    public static (bool Home, bool Lock) IsSet(Context c)
     {
-        try { return WallpaperManager.GetInstance(c)?.WallpaperInfo?.PackageName == c.PackageName; }
-        catch (Java.Lang.Exception) { return false; }
+        try
+        {
+            var wm = WallpaperManager.GetInstance(c);
+            if (!OperatingSystem.IsAndroidVersionAtLeast(34)) return wm?.WallpaperInfo?.PackageName == c.PackageName ? (true, true) : (false, false);
+            bool home = wm?.GetWallpaperInfo(WallpaperManagerFlags.System)?.PackageName == c.PackageName;
+            // Without one of its own the lock screen shows that of the home screen.
+            return (home, wm?.GetWallpaperId(WallpaperManagerFlags.Lock) is < 0 ? home : wm?.GetWallpaperInfo(WallpaperManagerFlags.Lock)?.PackageName == c.PackageName);
+        }
+        catch (Java.Lang.Exception) { return (false, false); }
     }
 
     /// <summary>
@@ -141,6 +148,9 @@ public sealed class SnowWallpaper : WallpaperService
 
         void Changed() { _stale = true; if (IsVisible) Go(); }
 
+        /// <summary>Paints at once, as something else is to be seen now.</summary>
+        public void Again() { if (IsVisible) { Go(); Draw(); } }
+
         void Go()
         {
             if (!IsPreview) Launcher.Paper = this;
@@ -227,7 +237,7 @@ public sealed class SnowWallpaper : WallpaperService
                 _caps.Scale = Math.Clamp(_o.Size, .5, 2);
                 _caps.Snow.On = _o.Snow; _caps.Snow.Style = _o.SoftSnow ? SnowStyle.Soft : SnowStyle.Pixel; _caps.Snow.Caps = SnowCaps.Behind; _caps.Snow.Settled = true;
                 _caps.SetScreens([new ScreenArea(0, new RectD(0, 0, wide * pages, high), new RectD(0, 0, wide * pages, high))]);
-                var (onPages, low) = _o.OnIcons && _height > _width ? Launcher.Icons(_o, pages, wide, high, 4) : ([], []);
+                var (onPages, low) = _o.OnIcons && _height > _width ? Launcher.Icons(_o, pages, wide, high) : ([], []);
                 _caps.SetSurfaces(onPages.Concat(low));
                 _caps.Step(1 / 60.0);
                 Load();
@@ -315,15 +325,20 @@ public sealed class SnowWallpaper : WallpaperService
         {
             if (_scene is null || _gone || _width == 0 || SurfaceHolder?.Surface is not { IsValid: true } surface) return;
             Canvas? c = null;
+            // While the user marks the icons it is only a background for a moment.
+            var look = IsPreview || _locked ? Launcher.Look.All : Launcher.Want;
             try
             {
                 c = surface.LockHardwareCanvas();
-                if (c is not null) Paint(c);
+                if (c is null) return;
+                if (look == Launcher.Look.All) Paint(c);
+                else if (look == Launcher.Look.Bare) Sky(c);
+                else c.DrawColor(look == Launcher.Look.Dark ? Color.Rgb(20, 30, 60) : Color.Rgb(120, 160, 200));
             }
             catch (Java.Lang.Exception e) when (e is Java.Lang.IllegalStateException or Java.Lang.IllegalArgumentException) { }
             finally
             {
-                try { if (c is not null) surface.UnlockCanvasAndPost(c); }
+                try { if (c is not null) { surface.UnlockCanvasAndPost(c); if (!IsPreview) Launcher.Painted = look; } }
                 catch (Java.Lang.Exception) { _running = false; }
             }
         }

@@ -69,6 +69,12 @@ sealed class Scene(float density) : IDisposable
     /// <summary>Call before drawing each picture of the screen.</summary>
     public void Begin() { _used = 0; _part = null; }
 
+    /// <summary>For a canvas that is not at the size of the screen.</summary>
+    public bool Zoomed { set => _plain.FilterBitmap = value; }
+
+    /// <summary>The snow of a place that is no longer there.</summary>
+    public void Forget(string bank) { if (_kept.Remove("s:" + bank, out var k)) k.Bmp.Recycle(); }
+
     /// <summary>What is drawn from now on is seen from this place of a world wider than the screen. Put the canvas back afterwards.</summary>
     public void Look(Canvas c, double from, double width)
     {

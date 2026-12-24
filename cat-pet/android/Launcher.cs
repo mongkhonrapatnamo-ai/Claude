@@ -35,6 +35,23 @@ static class Launcher
 
     public static double Now => SystemClock.UptimeMillis() / 1000.0;
 
+    // ------------------------------------------------------------------ while the user marks what stands there (MarkService)
+
+    /// <summary>What the wallpaper shows: everything, only its picture, or one of two plain colours, before which everything else stands out.</summary>
+    public enum Look { All, Bare, Dark, Light }
+
+    /// <summary>What it is to show, and what it has put on the screen last.</summary>
+    public static Look Want { get; private set; }
+    public static Look Painted;
+
+    public static void Ask(Look what) { Want = what; Paper?.Again(); }
+
+    /// <summary>The user is marking: there may be more pages than are known, so all swipes count.</summary>
+    public static bool Marking;
+
+    /// <summary>The user says which page is in front.</summary>
+    public static void Set(int page) { Page = Math.Clamp(page, 0, Options.MaxPages - 1); Slide = 0; }
+
     enum Way { Unknown, Across, Along, Many }
     static Way _way;
     /// <summary>A finger is down; the feed to the left of the first page may be open; the phone tells where its pages are; its zoom tells nothing.</summary>
@@ -84,7 +101,7 @@ static class Launcher
     {
         _zoom = z; _zoomAt = Now;
         if (_noZoom) return;
-        if (z > .3) Cover(600); else if (z < .02 && Covered) { _covered = 0; _open = Now + .1; }
+        if (z > .3) Cover(600); else if (z < .1 && Covered) { _covered = 0; _open = Now + .1; }
     }
 
     /// <summary>Some home screens tell the wallpaper where their pages are (most do not, and give the same number all the time).</summary>
@@ -111,7 +128,7 @@ static class Launcher
     /// <summary>Takes in a touch on the home screen (dp). True = it was a tap on none of the icons.</summary>
     public static bool Touch(MotionEventActions action, double x, double y, double t, double width, Options o)
     {
-        int pages = o.Pages.Count;
+        int pages = Marking ? Options.MaxPages : o.Pages.Count;
         _width = width;
         switch (action)
         {
@@ -152,7 +169,7 @@ static class Launcher
                 {
                     if (t - _t0 > .45) Cover(8);                                // a menu, or the home screen being arranged
                     else if (over) { _covered = 0; _open = Now + .5; }           // closes what was open
-                    else if (o.Spots(Page, width).Any(s => x > s.X0 - 6 && x < s.X1 + 6 && y > s.Y0 - 4 && y < s.Y1 + 22)) Cover(20);  // opens an app or a folder
+                    else if (o.Spots(Page, width).Any(s => x > s.X0 - 6 && x < s.X1 + 6 && y > s.Y0 - 4 && y < s.Y1 + (s.IsLine ? 60 : 22))) Cover(20);  // opens an app or a folder
                     else return true;
                 }
                 return false;
@@ -193,27 +210,29 @@ static class Launcher
     /// <summary>Icons this far down (a part of the screen's height) belong to the lowest row, which stays when the pages move.</summary>
     const double DockFrom = .81;
 
-    public static bool IsDock(RectD r, double height) => r.Y0 > height * DockFrom;
+    public static bool IsDock(HomeMark m, double height) => m.Y0 > height * DockFrom;
 
     /// <summary>
-    /// The icons of all pages, side by side, as surfaces, each <paramref name="wider"/> dp wider to both sides than it is; and the lowest row,
-    /// which is the same on every page, where it is on the screen.
+    /// What stands on all pages, side by side, as surfaces; and the lowest row, which is the same on every page, where it is on the screen.
     /// </summary>
-    public static (List<Surface> OnPages, List<Surface> Low) Icons(Options o, int pages, double width, double height, double wider)
+    public static (List<Surface> OnPages, List<Surface> Low) Icons(Options o, int pages, double width, double height)
     {
         List<Surface> all = [], low = [];
         for (int p = 0; p < pages; p++)
         {
             int i = 0;
             bool dock = low.Count == 0;
-            foreach (var r in o.Spots(p, width).OrderBy(r => r.X0))
-                if (!IsDock(r, height)) all.Add(new Surface($"p{p}:{i++}", SurfaceKind.Widget, p * width + r.X0 - wider, p * width + r.X1 + wider, r.Y0));
-                else if (dock) low.Add(new Surface($"dock:{low.Count}", SurfaceKind.Widget, r.X0 - wider, r.X1 + wider, r.Y0));
+            foreach (var m in o.Spots(p, width).OrderBy(m => m.X0))
+                if (!IsDock(m, height)) all.Add(m.ToSurface($"p{p}:{i++}", p * width));
+                else if (dock) low.Add(m.ToSurface($"dock:{low.Count}"));
         }
         return (all, low);
     }
 
-    /// <summary>Whether the phone shows its home screen, as far as it tells other apps: null = it does not say.</summary>
+    /// <summary>
+    /// Whether the phone shows its home screen, as far as it tells other apps: null = it does not say, as all do from Android 14 on. Then
+    /// only our own wallpaper knows it.
+    /// </summary>
     public static bool? InFront(ActivityManager? tasks, string us)
     {
         if (tasks is null || !OperatingSystem.IsAndroidVersionAtLeast(32)) return null;
@@ -221,8 +240,11 @@ static class Launcher
         {
             // Other apps are told only about their own pages and the home screen.
 #pragma warning disable CA1422, CS0618
+            bool? home = null;
+            // Some phones have a second home screen, for when they are joined to a large one.
             foreach (var t in tasks.GetRunningTasks(12) ?? [])
-                if ((t.BaseActivity ?? t.TopActivity)?.PackageName is { } p && p != us) return t.IsVisible;
+                if ((t.BaseActivity ?? t.TopActivity)?.PackageName is { } p && p != us) { if (t.IsVisible) return true; home = false; }
+            return home;
 #pragma warning restore CA1422, CS0618
         }
         catch (Java.Lang.Exception) { }

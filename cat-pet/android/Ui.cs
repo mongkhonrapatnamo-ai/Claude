@@ -12,9 +12,9 @@ using Switch = Android.Widget.Switch;
 namespace Mewander;
 
 /// <summary>The look of the page (the colours of the Mewander logo, light and dark) and the few controls it is made of.</summary>
-sealed class Ui(Context c)
+sealed class Ui(Context c, bool? dark = null)
 {
-    public readonly bool Dark = (c.Resources!.Configuration!.UiMode & UiMode.NightMask) == UiMode.NightYes;
+    public readonly bool Dark = dark ?? (c.Resources!.Configuration!.UiMode & UiMode.NightMask) == UiMode.NightYes;
     readonly float _density = c.Resources!.DisplayMetrics!.Density;
 
     public Color Back => Dark ? Color.Rgb(23, 17, 14) : Color.Rgb(255, 250, 242);
@@ -23,6 +23,8 @@ sealed class Ui(Context c)
     public Color Ink => Dark ? Color.Rgb(252, 242, 230) : Color.Rgb(59, 38, 30);
     public Color Faint => Dark ? Color.Rgb(203, 178, 158) : Color.Rgb(122, 92, 72);
     public Color Teal => Dark ? Color.Rgb(74, 190, 182) : Color.Rgb(30, 110, 118);
+    /// <summary>For something that is still missing.</summary>
+    public Color Warn => Dark ? Color.Rgb(255, 170, 110) : Color.Rgb(178, 72, 16);
     public Color OnTeal => Dark ? Color.Rgb(12, 34, 36) : Color.White;
 
     public int Dp(double v) => (int)Math.Round(v * _density);

@@ -131,10 +131,15 @@ sealed class Options
     /// <summary>The wallpaper shows a picture of the user's (<see cref="Backdrop.File"/>) instead of the winter night.</summary>
     public bool OwnPicture;
     /// <summary>
-    /// Where the icons and bars are, for each page of the home screen (never empty), in dp on a screen <see cref="PagesFor"/> wide.
+    /// What stands on each page of the home screen (never empty), in dp on a screen <see cref="PagesFor"/> wide; and its lowest row, which
+    /// is the same on every page.
     /// </summary>
-    public readonly List<List<RectD>> Pages = [[]];
+    public readonly List<List<HomeMark>> Pages = [[]];
+    public List<HomeMark> Dock = [];
     public double PagesFor = 360;
+    /// <summary>Pages marked with a version that knew only boxes. The true forms are better, so such a page starts anew when it is opened.</summary>
+    readonly HashSet<int> _boxes = [];
+    public bool IsRough(int page) => _boxes.Contains(page) || page >= Pages.Count || Pages[page].Count == 0;
     public const int MaxPages = 9;
     /// <summary>Out of sight while an app fills the whole screen (games, films).</summary>
     public bool HideInFullScreen = true;
@@ -183,18 +188,26 @@ sealed class Options
             Pages.Clear();
             foreach (var page in pages.Take(MaxPages))
             {
-                var list = new List<RectD>();
-                foreach (var r in (page as JsonArray ?? []).Take(60))
-                    if (r is JsonArray { Count: 4 } box && box.All(v => v is JsonValue n && n.TryGetValue(out double x) && double.IsFinite(x) && Math.Abs(x) < 4000))
-                        list.Add(new RectD(box[0]!.GetValue<double>(), box[1]!.GetValue<double>(), box[2]!.GetValue<double>(), box[3]!.GetValue<double>()));
-                Pages.Add(list);
+                if ((page as JsonArray ?? []).Any(r => r is JsonArray { Count: 4 })) _boxes.Add(Pages.Count);
+                Pages.Add(Marks(page));
             }
         }
+        Dock = Marks(j["dock"]);
         if (j["cats"] is JsonArray a)
             foreach (var n in a.Take(MaxCats))
                 if (n?["look"] is JsonObject look)
                     Cats.Add(new Pet { Look = CatProfile.FromJson(look.ToJsonString()), Own = n["own"] is JsonValue v && v.TryGetValue(out bool own) && own });
     }
+
+    static List<HomeMark> Marks(JsonNode? from)
+    {
+        var list = new List<HomeMark>();
+        foreach (var r in (from as JsonArray ?? []).Take(80))
+            if (r is JsonArray { Count: <= 4000 } a && a.All(v => v is JsonValue n && n.TryGetValue(out double _)) && HomeMark.Read([.. a.Select(v => v!.GetValue<double>())]) is { } m) list.Add(m);
+        return list;
+    }
+
+    static JsonArray Marks(IEnumerable<HomeMark> marks) => new([.. marks.Select(m => new JsonArray([.. m.Write().Select(v => (JsonNode?)v)]))]);
 
     JsonObject Write() => new()
     {
@@ -206,15 +219,37 @@ sealed class Options
         ["smooth"] = Smooth, ["sounds"] = Sounds, ["purr"] = Purr,
         ["snow"] = _snow is { } snow ? JsonValue.Create(snow) : null, ["toyButtons"] = ToyButtons, ["softSnow"] = SoftSnow, ["playSnow"] = PlaySnow, ["onIcons"] = OnIcons, ["ice"] = Ice, ["ownPicture"] = OwnPicture,
         ["pagesFor"] = Math.Round(PagesFor, 1),
-        ["pages"] = new JsonArray([.. Pages.Select(p => new JsonArray([.. p.Select(r => new JsonArray(Math.Round(r.X0, 1), Math.Round(r.Y0, 1), Math.Round(r.X1, 1), Math.Round(r.Y1, 1)))]))]),
+        // A page that still has its old boxes keeps them as they were.
+        ["pages"] = new JsonArray([.. Pages.Select((p, i) => _boxes.Contains(i) ? new JsonArray([.. p.Select(m => new JsonArray(Math.Round(m.X0, 1), Math.Round(m.Y0, 1), Math.Round(m.X1, 1), Math.Round(m.Y1, 1)))]) : Marks(p))]),
+        ["dock"] = Marks(Dock),
         ["cats"] = new JsonArray([.. Cats.Select(p => new JsonObject { ["own"] = p.Own, ["look"] = JsonNode.Parse(p.Look.ToJson()) })]),
     };
 
-    /// <summary>The icons of a page on a screen this wide (dp).</summary>
-    public IEnumerable<RectD> Spots(int page, double width)
+    /// <summary>What stands on a page of a screen this wide (dp), the lowest row included.</summary>
+    public IEnumerable<HomeMark> Spots(int page, double width)
     {
-        double k = width / PagesFor;
-        return page < 0 || page >= Pages.Count ? [] : Pages[page].Select(r => new RectD(r.X0 * k, r.Y0 * k, r.X1 * k, r.Y1 * k));
+        double k = Math.Abs(width / PagesFor - 1) < .002 ? 1 : width / PagesFor;
+        return (page < 0 || page >= Pages.Count ? Dock : Pages[page].Concat(Dock)).Select(m => m.Scaled(k));
+    }
+
+    /// <summary>Takes over what the user has marked on a page, on a screen of this size (dp). There are as many pages then as are needed for it.</summary>
+    public void Mark(int page, IEnumerable<HomeMark> marks, double wide, double high)
+    {
+        // Marks from another display size are brought to this one first.
+        if (Math.Abs(PagesFor / wide - 1) > .002)
+        {
+            double k = wide / PagesFor;
+            for (int p = 0; p < Pages.Count; p++) Pages[p] = [.. Pages[p].Select(m => m.Scaled(k))];
+            Dock = [.. Dock.Select(m => m.Scaled(k))];
+            PagesFor = wide;
+        }
+        while (Pages.Count <= page) Pages.Add([]);
+        var all = marks.ToList();
+        for (int p = 0; p < Pages.Count; p++) Pages[p].RemoveAll(m => Launcher.IsDock(m, high));
+        Dock = [.. all.Where(m => Launcher.IsDock(m, high))];
+        Pages[page] = [.. all.Where(m => !Launcher.IsDock(m, high))];
+        _boxes.Remove(page);
+        OnIcons = true;
     }
 
     public void DropPage()
@@ -222,6 +257,7 @@ sealed class Options
         if (Pages.Count < 2) return;
         foreach (var p in Pieces) p.Drop(this, Pages.Count - 1);
         Pages.RemoveAt(Pages.Count - 1);
+        _boxes.Remove(Pages.Count);
     }
 
     /// <summary>The place on a page with most room for a piece; its usual one if that is free.</summary>

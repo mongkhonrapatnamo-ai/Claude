@@ -100,11 +100,73 @@ public sealed class HomeCutout
         return [.. marks.OrderBy(m => m.Y0).ThenBy(m => m.X0)];
     }
 
+    // ------------------------------------------------------------------ what a finger means
+
+    /// <summary>What is under a finger at (x, y) or just beside it, however small; null = only the wallpaper.</summary>
+    public HomeMark? At(double x, double y)
+    {
+        if (!Good) return null;
+        int cx = (int)(x / _cell), cy = (int)(y / _cell), reach = (int)Math.Ceiling(7 / _cell), from = -1;
+        foreach (float least in new[] { Solid, Glass })
+        {
+            double near = double.MaxValue;
+            for (int j = Math.Max(0, cy - reach); j <= Math.Min(_h - 1, cy + reach); j++)
+                for (int i = Math.Max(0, cx - reach); i <= Math.Min(_w - 1, cx + reach); i++)
+                    if (_cover[j * _w + i] >= least && (i - cx) * (i - cx) + (j - cy) * (j - cy) is var d && d < near) (near, from) = (d, j * _w + i);
+            if (from < 0) continue;
+            var (of, all) = Parts(least, Math.Max(1, (int)Math.Round(1.4 / _cell)));
+            var p = all[of[from] - 1];
+            if (p.W * _cell >= .97 * _w * _cell || p.W * _cell < HomeMark.Least) { from = -1; continue; }
+            return Outline(of, p, least);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The user has gone round something with a finger: the true outline of what is inside that line. Null = there is nothing in it, so
+    /// the line itself counts.
+    /// </summary>
+    public HomeMark? Inside(IReadOnlyList<V2> round)
+    {
+        if (!Good || round.Count < 3) return null;
+        int x0 = Math.Max(0, (int)(round.Min(p => p.X) / _cell)), x1 = Math.Min(_w - 1, (int)(round.Max(p => p.X) / _cell)), y0 = Math.Max(0, (int)(round.Min(p => p.Y) / _cell)), y1 = Math.Min(_h - 1, (int)(round.Max(p => p.Y) / _cell));
+        if (x1 <= x0 || y1 <= y0) return null;
+        var inside = new bool[_w * _h]; int area = 0, solid = 0;
+        for (int y = y0; y <= y1; y++)
+        {
+            double wy = (y + .5) * _cell;
+            var cuts = new List<double>();
+            for (int i = 0; i < round.Count; i++)
+            {
+                V2 a = round[i], b = round[(i + 1) % round.Count];
+                if (a.Y <= wy != b.Y <= wy) cuts.Add(a.X + (wy - a.Y) / (b.Y - a.Y) * (b.X - a.X));
+            }
+            cuts.Sort();
+            for (int i = 0; i + 1 < cuts.Count; i += 2)
+                for (int x = Math.Max(x0, (int)Math.Ceiling(cuts[i] / _cell - .5)); x <= x1 && (x + .5) * _cell <= cuts[i + 1]; x++)
+                    if (!inside[y * _w + x]) { inside[y * _w + x] = true; area++; if (_cover[y * _w + x] >= Solid) solid++; }
+        }
+        float least = solid > .12 * area ? Solid : Glass;
+        var (of, all) = Parts(least, Math.Max(1, (int)Math.Round(1.4 / _cell)), inside);
+        // Words under an icon are much less than the icon itself.
+        if (all.Count == 0 || all.Sum(p => p.Area) < .06 * area) return null;
+        int most = all.Max(p => p.Area);
+        var kept = all.Where(p => p.Area >= .25 * most).ToList();
+        if (kept.Count > 1)
+        {
+            var whole = new Part { Id = kept[0].Id, X0 = kept.Min(p => p.X0), X1 = kept.Max(p => p.X1), Y0 = kept.Min(p => p.Y0), Y1 = kept.Max(p => p.Y1) };
+            var ids = kept.Select(p => p.Id).ToHashSet();
+            for (int y = whole.Y0; y <= whole.Y1; y++) for (int x = whole.X0; x <= whole.X1; x++) if (ids.Contains(of[y * _w + x])) of[y * _w + x] = whole.Id;
+            return Outline(of, whole, least);
+        }
+        return Outline(of, kept[0], least);
+    }
+
     /// <summary>Everything covered at least this much, in parts; what is not further apart than <paramref name="gap"/> cells on both sides belongs together.</summary>
-    (int[] Of, List<Part> All) Parts(float least, int gap)
+    (int[] Of, List<Part> All) Parts(float least, int gap, bool[]? within = null)
     {
         var on = new bool[_w * _h];
-        for (int i = 0; i < on.Length; i++) on[i] = _cover[i] >= least;
+        for (int i = 0; i < on.Length; i++) on[i] = _cover[i] >= least && within?[i] != false;
         on = Grown(Grown(on, gap, true), gap, false);
         var of = new int[_w * _h]; var all = new List<Part>(); var todo = new Stack<int>();
         for (int i = 0; i < on.Length; i++)
@@ -151,8 +213,10 @@ public sealed class HomeCutout
             int a = p.Y0, b = p.Y1;
             while (a < b && !(of[a * _w + x] == p.Id && _cover[a * _w + x] >= at)) a++;
             while (b > a && !(of[b * _w + x] == p.Id && _cover[b * _w + x] >= at)) b--;
-            top[x - p.X0] = a - Between(x, a, -1, at); low[x - p.X0] = b + 1 + Between(x, b, 1, at);
+            bool none = of[a * _w + x] != p.Id;
+            top[x - p.X0] = none ? double.NaN : a - Between(x, a, -1, at); low[x - p.X0] = none ? double.NaN : b + 1 + Between(x, b, 1, at);
         }
+        Bridge(top); Bridge(low);
         // Narrow slits are bridged, and hairs do not count.
         int slit = Math.Max(1, (int)Math.Round(3 / _cell)), hair = Math.Max(1, (int)Math.Round(.8 / _cell));
         top = Slide(Slide(Slide(Slide(top, slit, -1), slit, 1), hair, 1), hair, -1);
@@ -164,6 +228,18 @@ public sealed class HomeCutout
             return (float)((v.Length < 2 ? v[0] : v[k] + (v[k + 1] - v[k]) * (u - k)) * _cell);
         })];
         return HomeMark.FromEdges(p.X0 * _cell, wide / n, At(top), At(low));
+    }
+
+    /// <summary>Between two parts of one thing the edge goes straight across.</summary>
+    static void Bridge(double[] v)
+    {
+        for (int i = 0, last = -1; i < v.Length; i++)
+        {
+            if (double.IsNaN(v[i])) continue;
+            for (int j = last + 1; j < i; j++) v[j] = last < 0 ? v[i] : v[last] + (v[i] - v[last]) * (j - last) / (i - last);
+            last = i;
+        }
+        for (int i = 1; i < v.Length; i++) if (double.IsNaN(v[i])) v[i] = v[i - 1];
     }
 
     /// <summary>How much of the next cell still belongs to it.</summary>

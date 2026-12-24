@@ -285,7 +285,8 @@ public sealed class SnowBank
 
 /// <summary>
 /// Snow on the desktop (<see cref="CatWorld.Snow"/>): flakes fall, snow settles on the ground and on window tops, and cats wade
-/// through it, leaving trails that fill again. Turned off, the flakes fade in a second and the banks melt in about ten.
+/// through it, leaving trails that fill again. Turned off, the flakes fade in a second and the banks melt in about ten (on a phone,
+/// where one goes to look whether it is gone, in two).
 /// </summary>
 public sealed class SnowField
 {
@@ -300,7 +301,7 @@ public sealed class SnowField
     internal SnowField(CatWorld world) => _w = world;
 
     /// <summary>Lets it snow, or stop.</summary>
-    public bool On { get => _on; set { _on = value; _lay &= value; } }
+    public bool On { get => _on; set { _on = value; _lay &= value; if (!value) _stored.Clear(); } }
 
     /// <summary>
     /// Has the snow lie there from the next step on, as after a long snowfall, instead of growing. For a program that starts with the
@@ -324,18 +325,18 @@ public sealed class SnowField
     public double Depth
     {
         get => _depth;
-        set { _depth = double.IsFinite(value) ? M.Clamp(value, .3, 1.6) : 1; foreach (var b in _banks.Values) Shape(b); }
+        set { _depth = double.IsFinite(value) ? M.Clamp(value, .3, 1.6) : 1; foreach (var b in Everywhere) Shape(b); }
     }
 
     /// <summary>Pixel blocks (for the pixel cats) or a soft look.</summary>
-    public SnowStyle Style { get => _style; set { _style = value; foreach (var b in _banks.Values) { b.Style = value; b.Touch(); } } }
+    public SnowStyle Style { get => _style; set { if (_style == value) return; _style = value; foreach (var b in Everywhere) { b.Style = value; b.Version++; } } }
 
     /// <summary>How much higher the snow lies in the two corners of the ground, blown together there (world units, 0 = no drifts).</summary>
-    public double Drifts { get => _drifts; set { _drifts = M.Clamp(value, 0, 120); foreach (var b in _banks.Values) Shape(b); } }
+    public double Drifts { get => _drifts; set { _drifts = M.Clamp(value, 0, 120); foreach (var b in Everywhere) Shape(b); } }
     double _drifts;
 
     /// <summary>How the snow on widgets and icons is drawn. Caps are as thick as suits the width of the icon, whatever size the cats have.</summary>
-    public SnowCaps Caps { get => _caps; set { if (_caps == value) return; _caps = value; foreach (var b in _banks.Values) { Shape(b); b.Version++; } } }
+    public SnowCaps Caps { get => _caps; set { if (_caps == value) return; _caps = value; foreach (var b in Everywhere) { Shape(b); b.Version++; } } }
     SnowCaps _caps;
 
     /// <summary>
@@ -351,6 +352,9 @@ public sealed class SnowField
 
     bool _noBanks, _noFlakes;
     readonly Dictionary<string, SnowBank> _stored = [];
+
+    /// <summary>The snow that lies about, and what is put away for now.</summary>
+    IEnumerable<SnowBank> Everywhere => _banks.Values.Concat(_stored.Values);
 
     /// <summary>The snow that lies about or falls is put away for a while (<see cref="CatWorld.PackAway"/>) and comes back with its trails.</summary>
     internal void PutAway(bool banks, bool flakes)
@@ -529,7 +533,7 @@ public sealed class SnowField
             }
             else
             {
-                double r = b.Deep * dt / 10;
+                double r = b.Deep * dt / (Settled ? 2 : 10);
                 bool any = false;
                 for (int i = 0; i < b.H.Length; i++)
                 {

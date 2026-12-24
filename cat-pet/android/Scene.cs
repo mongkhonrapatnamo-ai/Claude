@@ -50,7 +50,7 @@ sealed class Scene(float density) : IDisposable
     readonly Paint _plain = new() { FilterBitmap = false }, _soft = new(PaintFlags.FilterBitmap), _flake = new() { FilterBitmap = false };
     readonly Paint _fill = new(PaintFlags.AntiAlias), _line = new(PaintFlags.AntiAlias) { StrokeWidth = 1.5f * density };
     readonly Paint _text = new(PaintFlags.AntiAlias | PaintFlags.SubpixelText) { TextAlign = Paint.Align.Center };
-    readonly Dictionary<string, (object Key, Bitmap Bmp, Sprite At)> _kept = [];
+    readonly Dictionary<string, (object Key, double Scale, Bitmap Bmp, Sprite At)> _kept = [];
     readonly Dictionary<Cat, (int Version, Bitmap Bmp)> _cats = [];
     readonly Dictionary<Sprite, Bitmap> _flakes = [];
     readonly List<Bitmap> _pool = [];
@@ -119,12 +119,13 @@ sealed class Scene(float density) : IDisposable
     void PutKept(Canvas c, string id, object key, Func<double, Sprite> make, double x, double y, double unit = 0)
     {
         double scale = unit > 0 && OperatingSystem.IsAndroidVersionAtLeast(31) ? 1 / unit : density;
-        if (!_kept.TryGetValue(id, out var k) || (!Still && !k.Key.Equals(key)))
+        // A picture made of blocks and one that is not have different sizes: one must never be shown for the other.
+        if (!_kept.TryGetValue(id, out var k) || k.Scale != scale || (!Still && !k.Key.Equals(key)))
         {
             var s = make(scale);
             if (k.Bmp is null || k.Bmp.Width != s.Width || k.Bmp.Height != s.Height) { k.Bmp?.Recycle(); k.Bmp = Pixels.New(s.Width, s.Height); }
             Pixels.Copy(s.Pixels, s.Width, s.Height, 0, 0, k.Bmp);
-            _kept[id] = k = (key, k.Bmp, s);
+            _kept[id] = k = (key, scale, k.Bmp, s);
         }
         if (scale == density)
         {
@@ -186,12 +187,12 @@ sealed class Scene(float density) : IDisposable
                 for (double from = Math.Max(0, Math.Floor((p.X0 - bank.X) / Part)) * Part; from < bank.Width && bank.X + from < p.X1; from += Part)
                 {
                     double x0 = bank.X + from + 1, x1 = x0 + Part - 2;
-                    PutKept(c, $"s:{bank.Id}:{from}", (bank.Version, bank.X, bank.Width), s => Sprites.Snow(bank, s, x0, x1), bank.X, bank.Y, unit);
+                    PutKept(c, $"s:{bank.Id}:{from}", (bank, bank.Version, bank.X, bank.Width), s => Sprites.Snow(bank, s, x0, x1), bank.X, bank.Y, unit);
                 }
             else
             {
                 if (Goes(bank)) _plain.Alpha = (int)(255 * Clear);
-                PutKept(c, "s:" + bank.Id, (bank.Version, bank.Width), s => Sprites.Snow(bank, s), bank.X, bank.Y, unit);
+                PutKept(c, "s:" + bank.Id, (bank, bank.Version, bank.Width), s => Sprites.Snow(bank, s), bank.X, bank.Y, unit);
                 _plain.Alpha = 255;
             }
         }
@@ -209,7 +210,7 @@ sealed class Scene(float density) : IDisposable
             double x = Goes(bank) ? bank.X - view : bank.X;
             if (x > width || x + bank.Width < 0) continue;
             if (Goes(bank)) _plain.Alpha = (int)(255 * Clear);
-            PutKept(c, "s:" + bank.Id, (bank.Version, bank.Width), s => Sprites.Snow(bank, s), x, bank.Y);
+            PutKept(c, "s:" + bank.Id, (bank, bank.Version, bank.Width), s => Sprites.Snow(bank, s), x, bank.Y);
             _plain.Alpha = 255;
         }
     }

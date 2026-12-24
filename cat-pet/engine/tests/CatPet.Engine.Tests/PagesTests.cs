@@ -246,6 +246,39 @@ public class PagesTests
         Assert.True(w.Snow.Banks.Single().DepthAt(3.9 * 891) > 3);      // it has snowed on the new part too
     }
 
+    /// <summary>The look of the snow is changed in the app, while the home screen with its snow is put away.</summary>
+    [Fact]
+    public void Snow_that_is_put_away_changes_its_look_and_melts_like_the_rest()
+    {
+        var w = Home(2, cats: 0);
+        w.SetSurfaces([new("icon", SurfaceKind.Widget, 100, 160, 300)]);
+        w.Snow.On = true; w.Snow.Settled = true; w.Snow.Caps = SnowCaps.Front; w.Snow.Style = SnowStyle.Soft; w.Snow.Lay();
+        for (int i = 0; i < 20; i++) w.Step(.05);
+        var cap = w.Snow.Banks.Single(b => b.Id == "icon");
+        int seen = cap.Version;
+        w.PackAway(new Staying());
+        Assert.Empty(w.Snow.Banks);
+        w.Snow.Style = SnowStyle.Pixel;
+        w.Unpack();
+        Assert.Same(cap, w.Snow.Banks.Single(b => b.Id == "icon"));
+        Assert.NotEqual(seen, cap.Version);
+        // Blocks, not a soft picture: every colour comes in squares.
+        var s = Sprites.Snow(cap, 1 / 1.5);
+        var blocks = Sprites.Snow(cap, 4 / 3.0);
+        Assert.InRange(blocks.Pixels.Distinct().Count(), 3, 9);
+        Assert.True(s.Width < blocks.Width);
+        // Switched off meanwhile, it is not there any more when the user comes back; before one's eyes it is gone in two seconds.
+        w.PackAway(new Staying());
+        w.Snow.On = false;
+        w.Unpack();
+        w.Step(.05);
+        Assert.Empty(w.Snow.Banks);
+        w.Snow.On = true; for (int i = 0; i < 40; i++) w.Step(.05);
+        Assert.Equal(2, w.Snow.Banks.Count);
+        w.Snow.On = false; for (int i = 0; i < 66; i++) w.Step(.05);
+        Assert.Empty(w.Snow.Banks);
+    }
+
     [Fact]
     public void Only_the_part_of_a_long_bank_in_view_is_painted_and_looks_the_same()
     {

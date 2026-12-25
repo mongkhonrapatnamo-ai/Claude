@@ -1,6 +1,7 @@
 using Android.Content;
 using Android.Graphics;
 using Android.Graphics.Drawables;
+using Android.Util;
 using Android.Views;
 using Android.Widget;
 using CatPet.Engine;
@@ -59,8 +60,20 @@ sealed class ToyBar : LinearLayout
                 _items[i].Visibility = value > 1 || All[i] != CatCommand.PlayTogether ? ViewStates.Visible : ViewStates.Gone;
                 _items[i].LayoutParameters!.Width = _ui.Dp(Math.Floor(Math.Min(56, (_wide - 16) / shown)));
             }
+            Fit();
             RequestLayout();
         }
+    }
+
+    /// <summary>All labels in one size: a smaller one when one of them would not fit its button (a narrow screen, or large letters set on the phone).</summary>
+    void Fit()
+    {
+        float usual = TypedValue.ApplyDimension(ComplexUnitType.Sp, 11, Resources!.DisplayMetrics), part = 1;
+        using var p = new Paint(_items[0].Paint!) { TextSize = usual };
+        foreach (var t in _items)
+            if (t.Visibility == ViewStates.Visible && t.LayoutParameters is { Width: > 0 } at)
+                part = Math.Min(part, (at.Width - _ui.Dp(4)) / Math.Max(1, p.MeasureText(t.Text ?? "")));
+        foreach (var t in _items) t.SetTextSize(ComplexUnitType.Px, usual * Math.Max(.6f, part));
     }
 
     /// <summary>The wand or the laser while the user plays with it.</summary>
@@ -81,6 +94,7 @@ sealed class ToyBar : LinearLayout
                 _items[i].Background = _ui.Round(All[i] == value ? _ui.Soft : _ui.Card, 14, press: true);
                 _items[i].SetTextColor(on ? _ui.Teal : _ui.Ink);
             }
+            Fit();
         }
     }
 

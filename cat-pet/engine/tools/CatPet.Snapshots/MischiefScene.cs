@@ -1,14 +1,16 @@
 // Mischief mode played by the real engine, with this program as the host: a cat kicks the mouse about until the "user" takes it back,
 // another presses the minimise button of a window, and an app is closed after the countdown. tools/reel/make_mischief.py draws the desktop.
-// Usage: dotnet run --project tools/CatPet.Snapshots -c Release -- --mischief <outDir> <pack.auracat> <pack.auracat>
+// Usage: dotnet run --project tools/CatPet.Snapshots -c Release -- --mischief <outDir> <pack.auracat> <pack.auracat> [pixels per unit = 1.5]
 // Writes f<nnnn>.png (cats and ball on a clear background, 30 fps) and log.jsonl (mouse, windows, bubbles, events).
 using System.Text.Json;
 using CatPet.Engine;
 
 static class MischiefScene
 {
-    const double S = 1.5;
-    const int W = 1280, H = 720, Floor = 448, Fps = 30, Sub = 4;
+    static double S = 1.5;
+    static int W => (int)Math.Round(1280 / 1.5 * S);
+    static int H => (int)Math.Round(720 / 1.5 * S);
+    const int Floor = 448, Fps = 30, Sub = 4;
 
     sealed class Win(string id, string title, double x0, double y0, double x1, double y1)
     {
@@ -19,8 +21,9 @@ static class MischiefScene
         public RectD Button(int fromRight) => new(X1 - 31 * (fromRight + 1), Y0, X1 - 31 * fromRight, Y0 + 20);
     }
 
-    public static void Write(string dir, string packA, string packB)
+    public static void Write(string dir, string packA, string packB, double scale = 1.5)
     {
+        S = scale;
         Directory.CreateDirectory(dir);
         foreach (var f in Directory.GetFiles(dir, "f*.png")) File.Delete(f);
         var world = new CatWorld(11, () => new DateTime(2026, 12, 23, 17, 0, 0));

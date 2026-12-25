@@ -134,7 +134,8 @@ public sealed class MainActivity : Activity
         _go = _ui.Button("", true, () => { if (Home.IsOut) CatService.Stop(this); else LetOut(); });
         // Each for itself: it may snow without cats, and the cats may walk without snow.
         _snow = _ui.Button("", false, () => { _o.Snow = !_o.Snow; Save(); });
-        var two = new LinearLayout(this);
+        // Both at the same height, even when their words are of different sizes.
+        var two = new LinearLayout(this) { BaselineAligned = false };
         two.AddView(_go, new LinearLayout.LayoutParams(0, _ui.Dp(54), 1.6f));
         two.AddView(_snow, new LinearLayout.LayoutParams(0, _ui.Dp(54), 1) { LeftMargin = _ui.Dp(10) });
         foreach (var b in new[] { _go, _snow })

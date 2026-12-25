@@ -30,6 +30,8 @@ python3 -I tools/packfix/set_name.py <pack.auracat> "<name>" --th "<ชื่อ
 dotnet run --project tools/CatPet.Snapshots -- --outfits out <pack.auracat>           # ทุกชุดในทุกเฟรม
 dotnet run --project tools/CatPet.Snapshots -- --xmas-art out <pack.auracat>          # ธีมคริสต์มาส: หิมะ ต้นไม้ ของขวัญ (XmasArt.cs คือตัวอย่างลำดับการวาด)
 dotnet run --project tools/CatPet.Snapshots -- --mischief out <3d.auracat> <pixel.auracat>   # โหมดซน (ต่อด้วย tools/reel/make_mischief.py)
+dotnet run -c Release --project tools/CatPet.Snapshots -- --tour out <โฟลเดอร์แพ็กแมว>   # ฉากของคลิปรวมทุกอย่าง บนมือถือจำลอง (TourScene.cs)
+python3 -I tools/reel/make_tour.py out <โฟลเดอร์จาก --mischief ... 2.25> ../../design/brand fonts tour.mp4 cover.jpg   # คลิปรวมแนวตั้ง 51 วินาที
 dotnet run --project tools/CatPet.Snapshots -- --thumbs out <pack.auracat>...         # ภาพเล็กของแต่ละโมเดล
 dotnet run -c Release --project tools/CatPet.Snapshots -- --bench
 ```

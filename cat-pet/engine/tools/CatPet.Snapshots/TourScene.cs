@@ -26,7 +26,7 @@ static class TourScene
         public CatWorld World = null!;
         /// <summary>The half of the snow that is behind the icons, and the flakes.</summary>
         public CatWorld? Behind;
-        public bool Phone = true, Ice, Flakes = true;
+        public bool Phone = true, Ice, Flakes = true, InFront;
         public double Left;
         public (double X, double Y, bool Down)? Finger;
         /// <summary>What the clip is to say or light up now.</summary>
@@ -199,7 +199,7 @@ static class TourScene
             (k.Saimai, CatState.Stretch, CatState.Loaf), (k.Kalamae, CatState.Sit, CatState.Yawn), (k.Furry, CatState.Loaf, CatState.Sleep),
         ];
         const double wide = 330, high = 1920 / (1080 / wide);
-        double Y(int i) => new[] { 236.0, 336, 436 }[i / 2];
+        double Y(int i) => new[] { 232.0, 342, 452 }[i / 2];
         return s = new Shot
         {
             Name = "cats", Beats = 8, Scale = 1080 / wide, Wide = wide, Upper = 0, Lower = high, Phone = false,
@@ -221,7 +221,7 @@ static class TourScene
                         // In from the side.
                         var c = w.AddCat(Look(who[i].Pack), i % 2 == 0 ? -46 : wide + 46);
                         c.X = i % 2 == 0 ? -46 : wide + 46; c.Y = Y(i) + 6;
-                        Leap(w, c, i % 2 == 0 ? 88 : 242, Y(i), .5);
+                        Leap(w, c, i % 2 == 0 ? 136 : 194, Y(i), .5);
                         cats.Add(c);
                     }
                     if (i >= cats.Count) continue;
@@ -309,7 +309,7 @@ static class TourScene
         Cat left = null!, right = null!, wild = null!; Shot s = null!; Decor grass = null!;
         return s = new Shot
         {
-            Name = "food", Beats = 6,
+            Name = "food", Beats = 6, InFront = true,
             Setup = q =>
             {
                 Home(q, k, 4, SnowStyle.Soft, 1); var w = q.World;
@@ -337,7 +337,7 @@ static class TourScene
         Cat hunter = null!, other = null!, high = null!, sleeper = null!; Shot s = null!; Decor tree = null!, bed = null!;
         return s = new Shot
         {
-            Name = "play", Beats = 8,
+            Name = "play", Beats = 8, InFront = true,
             Setup = q =>
             {
                 Home(q, k, 14, SnowStyle.Soft, 3); var w = q.World;
@@ -563,7 +563,7 @@ static class TourScene
             void Put(Sheet to, Sprite? sp, double x, double y) { if (sp is null) return; var (px, py) = sp.DevicePosition(x, y, s); to.Blit(sp.Pixels, sp.Width, sp.Height, px - ox, py - oy); }
             var air = shot.Behind ?? w;
             if (shot.Flakes) { air.Snow.DrawFlakes(flakes, pw, ph, left, top, s); back.Blit(flakes, pw, ph, 0, 0); }
-            foreach (var d in w.Furniture) if (!d.IsRolled) Put(back, Sprites.DecorBack(d, s, w.Time), d.X, d.Y);
+            if (!shot.InFront) foreach (var d in w.Furniture) if (!d.IsRolled) Put(back, Sprites.DecorBack(d, s, w.Time), d.X, d.Y);
             foreach (var b in w.Snow.Banks) if (b.IsGround) Put(back, Sprites.Snow(b, s), b.X, b.Y);
             if (shot.Phone && w.Snow.On) Under(back, s, (Floor - top) * s);
             if (shot.Behind is { } far) foreach (var b in far.Snow.Banks) if (!b.IsGround && Along(b) is { } x) Put(back, Sprites.Snow(b, s), x, b.Y);
@@ -575,6 +575,11 @@ static class TourScene
                 int page = b.Id[0] - '0';
                 return page == (int)Math.Round(left / W) ? b.X - page * W + left : null;
             }
+            if (shot.InFront)
+            {
+                foreach (var d in w.Furniture) if (!d.IsRolled && d.Kind != DecorKind.CatGrass) Put(front, Sprites.DecorBack(d, s, w.Time), d.X, d.Y);
+                foreach (var b in w.Snow.Banks) if (b.IsGround) Put(front, Sprites.Snow(b, s), b.X, b.Y);
+            }
             foreach (var d in w.Furniture) if (d.IsRolled) Put(front, Sprites.DecorBack(d, s, w.Time), d.X, d.Y);
             foreach (var toy in w.Toys) Put(front, Sprites.Toy(toy, s), toy.X, toy.Y);
             foreach (var c in w.Cats)
@@ -583,6 +588,8 @@ static class TourScene
                 if (c.InBox is { } box && Sprites.DecorFront(box, s, w.Time) is { } rim) f.Draw(rim, box.X, box.Y);
                 front.Blit(f.Pixels, f.Width, f.Height, f.DeviceLeft - ox, f.DeviceTop - oy);
             }
+            // The pot of grass would be hidden by the cat that eats from it: here it stands in front of it, a little further on.
+            if (shot.InFront) foreach (var d in w.Furniture) if (d.Kind == DecorKind.CatGrass) Put(front, Sprites.DecorBack(d, s, w.Time), d.X + 20, d.Y);
             if (w.Bowl is { } bowl) Put(front, Sprites.Bowl(bowl.Food, s), bowl.X, bowl.Y);
             if (w.Wand is { On: true, Visible: true } wand) Put(front, Sprites.Wand(wand, s), wand.AnchorX, wand.AnchorY);
             foreach (var p in w.Particles) Put(front, Sprites.Particle(p, s), p.X, p.Y);

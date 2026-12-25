@@ -33,6 +33,17 @@ public sealed partial class Town
 
     // ------------------------------------------------------------------ light
 
+    /// <summary>The light on what stands before the town (cats, snow on the icons), as a colour to multiply by: white by day, blue and dimmer by night.</summary>
+    public Rgb Shade
+    {
+        get
+        {
+            var (a, key) = (_day.Round, _day.Key);
+            static double On(double light) => 255 * Math.Clamp(1 - .5 * (1 - light / 98), 0, 1);
+            return new(On(a.R + key.R * .8), On(a.G + key.G * .8), On(a.B + key.B * .8));
+        }
+    }
+
     void Shine(Layer l)
     {
         int n = l.Wide * l.High;

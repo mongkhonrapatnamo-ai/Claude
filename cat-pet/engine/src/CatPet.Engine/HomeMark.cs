@@ -311,9 +311,67 @@ public sealed class HomeMark
 
     // ------------------------------------------------------------------ for the snow, and to keep it
 
+    /// <summary>
+    /// The line snow lies on, given at the same places as the upper edge. An even thing keeps its own edge, and so does a line drawn by hand.
+    /// Many icons are little pictures, though (a camera with its button, a pair of headphones): snow does not climb every tip of them. What is
+    /// narrow sticks out of it, and over the rest it lies in one soft curve.
+    /// </summary>
+    public IReadOnlyList<float> Lie => _lie ??= Lies();
+    float[]? _lie;
+
+    float[] Lies()
+    {
+        int n = _top.Length;
+        if (IsLine || n < 9 || IsEven() || IsDome()) return _top;
+        double w = Width;
+        // Tips that are narrower than this are left out; in a wide widget only those of the size of an ear.
+        int tip = Math.Max(1, (int)Math.Round(Math.Min(.21 * w, 13) / Step));
+        var h = Slid(Slid([.. _top.Select(y => (double)-y)], tip, -1), tip, 1);
+        // Soft, and at both ends it goes on the way it came there.
+        double soft = Math.Min(.13 * w, 9) / Step; int far = Math.Min(n - 1, (int)Math.Ceiling(3 * soft));
+        double At(int i) => i < 0 ? 2 * h[0] - h[-i] : i > n - 1 ? 2 * h[n - 1] - h[2 * (n - 1) - i] : h[i];
+        var line = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            double sum = 0, all = 0;
+            for (int d = -far; d <= far; d++) { double k = Math.Exp(-.5 * d * d / (soft * soft)); sum += k * At(i + d); all += k; }
+            line[i] = (float)-(sum / all);
+        }
+        return line;
+    }
+
+    /// <summary>Level from corner to corner, whether these are round or not: an icon of the usual kind, a bar, a widget.</summary>
+    bool IsEven()
+    {
+        int n = _top.Length, a = (int)(n * .3), b = n - 1 - a;
+        var mid = _top[a..(b + 1)].Order().ToArray();
+        float level = mid[mid.Length / 2];
+        if (mid[^1] - level > 1.3 || _top.Any(y => y < level - 1.3)) return false;
+        // Towards the ends it only goes down.
+        for (int i = b; i < n - 1; i++) if (_top[i + 1] < _top[i] - .8) return false;
+        for (int i = a; i > 0; i--) if (_top[i - 1] < _top[i] - .8) return false;
+        return true;
+    }
+
+    /// <summary>One round back without a tip or a hollow, like a ball.</summary>
+    bool IsDome()
+    {
+        double Way(int i) => Math.Atan2(_top[i + 1] - _top[i], Step) * 180 / Math.PI;
+        int over = Math.Max(1, (int)Math.Round(6 / Step));
+        for (int i = 0; i + over < _top.Length - 1; i++)
+        {
+            double a = Way(i), b = Way(i + over);
+            if (Math.Abs(a) < 62 && Math.Abs(b) < 62 && b - a is < -5 or > 27) return false;
+        }
+        return true;
+    }
+
     /// <summary>As a place for snow and cats, moved sideways by <paramref name="dx"/>.</summary>
-    public Surface ToSurface(string id, double dx = 0) =>
-        new(id, SurfaceKind.Widget, X0 + dx, X1 + dx, Y0) { Edge = _edge ??= [.. _top.Select(y => (float)(y - Y0))] };
+    public Surface ToSurface(string id, double dx = 0)
+    {
+        double crest = Lie.Min();
+        return new(id, SurfaceKind.Widget, X0 + dx, X1 + dx, crest) { Edge = _edge ??= [.. Lie.Select(y => (float)(y - crest))] };
+    }
 
     /// <summary>All of it in a short row of numbers: where it begins, the distance between the places, how many there are, and the edges.</summary>
     public double[] Write()

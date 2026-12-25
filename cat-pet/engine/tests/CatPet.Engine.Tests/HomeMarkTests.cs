@@ -354,6 +354,48 @@ public class HomeMarkTests
     }
 
     [Fact]
+    public void Snow_lies_in_one_soft_curve_on_an_icon_that_is_a_little_picture()
+    {
+        // The upper edges of a camera with its button, of a pair of headphones, and of something with two ears.
+        (double X, double Y)[][] things =
+        [
+            [(0, 0), (2, -7), (6, -10.5), (32, -11.5), (34, -20), (37, -22.3), (41, -21.5), (43.5, -12), (49, -11), (52.7, -5)],
+            [(0, 0), (6.7, -4.8), (14.3, -8.6), (20, -14.3), (29.5, -17.1), (37, -15.2), (42.9, -9.5), (52.4, -5.7), (59.4, -7.6)],
+            [(0, 0), (6, -16), (16, -6), (40, -6), (50, -16), (56, 0)],
+        ];
+        foreach (var thing in things)
+        {
+            double wide = thing[^1].X; int n = (int)Math.Round(wide / 2);
+            float Edge(int i)
+            {
+                double x = i * wide / n; int j = 1;
+                while (j < thing.Length - 1 && thing[j].X < x) j++;
+                return (float)(300 + thing[j - 1].Y + (thing[j].Y - thing[j - 1].Y) * (x - thing[j - 1].X) / (thing[j].X - thing[j - 1].X));
+            }
+            float[] top = [.. Enumerable.Range(0, n + 1).Select(Edge)];
+            var m = HomeMark.FromEdges(100, wide / n, top, [.. top.Select(_ => 340f)])!;
+            Assert.Equal(top, m.Top);                                                   // the thing itself keeps its form
+            var lie = m.Lie;
+            string all = string.Join(' ', lie.Select(y => $"{y:0.0}"));
+            // Up and down again once, without a corner.
+            int turns = 0, way = 0;
+            for (int i = 1; i < lie.Count; i++) if (Math.Abs(lie[i] - lie[i - 1]) > .12 && Math.Sign(lie[i] - lie[i - 1]) is var s && s != way) { if (way != 0) turns++; way = s; }
+            Assert.True(turns <= 1, all);
+            for (int i = 1; i < lie.Count - 1; i++) Assert.True(Math.Abs(lie[i - 1] - 2 * lie[i] + lie[i + 1]) < .8, all);
+            // The tips stick out of it.
+            Assert.True(lie.Min() > m.Y0 + 2, all);
+            var place = m.ToSurface("a", 20);
+            Assert.Equal(lie.Min(), (float)place.Y, 2);
+            Assert.Equal(120, place.X0, 6);
+            Assert.Equal(lie[n / 2] - lie.Min(), place.Edge![n / 2], 2);
+        }
+        // What is even keeps its own edge, whether level, with round corners or round altogether; and so does a line.
+        var ball = HomeMark.FromEdges(100, 2, [.. Enumerable.Range(0, 29).Select(i => (float)(300 - Math.Sqrt(Math.Max(0, 28 * 28 - (i * 2 - 28) * (i * 2 - 28)))))], [.. Enumerable.Repeat(300f, 29)])!;
+        foreach (var even in new[] { HomeMark.FromBox(new RectD(100, 100, 160, 160), 20), HomeMark.FromBox(new RectD(20, 100, 390, 150), 24), HomeMark.FromBox(new RectD(20, 100, 380, 220), 0), ball })
+            Assert.Equal(even.Top, even.Lie);
+    }
+
+    [Fact]
     public void The_number_of_messages_on_an_icon_does_not_count()
     {
         var (px, p) = Empty();

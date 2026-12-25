@@ -198,10 +198,12 @@ public sealed class SnowBank
         double u = wx - X, end = Math.Min(u, Width - u);
         if (Hang <= 0 || end <= 0 || H.Length == 0) return 0;
         int i = Math.Clamp((int)(u / Step), 0, H.Length - 1);
+        // Soft snow has no steps between its columns.
+        double have = Style == SnowStyle.Pixel ? H[i] : SoftTop(wx);
         double e = Math.Min(1, end / (Behind ? 7 : 11)), lobe = Behind ? 1 : .3 + .7 * SnowField.Wave(u / 12, Salt + 17);
         // Down a slope it is the snow above that hangs over; there is little of it left there.
-        if (Fall is not null) lobe *= M.Clamp(H[i] / Math.Max(1, Deep * .6), 0, 1);
-        return Hang * Math.Sqrt(1 - (1 - e) * (1 - e)) * lobe * M.Clamp(H[i] / Math.Max(1, Goal[i] * .5), 0, 1);
+        if (Fall is not null) lobe *= M.Clamp(have / Math.Max(1, Deep * .6), 0, 1);
+        return Hang * Math.Sqrt(1 - (1 - e) * (1 - e)) * lobe * M.Clamp(have / Math.Max(1, Goal[i] * .5), 0, 1);
     }
 
     static readonly Rgb SoftShade = Rgb.Parse("#bccdea"), Gloom = Rgb.Parse("#46598c");
@@ -237,7 +239,7 @@ public sealed class SnowBank
                 if (cover <= 0 && (Behind || below > 3)) break;
                 uint c = 0;
                 // A little shade on the icon below it.
-                if (!Behind && hang > 1 && below > -1) c = Px.Over(c, Gloom, .2 * Math.Clamp(1 - below / 3, 0, 1));
+                if (!Behind && hang > 1 && below > -1) c = Px.Over(c, Gloom, .2 * Math.Clamp(1 - below / 3, 0, 1) * Math.Clamp((hang - 1) / 2.5, 0, 1));
                 if (cover > 0)
                 {
                     double g = Math.Clamp((t + (y + .5 - line) / ds) / 15, 0, 1), rim = Math.Clamp(1 + below / 2.4, 0, 1);

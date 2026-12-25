@@ -111,6 +111,8 @@ sealed class Options
     public bool BallAlways, SnowAlways, FlakesAlways, LightsAlways;
     /// <summary>Cats climb up the edges of the screen, the icons and the picture itself.</summary>
     public bool ClimbScreen = true;
+    /// <summary>Two cats or more play with each other: they chase each other in turns, visit, wash each other and nap side by side.</summary>
+    public bool Friends = true;
     /// <summary>The pixel cat has been added to the user's cats once.</summary>
     bool _pixel;
     bool? _christmas;
@@ -181,7 +183,7 @@ sealed class Options
         Size = D("size", Size, .5, 1.5); Lift = (int)D("lift", 0, 0, 240);
         Ball = B("ball", Ball); BallLook = (int)D("ballLook", 0, 0, Sprites.BallLooks - 1);
         BallAlways = B("ballAlways", false); SnowAlways = B("snowAlways", false); FlakesAlways = B("flakesAlways", false); LightsAlways = B("lightsAlways", false);
-        ClimbScreen = B("climbScreen", true); _pixel = B("pixel", false);
+        ClimbScreen = B("climbScreen", true); Friends = B("friends", true); _pixel = B("pixel", false);
         if (j["pieces"] is JsonObject pieces) { foreach (var p in Pieces) if (pieces[p.Key] is JsonObject one) p.Read(one); }
         else { Pieces.First(p => p.Key == "tree").Was(B("catTree", false)); Pieces.First(p => p.Key == "grass").Was(B("grass", false)); }
         FallingSnow = B("fallingSnow", FallingSnow); Lights = B("lights", Lights);
@@ -230,7 +232,7 @@ sealed class Options
     JsonObject Write() => new()
     {
         ["language"] = Language, ["size"] = Size, ["lift"] = Lift, ["ball"] = Ball, ["ballLook"] = BallLook,
-        ["ballAlways"] = BallAlways, ["snowAlways"] = SnowAlways, ["flakesAlways"] = FlakesAlways, ["lightsAlways"] = LightsAlways, ["climbScreen"] = ClimbScreen, ["pixel"] = _pixel,
+        ["ballAlways"] = BallAlways, ["snowAlways"] = SnowAlways, ["flakesAlways"] = FlakesAlways, ["lightsAlways"] = LightsAlways, ["climbScreen"] = ClimbScreen, ["friends"] = Friends, ["pixel"] = _pixel,
         ["pieces"] = new JsonObject(Pieces.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Write()))),
         ["theme"] = _christmas is { } theme ? JsonValue.Create(theme) : null, ["fallingSnow"] = FallingSnow, ["lights"] = Lights,
         ["hideInFullScreen"] = HideInFullScreen, ["onKeyboard"] = OnKeyboard,
@@ -325,6 +327,7 @@ sealed class Options
         w.Snow.Style = SoftSnow ? SnowStyle.Soft : SnowStyle.Pixel;
         w.Snow.Caps = SnowCaps.Front; w.Snow.Settled = true;
         w.SnowPlay = PlaySnow;
+        w.Sociable = Friends;
         // The cats come out into the snow; switched on while they walk, one sees it fall and grow.
         if (first) w.Snow.Lay();
         while (w.Cats.Count > Cats.Count) w.RemoveCat(w.Cats[^1]);

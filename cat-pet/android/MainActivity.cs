@@ -124,6 +124,7 @@ public sealed class MainActivity : Activity
         int turn = 0;
         void Toys(bool stay)
         {
+            toys.Cats = _o.Cats.Count;
             toys.Visibility = ViewStates.Visible;
             int now = ++turn;
             if (!stay) toys.PostDelayed(() => { if (now == turn) toys.Visibility = ViewStates.Gone; }, 4500);
@@ -569,10 +570,11 @@ public sealed class MainActivity : Activity
             for (int i = 0; i < Sprites.BallLooks; i++) { int k = i; _ui.Chip(balls, Sprites.BallNames[i], _o.BallLook == i, () => { _o.BallLook = k; Save(); Balls(); }); }
         }
         Balls();
-        _ui.Toggle(s, Lang.T("Toy buttons", "ปุ่มของเล่น"), Lang.T("Tap a cat: food, yarn, mouse, feather and laser come up", "แตะแมวแล้วขึ้นมาให้เลือก: อาหาร ไหมพรม หนู ไม้ตกแมว เลเซอร์"), _o.ToyButtons, v => { _o.ToyButtons = v; Save(); });
+        _ui.Toggle(s, Lang.T("Toy buttons", "ปุ่มของเล่น"), Lang.T("Tap a cat: food, yarn, mouse, feather, laser and chase come up", "แตะแมวแล้วขึ้นมาให้เลือก: อาหาร ไหมพรม หนู ไม้ตกแมว เลเซอร์ ไล่กัน"), _o.ToyButtons, v => { _o.ToyButtons = v; Save(); });
 
         s = _ui.Section(_page, Lang.T("On the screen", "บนหน้าจอ"));
         _ui.Toggle(s, Lang.T("Climb the screen", "ปีนหน้าจอ"), Lang.T("Up its edges, onto the icons, and over the app you are using", "ปีนขอบจอ ปีนขึ้นไอคอน และปีนบนแอปที่เปิดเล่นอยู่"), _o.ClimbScreen, v => { _o.ClimbScreen = v; Save(); });
+        _ui.Toggle(s, Lang.T("Cats play together", "แมวเล่นด้วยกัน"), Lang.T("With two or more: they chase each other, visit, wash and nap side by side", "เมื่อมีสองตัวขึ้นไป: วิ่งไล่กัน แวะหากัน เลียขนให้กัน และนอนข้างกัน"), _o.Friends, v => { _o.Friends = v; Save(); });
         _ui.Slider(s, Lang.T("Size", "ขนาด"), 50, 150, (int)Math.Round(_o.Size * 100), v => v + "%", v => { _o.Size = v / 100.0; Save(); });
         _ui.Slider(s, Lang.T("Height above the bottom", "ความสูงจากขอบล่าง"), 0, 160, _o.Lift, v => v == 0 ? Lang.T("On the edge", "ชิดขอบ") : v.ToString(), v => { _o.Lift = v; Save(); });
         // Older phones do not say where the keyboard is or whether an app fills the screen.

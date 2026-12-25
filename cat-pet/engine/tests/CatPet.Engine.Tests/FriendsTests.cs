@@ -137,6 +137,38 @@ public class FriendsTests
         Assert.False(w.Reaches(other, w.FindSpan("high")!));
     }
 
+    [Theory]
+    [InlineData(10)]
+    [InlineData(30)]
+    [InlineData(60)]
+    public void A_ball_comes_to_rest_and_a_cat_comes_down_to_it(double fps)
+    {
+        var w = NewWorld(3);
+        w.SetSurfaces([new Surface("icon", SurfaceKind.Widget, 600, 662, 800)]);
+        w.KeepBall = true;
+        Run(w, 12, null, fps);
+        var ball = Assert.Single(w.Toys);
+        double y = ball.Y;
+        Run(w, 2, () => { Assert.Equal(0, ball.Vy); Assert.Equal(y, ball.Y, 6); Assert.NotNull(ball.On); }, fps);
+        var c = w.AddCat(new CatProfile { Play = 1 }, 630);
+        w.Place(c, 630, "icon", CatState.Sit);
+        Assert.Equal("icon", c.PlatformId);
+        w.Force(c, CatState.Play); c.Data.Lag = 0;
+        double t = 0, down = -1, end = -1; int kicks = 0; bool bat = false;
+        Run(w, 40, () =>
+        {
+            t += 1 / fps;
+            if (down < 0 && c.PlatformId is null && !c.IsAirborne) down = t;
+            if (c.State != CatState.Play) { if (end < 0) end = t; return; }
+            if (end >= 0) return;
+            if (c.Data.Bat > 0 && !bat) kicks++;
+            bat = c.Data.Bat > 0;
+        }, fps);
+        Assert.InRange(down, .1, 3);
+        Assert.InRange(kicks, 1, 8);
+        Assert.InRange(end, down, 26);
+    }
+
     // ------------------------------------------------------------------ not in step
 
     [Fact]

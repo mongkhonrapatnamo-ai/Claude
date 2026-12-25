@@ -531,7 +531,22 @@ public sealed partial class CatWorld
                     return c.T > 25;
                 }
                 d.LookUp = false;
-                if (y.On is { } tg && y.Vy == 0 && tg.Id != s.Id)
+                if (!Close(y.X))
+                {
+                    // Gone, pages away from where the user is: it looks after it for a moment, and lets it go.
+                    d.Bat = Math.Max(0, d.Bat - dt); c.Hop = null;
+                    EyesOn(c, y.X, dt);
+                    return (d.Wait += dt) > 1.6;
+                }
+                if (y.On is null && !s.IsGround && (y.X < s.X0 - 24 || y.X > s.X1 + 24))
+                {
+                    // It bounces about somewhere else: to be watched until it has come down.
+                    d.Bat = Math.Max(0, d.Bat - dt);
+                    d.LookUp = y.Y < c.Y - c.Hang;
+                    EyesOn(c, y.X, dt);
+                    return c.T > 25;
+                }
+                if (y.On is { } tg && tg.Id != s.Id)
                 {
                     d.Bat = 0;
                     if (Travel(c, tg, y.X - Math.Sign(y.X - c.X) * c.K * 12, c.K * 40, dt) != Trip.NoWay) return c.T > 25;
@@ -546,17 +561,19 @@ public sealed partial class CatWorld
                 {
                     bool rolling = Math.Abs(y.Vx) > 40 && Math.Sign(y.Vx) == Math.Sign(dx); // running away: run after it
                     Go(c, y.X - Math.Sign(dx) * reach, c.K * (rolling ? 55 : Math.Abs(dx) > 140 ? 46 : 16), dt);
-                    return false;
+                    return c.T > 25;
                 }
                 c.Facing = dx > 0 ? 1 : -1;
-                if (d.Bat <= 0 && Math.Abs(y.Y + y.R - c.Y) < 40)
+                if (d.N >= d.Max && d.Bat <= 0) return true;
+                if (d.Bat <= 0 && d.Cool <= 0 && Math.Abs(y.Y + y.R - c.Y) < 40)
                 {
                     d.Bat = .3; d.N++;
+                    d.Cool = Range(.35, 1.1);                   // crouches and looks at it before the next one
                     Kick(c, y);
                     n.Fun = Math.Min(100, n.Fun + 14);
                     if (Rng.NextDouble() < .3) Meow(c, 1.2);
                 }
-                return (d.N >= d.Max && d.Bat <= 0) || c.T > 25;
+                return c.T > 25;
             }
 
             case CatState.Wand:

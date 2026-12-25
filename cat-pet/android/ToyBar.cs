@@ -10,26 +10,27 @@ using Orientation = Android.Widget.Orientation;
 namespace Mewander;
 
 /// <summary>
-/// A row of small buttons: food, toys, and the feather wand and laser dot that a finger leads. It comes up over a cat that was tapped, on
-/// the screen as well as in the app's room.
+/// A row of small buttons: food, toys, the feather wand and laser dot that a finger leads, and a chase for two cats. It comes up over a cat
+/// that was tapped, on the screen as well as in the app's room.
 /// </summary>
 sealed class ToyBar : LinearLayout
 {
     /// <summary>What was tapped. <see cref="CatCommand.ClearToys"/> is the last button: it ends the play, or puts the toys away.</summary>
     public event Action<CatCommand>? Chosen;
 
-    static readonly CatCommand[] All = [CatCommand.Feed, CatCommand.ToggleYarn, CatCommand.AddMouse, CatCommand.ToggleWand, CatCommand.ToggleLaser, CatCommand.ClearToys];
+    static readonly CatCommand[] All = [CatCommand.Feed, CatCommand.ToggleYarn, CatCommand.AddMouse, CatCommand.ToggleWand, CatCommand.ToggleLaser, CatCommand.PlayTogether, CatCommand.ClearToys];
     readonly TextView[] _items = new TextView[All.Length];
     readonly Ui _ui;
+    readonly double _wide;
+    int _cats = -1;
     public const int High = 70;
 
     public ToyBar(Context c, double wide) : base(c)
     {
-        _ui = new Ui(c);
+        _ui = new Ui(c); _wide = wide;
         Orientation = Orientation.Horizontal;
         Background = _ui.Round(_ui.Card, 22, edge: _ui.Soft);
         SetPadding(_ui.Dp(6), _ui.Dp(5), _ui.Dp(6), _ui.Dp(5));
-        int each = _ui.Dp(Math.Min(56, (wide - 28) / All.Length));
         for (int i = 0; i < All.Length; i++)
         {
             var what = All[i];
@@ -39,9 +40,27 @@ sealed class ToyBar : LinearLayout
             icon.SetBounds(0, 0, _ui.Dp(Size), _ui.Dp(Size));
             t.SetCompoundDrawables(null, icon, null, null);
             t.Click += (_, _) => Chosen?.Invoke(what);
-            AddView(t, new LayoutParams(each, _ui.Dp(High - 10)));
+            AddView(t, new LayoutParams(0, _ui.Dp(High - 10)));
         }
         Playing = null;
+        Cats = 1;
+    }
+
+    /// <summary>How many cats there are: it takes two to chase each other.</summary>
+    public int Cats
+    {
+        set
+        {
+            if ((_cats > 1) == (value > 1) && _cats >= 0) return;
+            _cats = value;
+            int shown = All.Length - (value > 1 ? 0 : 1);
+            for (int i = 0; i < All.Length; i++)
+            {
+                _items[i].Visibility = value > 1 || All[i] != CatCommand.PlayTogether ? ViewStates.Visible : ViewStates.Gone;
+                _items[i].LayoutParameters!.Width = _ui.Dp(Math.Floor(Math.Min(56, (_wide - 16) / shown)));
+            }
+            RequestLayout();
+        }
     }
 
     /// <summary>The wand or the laser while the user plays with it.</summary>
@@ -55,6 +74,7 @@ sealed class ToyBar : LinearLayout
                 {
                     CatCommand.Feed => Lang.T("Feed", "ให้อาหาร"), CatCommand.ToggleYarn => Lang.T("Yarn", "ไหมพรม"), CatCommand.AddMouse => Lang.T("Mouse", "หนู"),
                     CatCommand.ToggleWand => Lang.T("Feather", "ไม้ตกแมว"), CatCommand.ToggleLaser => Lang.T("Laser", "เลเซอร์"),
+                    CatCommand.PlayTogether => Lang.T("Chase", "ไล่กัน"),
                     _ => value is null ? Lang.T("Tidy up", "เก็บ") : Lang.T("Done", "เลิกเล่น"),
                 };
                 bool on = All[i] == value || (value is not null && All[i] == CatCommand.ClearToys);
@@ -88,6 +108,7 @@ sealed class ToyBar : LinearLayout
                 Put(Sprites.Wand(w.Wand, d * .85), 17, -42);
                 break;
             case CatCommand.ToggleLaser: Put(Sprites.LaserDot(d * 1.25), 17, 17); break;
+            case CatCommand.PlayTogether: Head(12, 20.5, 8, Color.Rgb(236, 150, 84)); Head(23.5, 13.5, 8, Color.Rgb(112, 130, 162)); break;
             default:
                 using (var line = new Paint(PaintFlags.AntiAlias) { Color = Color.Rgb(160, 132, 112), StrokeWidth = 3 * d, StrokeCap = Paint.Cap.Round })
                 {
@@ -97,5 +118,25 @@ sealed class ToyBar : LinearLayout
                 break;
         }
         return b;
+
+        // The face of a cat: ears, eyes, nose.
+        void Head(double x, double y, double r, Color fur)
+        {
+            using var p = new Paint(PaintFlags.AntiAlias) { Color = fur };
+            using var ears = new Android.Graphics.Path();
+            foreach (int side in new[] { -1, 1 })
+            {
+                ears.MoveTo((float)((x + side * r * .98) * d), (float)((y - r * .05) * d));
+                ears.LineTo((float)((x + side * r * .86) * d), (float)((y - r * 1.36) * d));
+                ears.LineTo((float)((x + side * r * .12) * d), (float)((y - r * .8) * d));
+                ears.Close();
+            }
+            c.DrawPath(ears, p);
+            c.DrawOval((float)((x - r) * d), (float)((y - r * .88) * d), (float)((x + r) * d), (float)((y + r * .88) * d), p);
+            p.Color = Color.Rgb(48, 34, 30);
+            foreach (int side in new[] { -1, 1 }) c.DrawCircle((float)((x + side * r * .42) * d), (float)((y - r * .02) * d), (float)(r * .15 * d), p);
+            p.Color = Color.Rgb(250, 196, 188);
+            c.DrawCircle((float)(x * d), (float)((y + r * .3) * d), (float)(r * .12 * d), p);
+        }
     }
 }

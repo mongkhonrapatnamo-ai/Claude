@@ -1,10 +1,11 @@
-# งานถัดไปของแชทบนคอม (อัปเดต 24 ธ.ค.)
+# งานถัดไปของแชทบนคอม (อัปเดต 25 ธ.ค.)
 
 เอาของใหม่จาก repo ขึ้น Aura Desk ตามลำดับนี้ ตอบผู้ใช้เป็นภาษาไทย
 
 | ส่วน | งาน |
 |---|---|
 | ก | สำรอง แล้วรวมเครื่องยนต์แมวเวอร์ชันใหม่ |
+| ฎ | แมวเดินและเล่นเหมือนแมวจริง ไม่พุ่ง ไม่ขยับพร้อมกัน วิ่งไล่กัน (ผู้ใช้ขอเพิ่ม 25 ธ.ค. ได้มากับส่วน ก ทำต่อทันทีหลังส่วน ก) |
 | ข | แก้บั๊กแมวค้างท่าลูบหัว |
 | ค | ธีมคริสต์มาส: หิมะ ต้นไม้ ของขวัญ (ให้ทันวันที่ 24) |
 | ง | ลูกบอลที่อยู่บนจอตลอด |
@@ -41,7 +42,7 @@
 2. รวม `D:\catpet-src\cat-pet\engine` เข้า `D:\widget\external\CatPet` **ห้ามทับการแก้ที่ทำไว้บนคอม** (ปีน เดินบนแท็บ นำเข้าภาพ)
    - รวมแบบสามทางด้วย `git merge-file <ของคอม> <ฐาน> <ของใหม่>`
    - ฐานคือไฟล์จาก commit ที่คอมรวมครั้งล่าสุด (น่าจะเป็น `2daf828` ให้ดูในสมุดจดก่อน) ดึงด้วย `git -C D:\catpet-src show 2daf828:cat-pet/engine/src/CatPet.Engine/<ไฟล์>`
-   - ไฟล์ใหม่: `Climb.cs`, `Pages.cs`, `DayLife.cs`, `Festive.cs`, `Mischief.cs`, `Outfit.cs`, `OutfitSmooth.cs`, `CatPortrait.cs`, `Season.cs`, `Snow.cs`, `SnowPlay.cs`, `Frost.cs`, `HomePicture.cs`, `HomeMark.cs`, `HomeCutout.cs`, `HomePages.cs`, `MarkStroke.cs`, `Model\FrameList.cs`, เทสต์ `Cat3dTests.cs`, `ClimbTests.cs`, `PagesTests.cs`, `ChristmasTests.cs`, `DayLifeTests.cs`, `FakeHome.cs`, `HomeScreenTests.cs`, `HomeMarkTests.cs`, `HomePagesTests.cs`, `MarkStrokeTests.cs`, `MischiefTests.cs`, `OutfitTests.cs`, `SameSizeTests.cs`, `SnowPlayTests.cs`, โฟลเดอร์ `tools\packfix`, `tools\cat3d`, `tools\CatPet.Snapshots`
+   - ไฟล์ใหม่: `Climb.cs`, `Pages.cs`, `DayLife.cs`, `Festive.cs`, `Mischief.cs`, `Outfit.cs`, `OutfitSmooth.cs`, `CatPortrait.cs`, `Season.cs`, `Snow.cs`, `SnowPlay.cs`, `Frost.cs`, `HomePicture.cs`, `HomeMark.cs`, `HomeCutout.cs`, `HomePages.cs`, `MarkStroke.cs`, `Motion.cs`, `Laser.cs`, `Friends.cs`, `Model\FrameList.cs`, เทสต์ `FriendsTests.cs`, `Cat3dTests.cs`, `ClimbTests.cs`, `PagesTests.cs`, `ChristmasTests.cs`, `DayLifeTests.cs`, `FakeHome.cs`, `HomeScreenTests.cs`, `HomeMarkTests.cs`, `HomePagesTests.cs`, `MarkStrokeTests.cs`, `MischiefTests.cs`, `OutfitTests.cs`, `SameSizeTests.cs`, `SnowPlayTests.cs`, โฟลเดอร์ `tools\packfix`, `tools\cat3d`, `tools\CatPet.Snapshots`
    - ไฟล์ที่แก้: `Brain.cs`, `Cat.cs`, `CatProfile.cs`, `CatWorld.cs`, `Decor.cs`, `Meals.cs`, `Play.cs`, `Raster.cs`, `Renderer.cs`, `Sprites.cs`, `Types.cs`, `Model\ModelPack.cs`, `Model\PngReader.cs`, `Model\SpriteSkin.cs`, เทสต์ `PlayAndDecorTests.cs`, `WorldTests.cs`
 3. โค้ดปีนที่เขียนไว้บนคอมต้องปรับห้าจุด
    - `SpriteAnimation.Frames` เป็น `FrameList` แล้ว (ประหยัดแรมประมาณ 7 เท่า) อ่านหนึ่งเฟรมได้สำเนา อย่าอ่านซ้ำทุกพิกเซลในลูป
@@ -58,7 +59,21 @@
 4. ให้โฮสต์ใช้ความเร็วที่เพิ่มขึ้น
    - `frame.Version` เท่าเดิม = ภาพเดิม แค่ย้ายหน้าต่างแมว ไม่ต้องส่งภาพใหม่
    - โหลดแพ็กในเธรดเบื้องหลัง แล้วเรียก `pack.Prepare()` ในเธรดนั้นก่อนส่งให้ `world.Models`
-5. รันเทสต์ทั้งหมด ชุดใน repo มี 437 ข้อ บวกเทสต์ของคอมเอง ต้องผ่านหมดก่อนไปต่อ
+5. รันเทสต์ทั้งหมด ชุดใน repo มี 465 ข้อ บวกเทสต์ของคอมเอง ต้องผ่านหมดก่อนไปต่อ
+
+## ฎ. แมวเดินและเล่นเหมือนแมวจริง
+
+ผู้ใช้ส่งคลิปหน้าจอคอมเมื่อ 25 ธ.ค. แมวสองตัวพุ่งข้ามจอเป็นเส้นตรง และเดินพร้อมกันทุกก้าว อยากให้มีนิสัยเหมือนแมวจริงและวิ่งไล่กันได้ เครื่องยนต์ใหม่ทำไว้แล้ว ได้ผลทันทีหลังรวมส่วน ก
+
+- `Motion.cs`: ออกตัวเร่งขึ้น เบรกก่อนหยุด ไถลตอนกลับตัว กระโดดได้ไม่เกินตัวแมวจริง ที่ที่สูงกว่านั้นไปทีละขั้นหรือปีน เมธอด `Go` และ `JumpTo` ย้ายจาก `Brain.cs`/`CatWorld.cs` มาอยู่ที่นี่
+- `Laser.cs`: จุดเลเซอร์มีแมวไล่ทีละตัว ตัวอื่นนั่งมองแล้วสลับกัน และเบื่อเป็น
+- `Friends.cs`: ย่อง ส่ายก้น ตะครุบ วิ่งไล่ สลับกันไล่ ตบเล่น แวะดมจมูก ถูหัว เลียขนให้กัน นอนข้างกัน ตัวที่ว่างนั่งดู
+- `Play.cs`: ของเล่นหยุดนิ่งจริงแม้เฟรมเรตต่ำ แมวเว้นจังหวะระหว่างตบ เลิกเล่นเมื่อครบ และเลิกสนใจลูกบอลที่ไปไกลเกิน
+- โค้ดของคอมที่สั่งแมววิ่งหรือกระโดดเอง (ปีน เดินบนแท็บ) ให้เรียก `Travel` หรือ `LeapTo` แทน `JumpTo` ตรง ๆ จะได้ไม่พุ่งอีก ห้ามคงโค้ดพุ่งแบบเดิมไว้
+- `CatState` มีค่าใหม่ต่อท้าย: `Tag`, `Spar`, `Friend`, `Watch` ถ้าคอมมี `switch` ตามสถานะ ให้เพิ่มสี่ตัวนี้ (ใช้ท่าที่มีอยู่แล้ว ไม่ต้องมีภาพใหม่)
+- หน้าตั้งค่าแมว: สวิตช์ "Cats play together / แมวเล่นด้วยกัน" = `world.Sociable` ค่าเริ่มต้นเปิด จำค่าไว้
+- เมนูคลิกขวาที่แมวและเมนู Mewander ข้างนาฬิกา: ปุ่ม "Play tag / เล่นไล่กัน" = `CatCommand.PlayTogether` แสดงเมื่อมีแมวตั้งแต่สองตัว
+- ลองจริงกับแมวสองตัว: เปิดเลเซอร์แล้วลากเมาส์เร็ว ๆ ต้องมีตัวเดียวที่วิ่ง ไม่มีตัวไหนลอยข้ามจอ แล้วกด "เล่นไล่กัน" ต้องวิ่งไล่และสลับกันภายในครึ่งนาที
 
 ## ข. บั๊กแมวค้างท่าลูบหัว
 

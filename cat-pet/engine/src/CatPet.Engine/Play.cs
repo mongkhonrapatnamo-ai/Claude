@@ -106,6 +106,7 @@ public sealed partial class CatWorld
         {
             // Not what the user is building.
             if (t.Kind == ToyKind.Snowball && (t.Calm > 0 || t.Sits is not null || OnTopOf(t) is not null)) continue;
+            if (!Close(t.X)) continue;
             double d = Math.Abs(t.X - c.X) + Math.Abs(t.Y - c.Y) * .5 + (t.IsHeld ? 5000 : 0);
             if (d < bd) { bd = d; best = t; }
         }
@@ -142,7 +143,8 @@ public sealed partial class CatWorld
             }
         }
         double py = t.Y;
-        t.Vy += Gravity * dt; t.X += t.Vx * dt; t.Y += t.Vy * dt;
+        // Along the true curve, however long a step is.
+        t.X += t.Vx * dt; t.Y += (t.Vy + .5 * Gravity * dt) * dt; t.Vy += Gravity * dt;
         if (mouse) { if (Math.Abs(t.Vx) > 5) t.Facing = t.Vx > 0 ? 1 : -1; }
         else t.Angle += t.Vx * dt / t.R;
         Span? on = null;
@@ -153,14 +155,18 @@ public sealed partial class CatWorld
                 if (py + t.R <= s.At(t.X - t.Vx * dt) + 2 && t.Y + t.R >= s.At(t.X) && t.X > s.X0 - 2 && t.X < s.X1 + 2 && (best is null || s.Y < best.Y)) best = s;
             if (best is not null)
             {
-                t.Y = best.At(t.X) - t.R;
+                // How fast it really was when it touched: with few pictures a second it would otherwise never come to rest.
+                // Each bounce takes some of its way along with it.
+                if (t.Vy > 0 && t.On is null) t.Vx *= .9;
+                double top = best.At(t.X) - t.R, hit = Math.Sqrt(Math.Max(0, t.Vy * t.Vy - 2 * Gravity * Math.Max(0, t.Y - top)));
+                t.Y = top;
                 t.Vy = t.Kind switch
                 {
-                    ToyKind.Ball => t.Vy > 60 ? -t.Vy * (t == _ptr ? .5 : .72) : 0,
-                    ToyKind.Bauble => t.Vy > 90 ? -t.Vy * .45 : 0,
-                    ToyKind.Mouse => t.Vy > 200 ? -t.Vy * .15 : 0,
-                    ToyKind.Snowball => SnowballLands(t, t.Vy),
-                    _ => t.Vy > 120 ? -t.Vy * .35 : 0,
+                    ToyKind.Ball => hit > 50 ? -hit * (t == _ptr ? .5 : .72) : 0,
+                    ToyKind.Bauble => hit > 80 ? -hit * .45 : 0,
+                    ToyKind.Mouse => hit > 190 ? -hit * .15 : 0,
+                    ToyKind.Snowball => SnowballLands(t, hit),
+                    _ => hit > 110 ? -hit * .35 : 0,
                 };
                 on = best;
             }

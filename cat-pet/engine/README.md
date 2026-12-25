@@ -1,6 +1,6 @@
 # CatPet.Engine — ตัวแมวสำหรับ Aura Desk
 
-ไลบรารี C# (.NET 10) ที่ย้ายมาจากต้นแบบ `cat-pet/index.html` ทั้งชุด ได้แก่ นิสัยแมว 26 สถานะ โครงกระดูก (ขาแบบ IK 2 ท่อน หางแบบโซ่)
+ไลบรารี C# (.NET 10) ที่ย้ายมาจากต้นแบบ `cat-pet/index.html` ทั้งชุด ได้แก่ นิสัยแมว 36 สถานะ โครงกระดูก (ขาแบบ IK 2 ท่อน หางแบบโซ่)
 ตัววาดภาพในหน่วยความจำ (แบบพิกเซลและแบบอนิเมะ) ฟิสิกส์ (กระโดด ตก ขว้าง) ของเล่น (ชามข้าว ไหมพรม เลเซอร์) เอฟเฟกต์ (Z หัวใจ โน้ต ฝุ่น)
 และเสียง (ร้องเหมียว ครางครืด ๆ)
 
@@ -10,7 +10,7 @@
 engine/
 ├─ CatPet.Engine.slnx
 ├─ src/CatPet.Engine/        ← ไลบรารี (ให้ Aura Desk อ้างถึงโปรเจกต์นี้)
-├─ tests/CatPet.Engine.Tests ← xUnit 437 ข้อ
+├─ tests/CatPet.Engine.Tests ← xUnit 465 ข้อ
 ├─ tools/CatPet.Snapshots    ← วาดภาพรวมทุกท่าออกมาเป็น PNG และสร้างไฟล์เสียง WAV
 └─ docs/                     ← ภาพรวมที่วาดไว้แล้ว: poses, breeds, hats-patterns, world
 ```
@@ -31,6 +31,7 @@ dotnet run --project tools/CatPet.Snapshots -- --outfits out <pack.auracat>     
 dotnet run --project tools/CatPet.Snapshots -- --xmas-art out <pack.auracat>          # ธีมคริสต์มาส: หิมะ ต้นไม้ ของขวัญ (XmasArt.cs คือตัวอย่างลำดับการวาด)
 dotnet run --project tools/CatPet.Snapshots -- --mischief out <3d.auracat> <pixel.auracat>   # โหมดซน (ต่อด้วย tools/reel/make_mischief.py)
 dotnet run -c Release --project tools/CatPet.Snapshots -- --tour out <โฟลเดอร์แพ็กแมว>   # ฉากของคลิปรวมทุกอย่าง บนมือถือจำลอง (TourScene.cs)
+dotnet run -c Release --project tools/CatPet.Snapshots -- --friends out <tag|laser|free|phone> <วินาที> <seed> <แพ็ก>...   # แมวเล่นด้วยกันบนจอจำลอง เป็นเฟรมภาพกับ log.jsonl
 python3 -I tools/reel/make_tour.py out <โฟลเดอร์จาก --mischief ... 2.25> ../../design/brand fonts tour.mp4 cover.jpg   # คลิปรวมแนวตั้ง 55 วินาที
 dotnet run --project tools/CatPet.Snapshots -- --thumbs out <pack.auracat>...         # ภาพเล็กของแต่ละโมเดล
 dotnet run -c Release --project tools/CatPet.Snapshots -- --bench
@@ -117,6 +118,19 @@ foreach (var e in world.DrainEvents()) HandleSound(e);
 - **ขอบเป็นรูปอะไรก็ได้** ใส่ `Edge` = ขอบอยู่ต่ำกว่า `Y` เท่าไรที่จุดห่างเท่า ๆ กันจาก `X0` ถึง `X1` หิมะเกาะตามขอบและบางลงตรงที่ชัน แมวเดินเฉพาะช่วงที่ราบพอ (กว้างอย่างน้อย 20 หน่วย) ช่วงที่ชันทั้งหมดมีแต่หิมะ
 - ถ้าส่งพื้นผิว `Ground` มาเอง ไลบรารีจะใช้ชุดนั้นแทนพื้นที่คำนวณจาก WorkArea
 
+## เดิน วิ่ง กระโดด (`Motion.cs`)
+
+- `Go`: เร่งขึ้นจากก้าวแรก เบรกให้หยุดพอดี และไถลก่อนกลับตัว แมวแต่ละตัวมีจังหวะของตัวเอง (`cat.Pace`) และนาฬิกาท่าของตัวเอง จึงไม่ก้าวพร้อมกัน
+- `Travel`: ไปที่ใดก็ได้แบบแมว เดินไปจุดที่กระโดดถึง ย่อตัว แล้วกระโดดทีละขั้น กระโดดสูงไม่เกินประมาณสี่เท่าของตัว ที่สูงกว่านั้นต้องมีที่พักระหว่างทางหรือปีน ถ้าไปไม่ถึงคืน `NoWay` แมวจะนั่งมองแทน
+- โค้ดใหม่ที่พาแมวไปไหน ให้ใช้ `Travel` หรือ `LeapTo` ไม่เรียก `JumpTo` กับจุดไกล ๆ ตรง ๆ เพราะแมวจะพุ่งข้ามจอ
+
+## แมวเล่นด้วยกัน (`Friends.cs`, `Laser.cs`)
+
+- `world.Sociable` (ค่าเริ่มต้นเปิด): เมื่อมีสองตัวขึ้นไป แมวจะย่องเข้าหา ส่ายก้น ตะครุบ แล้ววิ่งไล่กันสลับกันเป็นคนไล่ ตบเล่น ขึ้นลงหน้าต่างและคอนโด จบด้วยการพัก บางครั้งแวะไปดมจมูก ถูหัว เลียขนให้กัน หรือนอนข้างกัน ตัวที่ว่างอยู่นั่งดู
+- `world.PlayTogether()` หรือ `Command(CatCommand.PlayTogether)` ให้เริ่มไล่กันเดี๋ยวนี้ คืน `false` เมื่อไม่มีสองตัวที่เล่นได้
+- เปิด `ReducedMotion` แล้วไม่มีการวิ่งไล่ เหลือแค่แวะหากัน อุ้ม ลูบ เรียก หรือให้อาหารเมื่อไร เกมจบทันที
+- เลเซอร์: ไล่ทีละตัว ตัวอื่นนั่งมองตามแล้วสลับกัน จุดที่อยู่สูงเกินไปแมวจะยืดตัวมองอยู่ข้างล่าง ไล่สักพักก็เบื่อเอง ระหว่างที่จุดหรือขนนกอยู่ที่เมาส์ การเลื่อนเมาส์ผ่านแมวไม่นับเป็นการลูบ
+
 ## ปีน (`Climb.cs`)
 
 ใช้ได้กับแพ็กที่มีท่าปีน (ดู [MODEL-PACK.md](../MODEL-PACK.md)) แมวที่ไม่มีท่าปีนใช้กระโดดเหมือนเดิม
@@ -152,6 +166,7 @@ foreach (var e in world.DrainEvents()) HandleSound(e);
 | ธีมคริสต์มาส | `world.Season = Season.Christmas` ดูหัวข้อ "ธีมคริสต์มาสและหิมะ" |
 | โหมดซน | `world.Mischief.On = true` ดูหัวข้อ "โหมดซน" |
 | เรียกแมว | `world.Call()` |
+| เล่นไล่กัน | `world.PlayTogether()` ใช้เมื่อมีแมวตั้งแต่สองตัว สวิตช์ให้เล่นกันเองคือ `world.Sociable` |
 | ซ่อนแมว | โฮสต์ซ่อนหน้าต่างและหยุดเรียก `Step` เอง |
 
 ชาม (`Sprites.Bowl(world.Bowl.Food)`) และของเล่น (`Sprites.Toy(toy)`) เป็นภาพเล็ก ให้แสดงในหน้าต่าง layered เล็ก ๆ ของมันเอง (ชามอยู่หน้าแมว หน้าแมวที่ก้มกินจะจุ่มลงในชาม)

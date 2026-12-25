@@ -457,6 +457,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         {
             _bar = new ToyBar(_ctx, Wide);
             _bar.Chosen += Choose;
+            _bar.Cats = _w.Cats.Count;
             _bar.Measure(View.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified), View.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified));
         }
         int w = _bar.MeasuredWidth, h = _bar.MeasuredHeight, low = _back.Lights0 + (int)(8 * _density);

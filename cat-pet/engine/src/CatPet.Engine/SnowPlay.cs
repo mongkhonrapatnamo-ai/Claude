@@ -153,7 +153,7 @@ public sealed partial class CatWorld
         foreach (var c in _cats)
         {
             var b = c.BoxOrGuess;
-            if (c.IsHidden || c.State == CatState.Held || c.SnowOn > .9 || s.X < b.X0 + 4 || s.X > b.X1 - 4 || s.Y < b.Y0 || s.Y > b.Y1) continue;
+            if (c.IsHidden || c.State == CatState.Held || c.SnowOn > .9 || s.X < b.X0 + 4 || s.X > b.X1 - 4 || s.Y + s.R * .7 < b.Y0 || s.Y > b.Y1) continue;
             // Splat! The cat has snow all over it, runs off and shakes it off.
             s.Gone = true;
             c.SnowOn = 1; c.SnowStay = .9;

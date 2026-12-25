@@ -206,17 +206,19 @@ for ch, art in GLYPH.items():
             if px[x, y][3] == 0 and (on(x - 1, y - 2) or on(x, y - 2)): px[x, y] = (10, 16, 40, 120)
     im.save(f"{OUT}/d{'c' if ch == ':' else ch}.png")
 
-# The words that change with the clock: the status bar's time, and the date under the big digits. The rest of the bar stands still.
+# The words that change with the clock: the status bar's time, how full the battery still is, and the date under the big digits.
 for z in (1, 2):
     bar = Image.new('RGBA', (W * z, 84 * z)); d = ImageDraw.Draw(bar); white = (255, 255, 255, 235); X = lambda *v: tuple(round(q * z) for q in v)
     for i, h in enumerate((9, 15, 21, 27)): d.rounded_rectangle(X(856 + i * 10, 58 - h, 862 + i * 10, 58), 2 * z, white)
     for r in (30, 20, 9): d.arc(X(925 - r, 59 - r, 925 + r, 59 + r), 226, 314, white, 5 * z)
-    d.rounded_rectangle(X(972, 33, 1028, 59), 8 * z, (255, 255, 255, 90)); d.rounded_rectangle(X(972, 33, 1019, 59), 8 * z, white); d.rounded_rectangle(X(1031, 41, 1035, 51), 2 * z, white)
-    ImageDraw.Draw(bar).text(X(994, 46), '84', (30, 36, 60, 255), ImageFont.truetype(F % 'Bold', 22 * z), 'mm'); bar.save(f'{OUT}/bar@{z}.png')
+    for full in range(70, 96):
+        b = bar.copy(); d = ImageDraw.Draw(b)
+        d.rounded_rectangle(X(972, 33, 1028, 59), 8 * z, (255, 255, 255, 90)); d.rounded_rectangle(X(972, 33, 972 + 56 * full / 100, 59), 8 * z, white); d.rounded_rectangle(X(1031, 41, 1035, 51), 2 * z, white)
+        d.text(X(994, 46), str(full), (30, 36, 60, 255), ImageFont.truetype(F % 'Bold', 22 * z), 'mm'); b.save(f'{OUT}/bar{full}@{z}.png')
     for m in range(24 * 60):
         if m < 17 * 60 + 20 and m > 30: continue
-        t = f'{m // 60}:{m % 60:02d}'; im = Image.new('RGBA', (120 * z, 44 * z)); ImageDraw.Draw(im).text((0, 22 * z), t, white, ImageFont.truetype(F % 'SemiBold', 33 * z), 'lm'); im.save(f'{OUT}/t{m // 60:02d}{m % 60:02d}@{z}.png', compress_level=1)
-    im = words((700 * z, 60 * z), z, 'Friday, December 25', (4, 0, 38), 26, 'SemiBold', 'lm'); im.save(f'{OUT}/date@{z}.png')
+        t = f'{m // 60:02d}:{m % 60:02d}'; im = Image.new('RGBA', (120 * z, 44 * z)); ImageDraw.Draw(im).text((0, 22 * z), t, white, ImageFont.truetype(F % 'SemiBold', 33 * z), 'lm'); im.save(f'{OUT}/t{m // 60:02d}{m % 60:02d}@{z}.png', compress_level=1)
+    for day, name in ((25, 'Friday'), (26, 'Saturday')): words((700 * z, 60 * z), z, f'{name}, December {day}', (4, 0, 38), 26, 'SemiBold', 'lm').save(f'{OUT}/date{day}@{z}.png')
 
 dp = B / DP
 spot = lambda n, x, y: dict(id=n, x0=round(x * dp, 2), y=round(y * dp, 2), x1=round((x + N) * dp, 2))

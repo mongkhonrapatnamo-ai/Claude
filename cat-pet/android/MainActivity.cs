@@ -201,10 +201,19 @@ public sealed class MainActivity : Activity
         _ui.Fill(_snow, _o.Snow, Resource.Drawable.ic_snow);
         if (_snowToo is { } too && too.Checked != _o.Snow) too.Checked = _o.Snow;
         _help.RemoveAllViews();
-        if (CatService.Allowed(this)) return;
         var card = _ui.Column();
         card.Background = _ui.Round(_ui.Soft, 20);
         card.SetPadding(_ui.Dp(16), _ui.Dp(14), _ui.Dp(16), _ui.Dp(14));
+        if (CatService.Allowed(this))
+        {
+            // Where one sees it at once, until it has been done: one button for the wallpaper and all the icons.
+            if (!_o.Snow || (SnowWallpaper.IsSet(this).Home && _o.Pages.Any(p => p.Count > 0))) return;
+            card.AddView(_ui.Text(Lang.T("Snow on your home screen", "ให้หิมะเกาะหน้าจอหลัก"), 16, _ui.Ink, bold: true));
+            card.AddView(_ui.Text(Lang.T("One button for everything. After it you only swipe through your pages.", "ปุ่มเดียวจบ หลังกดแล้วแค่ปัดหน้าจอหลักไปทีละหน้า แอปหาไอคอนและวางหิมะให้เอง"), 14, _ui.Faint), _ui.Wide(4));
+            card.AddView(_ui.Button(Lang.T("Set up the snow for me", "ตั้งหิมะให้อัตโนมัติ"), true, () => Mark(anew: true, auto: true)), _ui.Wide(10));
+            _help.AddView(card, _ui.Wide(14));
+            return;
+        }
         card.AddView(_ui.Text(Lang.T("One permission first", "ขออนุญาตก่อนหนึ่งอย่าง"), 16, _ui.Ink, bold: true));
         card.AddView(_ui.Text(Lang.T("To walk over other apps the cats need “Appear on top” (“Display over other apps” on some phones). Find Mewander in the list and turn it on.",
             "แมวจะเดินทับแอปอื่นได้ต้องเปิดสิทธิ์แสดงทับแอปอื่น (Samsung ภาษาอังกฤษเรียก “Appear on top”) กดปุ่มข้างล่าง หา Mewander ในรายการแล้วเปิดสวิตช์"), 14, _ui.Faint), _ui.Wide(4));
@@ -426,26 +435,27 @@ public sealed class MainActivity : Activity
         int marked = _o.Pages.Count(p => p.Count > 0);
         // What is there already and what is missing, so that nobody has to wonder why no snow is to be seen.
         void Line(bool good, string yes, string no) => s.AddView(_ui.Text(good ? "✓  " + yes : "✗  " + no, 14, good ? _ui.Teal : _ui.Warn, bold: !good), _ui.Wide(6));
-        Line(home, Lang.T("Snowy wallpaper on the home screen", "วอลเปเปอร์หิมะอยู่บนหน้าจอหลักแล้ว"), Lang.T("Snowy wallpaper not on the home screen yet: step 1", "ยังไม่ได้ตั้งวอลเปเปอร์หิมะบนหน้าจอหลัก ทำข้อ 1"));
-        Line(marked > 0, Lang.T($"Icons known on {marked} of {_o.Pages.Count} pages", $"รู้ตำแหน่งไอคอนแล้ว {marked} จาก {_o.Pages.Count} หน้า"), Lang.T("The app does not know your icons yet: step 2", "แอปยังไม่รู้ตำแหน่งไอคอน ทำข้อ 2"));
+        Line(home, Lang.T("Snowy wallpaper on the home screen", "วอลเปเปอร์หิมะอยู่บนหน้าจอหลักแล้ว"), Lang.T("Snowy wallpaper not on the home screen yet: use the button below", "ยังไม่ได้ตั้งวอลเปเปอร์หิมะบนหน้าจอหลัก กดปุ่มข้างล่างได้เลย"));
+        Line(marked > 0, Lang.T($"Icons known on {marked} of {_o.Pages.Count} pages", $"รู้ตำแหน่งไอคอนแล้ว {marked} จาก {_o.Pages.Count} หน้า"), Lang.T("The app does not know your icons yet: use the button below", "แอปยังไม่รู้ตำแหน่งไอคอน กดปุ่มข้างล่างได้เลย"));
         if (!_o.Snow) Line(false, "", Lang.T("Snow is switched off: button at the top of this page", "ปิดหิมะอยู่ เปิดได้ที่ปุ่มบนสุดของหน้านี้"));
         if (!_o.OnIcons) Line(false, "", Lang.T("Snow on icons is switched off, see below", "ปิดหิมะบนไอคอนอยู่ เปิดได้ข้างล่าง"));
         if (home) Line(locked, Lang.T("Snowy wallpaper on the lock screen", "วอลเปเปอร์หิมะอยู่บนหน้าล็อกแล้ว"), Lang.T("Not on the lock screen: set it again and choose both screens", "หน้าล็อกยังไม่มี ตั้งอีกครั้งแล้วเลือกทั้งสองหน้าจอ"));
 
-        Step("1", Lang.T("Set the snowy wallpaper", "ตั้งวอลเปเปอร์หิมะ"),
-            Lang.T("Needed first: only the wallpaper is told by the phone when the home screen is open and which page is shown. On the page that opens, tap “Set as wallpaper”, then “Home and lock screens”.",
-                "ต้องทำก่อน เพราะมือถือบอกเฉพาะวอลเปเปอร์ว่าหน้าจอหลักเปิดอยู่และอยู่หน้าไหน ในหน้าที่เปิดขึ้นมา กดตั้งเป็นวอลเปเปอร์ แล้วเลือก “หน้าจอหลักและหน้าจอล็อก”"));
+        Step("", Lang.T("All of it by itself", "ตั้งทั้งหมดให้อัตโนมัติ"),
+            Lang.T("Press once. If the snowy wallpaper is not set yet, its page opens first: tap “Set as wallpaper”, then “Home and lock screens”. Then the phone asks whether to start recording or casting, its usual question: tap Start. After that only swipe through the pages of your home screen. The app finds icons, folders and widgets by itself, lays the snow and closes when it has seen every page. Nothing to draw, nothing to save. No picture is kept or sent.",
+                "กดครั้งเดียว ถ้ายังไม่ได้ตั้งวอลเปเปอร์หิมะ หน้าตั้งจะเปิดขึ้นมาก่อน ให้กดตั้งเป็นวอลเปเปอร์ แล้วเลือก “หน้าจอหลักและหน้าจอล็อก” จากนั้นมือถือจะถามว่าจะบันทึกหรือแคสต์หน้าจอไหม เป็นคำถามปกติของเครื่อง ให้กดเริ่ม แล้วแค่ปัดหน้าจอหลักไปทีละหน้า แอปหาไอคอน โฟลเดอร์ และวิดเจ็ตเอง วางหิมะให้ แล้วปิดตัวเองเมื่อครบทุกหน้า ไม่ต้องวาด ไม่ต้องกดบันทึก ไม่เก็บและไม่ส่งภาพไปไหน"));
+        s.AddView(_ui.Button(Lang.T("Set up the snow for me", "ตั้งหิมะให้อัตโนมัติ"), true, () => Mark(anew: true, auto: true)), _ui.Wide(10));
+        _ui.Label(s, Lang.T("Moved some icons later? A small button comes up on the home screen: tap it, and the snow follows. Or press the one above again.",
+            "ย้ายไอคอนทีหลัง จะมีปุ่มเล็ก ๆ ขึ้นบนหน้าจอหลัก แตะแล้วหิมะตามไปเอง หรือกดปุ่มข้างบนอีกครั้งก็ได้"), 8);
+        if (_o.HasEarlier) _ui.Chip(_ui.Strip(s), Lang.T("Back to the marks from before", "กลับไปใช้ตำแหน่งก่อนหน้านี้"), false, () => { _o.TakeEarlier(); Save(); ShowHome(); ShowDecor(); });
+
+        Step("", Lang.T("The wallpaper", "ภาพวอลเปเปอร์"),
+            Lang.T("The phone tells only the wallpaper when the home screen is open and which page is shown. That is why the snow and the cats there need the one of this app.",
+                "มือถือบอกเฉพาะวอลเปเปอร์ว่าหน้าจอหลักเปิดอยู่และอยู่หน้าไหน หิมะกับแมวบนหน้านั้นจึงต้องใช้วอลเปเปอร์ของแอปนี้"));
         var back = _ui.Strip(s);
         _ui.Chip(back, Lang.T("Winter night", "คืนหิมะตก"), !_o.OwnPicture, () => { _o.OwnPicture = false; Save(); ShowHome(); });
         _ui.Chip(back, Lang.T("My own picture", "รูปของฉันเอง"), _o.OwnPicture, () => Ask(AskPicture));
-        s.AddView(_ui.Button(home ? Lang.T("Open the wallpaper page again", "เปิดหน้าตั้งวอลเปเปอร์อีกครั้ง") : Lang.T("Set as wallpaper", "ตั้งเป็นวอลเปเปอร์"), !home, () => OfferPaper()), _ui.Wide(10));
-
-        Step("2", Lang.T("Let the app find your icons", "ให้แอปหาไอคอนและตั้งหิมะให้เอง"),
-            Lang.T("Tap once, then only swipe through the pages of your home screen. On each page the app finds icons, folders and widgets by itself and lays the snow. Nothing to draw, nothing to save. The phone first asks whether to start recording or casting, its usual question: tap Start. The screen is read only while a page is looked at, and no picture is kept or sent.",
-                "กดครั้งเดียว แล้วแค่ปัดหน้าจอหลักไปทีละหน้า แอปจะหาไอคอน โฟลเดอร์ และวิดเจ็ตเอง แล้ววางหิมะให้ทันที ไม่ต้องวาด ไม่ต้องกดบันทึก ก่อนเริ่ม มือถือจะถามว่าจะบันทึกหรือแคสต์หน้าจอไหม เป็นคำถามปกติของเครื่อง ให้กดเริ่ม แอปอ่านหน้าจอเฉพาะตอนกำลังดูแต่ละหน้า ไม่เก็บและไม่ส่งภาพไปไหน"));
-        s.AddView(_ui.Button(Lang.T("Set up the snow for me", "ตั้งหิมะให้อัตโนมัติ"), true, () => Mark(anew: true, auto: true)), _ui.Wide(10));
-        _ui.Label(s, Lang.T("Moved some icons? Tap it again.", "ย้ายไอคอนแล้วหิมะไม่ตรง ให้กดปุ่มนี้อีกครั้ง"), 8);
-        if (_o.HasEarlier) _ui.Chip(_ui.Strip(s), Lang.T("Back to the marks from before", "กลับไปใช้ตำแหน่งก่อนหน้านี้"), false, () => { _o.TakeEarlier(); Save(); ShowHome(); ShowDecor(); });
+        s.AddView(_ui.Button(home ? Lang.T("Open the wallpaper page again", "เปิดหน้าตั้งวอลเปเปอร์อีกครั้ง") : Lang.T("Set as wallpaper", "ตั้งเป็นวอลเปเปอร์"), false, () => OfferPaper()), _ui.Wide(10));
 
         Step("", Lang.T("Or draw by hand", "หรือวาดเอง"),
             Lang.T("Your home screen opens with a small bar. Swipe to a page and tap “Draw this page”: the app finds icons, folders and widgets of any shape. Then draw more, rub out or zoom in as you like. The phone first asks whether to start recording or casting, its usual question: tap Start. The screen is read only when you tap “Draw this page”, and no picture is kept or sent.",

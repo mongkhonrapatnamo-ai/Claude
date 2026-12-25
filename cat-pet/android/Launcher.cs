@@ -227,6 +227,7 @@ static class Launcher
     {
         if (offset == _offset && step == _offsetStep) return;
         Diary.Note("offset", offset, step);
+        if (Check.Quiet) { _tells = false; Told = 0; return; }
         bool moved = !float.IsNaN(_offset);
         (_offset, _offsetStep, _offsetAt) = (offset, step, Now);
         if (step is not (> .02f and < .98f)) { _tells = false; Told = 0; return; }

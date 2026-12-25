@@ -40,7 +40,7 @@ static class Nudge
         t.Alpha = 0; t.TranslationY = -ui.Dp(12);
         t.Animate()!.Alpha(1)!.TranslationY(0)!.SetDuration(220)!.Start();
         // It goes when it is not wanted, and with the home screen.
-        double until = Launcher.Now + 7;
+        double until = Launcher.Now + 9;
         void Watch() { if (_button != t) return; if (Launcher.Now > until || Launcher.Paper is not { Showing: true }) Away(); else t.PostDelayed(Watch, 250); }
         t.PostDelayed(Watch, 250);
     }

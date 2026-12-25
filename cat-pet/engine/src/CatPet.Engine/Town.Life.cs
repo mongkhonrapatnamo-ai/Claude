@@ -39,7 +39,7 @@ public sealed partial class Town
         get
         {
             var (a, key) = (_day.Round, _day.Key);
-            static double On(double light) => 255 * Math.Clamp(1 - .5 * (1 - light / 98), 0, 1);
+            static double On(double light) => 255 * Math.Clamp(1 - .36 * (1 - light / 98), 0, 1);
             return new(On(a.R + key.R * .8), On(a.G + key.G * .8), On(a.B + key.B * .8));
         }
     }
@@ -91,6 +91,8 @@ public sealed partial class Town
 
     // ------------------------------------------------------------------ the sky
 
+    /// <summary>Where the moon stands (in blocks), if it is not to be where the sky is open: icons may be in front of it there. Counts from the next <see cref="Set"/> on.</summary>
+    public (double X, double Y)? MoonSpot;
     (double X, double Y, double R) _moonAt, _sunAt;
     readonly List<(int X, int Y, double Bright, double Phase)> _stars = [];
 
@@ -101,7 +103,7 @@ public sealed partial class Town
         double open = (72 + _coast) / 2.0, day = 1 - _day.Stars;
         // The sun comes up and goes down over the open sea.
         double high = Hour < 12 ? (Hour - 6.1) / 2.2 : (18.35 - Hour) / 2.2;
-        _sunAt = (open, Up(Horizon) - 6 - high * 90, 11); _moonAt = (open + 2, Up((int)(Horizon + (Ground - Horizon) * .47)), 9.5);
+        _sunAt = (open, Up(Horizon) - 6 - high * 90, 11); _moonAt = MoonSpot is var (sx, sy) ? (sx, sy, 9.5) : (open + 2, Up((int)(Horizon + (Ground - Horizon) * .47)), 9.5);
         for (int y = 0; y < end; y++)
             for (int x = 0; x < Columns; x++)
             {
@@ -372,6 +374,8 @@ public sealed partial class Town
                 int d = y - shore; double near = Math.Clamp((y - end) / nearest, 0, 1);
                 double sway = Math.Sin(y * .9 + t * 1.5 + Math.Sin(x * .06 + t * .4) * 2) * (.35 + 1.9 * near);
                 int mx = Math.Clamp(x + (int)Math.Round(sway), 0, Columns - 1), my = Math.Clamp(shore - 1 - (int)(d * (1.02 + .5 * near)), 0, Rows - 1);
+                // Beside a cape there may be water again, which is not painted yet.
+                if (_town.Kinds[my * Columns + mx] == Kind.Sea) mx = x;
                 var c = deep.Mix(Open(Pixels[my * Columns + mx]), .74 - .42 * near);
                 int len = 3 + (int)(near * 9); double dash = Hash((int)Math.Floor((x + t * (1.2 + 4 * near) * (y % 2 == 0 ? 1 : -.6)) / len), y, 60);
                 if (dash > .93) c = c.Mix(shine, .16 + .14 * near); else if (dash < .1) c = c.Mix(deep, .55);

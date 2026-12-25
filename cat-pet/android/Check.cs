@@ -15,6 +15,9 @@ static class Check
     /// <summary>With DEBUG instead of VERBOSE it only writes in the log what it does.</summary>
     public static readonly bool Tells = Log.IsLoggable("Mewander", LogPriority.Debug);
 
+    /// <summary>For trying out: as on phones whose home screen does not tell where its pages are (<c>setprop log.tag.MewanderQuiet DEBUG</c>).</summary>
+    public static bool Quiet => Log.IsLoggable("MewanderQuiet", LogPriority.Debug);
+
     public static void Save(View? v, string name)
     {
         if (On && v is { Width: > 0, Height: > 0 }) Save(v.Context!, name, v.Width, v.Height, v.Draw);

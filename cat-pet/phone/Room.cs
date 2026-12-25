@@ -32,6 +32,9 @@ static class Family
     /// <summary>The cats, and their room: <c>call "state"</c> tells whether its wallpaper is there and what is in it, <c>call "walls"</c> puts the pictures of the other app into it.</summary>
     public const string Cats = "app.mewander.cat", CatsRoom = "app.mewander.cat.room";
 
+    /// <summary>The app that saves clips and pictures from links. Only that one uses the internet. It is asked with this action and gives back what came.</summary>
+    public const string Saver = "app.mewander.saver", FromLink = "app.mewander.saver.GET";
+
     public static Uri Chosen { get; } = Uri.Parse($"content://{WallsRoom}/chosen")!;
 
     /// <summary>Asks the other app. Null = it is not there, or does not answer. May take a while.</summary>

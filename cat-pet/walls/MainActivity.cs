@@ -17,13 +17,14 @@ namespace Mewander;
 [Activity(Name = "app.mewander.walls.MainActivity", MainLauncher = true, Exported = true, LaunchMode = LaunchMode.SingleTop, WindowSoftInputMode = SoftInput.StateHidden,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize)]
 [IntentFilter([Intent.ActionSendMultiple], Categories = [Intent.CategoryDefault], DataMimeTypes = ["image/*", "video/*"], Label = "@string/share_library")]
+[IntentFilter([Intent.ActionSend], Categories = [Intent.CategoryDefault], DataMimeType = "text/plain", Label = "@string/share_link")]
 public sealed class MainActivity : Activity
 {
-    const int AskPictures = 1;
+    const int AskPictures = 1, AskLink = 2;
     Ui _ui = null!;
     Library _l = null!;
     LinearLayout _card = null!, _phones = null!, _tools = null!, _shelf = null!, _turns = null!;
-    Button _add = null!;
+    Button _add = null!, _link = null!;
     ScreenSize _screen;
     /// <summary>Which screen the next tap is for.</summary>
     static Library.Where _to;
@@ -97,7 +98,16 @@ public sealed class MainActivity : Activity
         page.AddView(_card = _ui.Column(), _ui.Wide());
         page.AddView(_phones = _ui.Column(), _ui.Wide(14));
         _add = _ui.Button("", true, Pick);
-        page.AddView(_add, _ui.Wide(16, _ui.Dp(54)));
+        _link = _ui.Button("", true, () => FromLink(null));
+        var two = new LinearLayout(this) { BaselineAligned = false };
+        two.AddView(_add, new LinearLayout.LayoutParams(0, _ui.Dp(54), 1.7f));
+        two.AddView(_link, new LinearLayout.LayoutParams(0, _ui.Dp(54), 1) { LeftMargin = _ui.Dp(10) });
+        foreach (var b in new[] { _add, _link })
+        {
+            b.SetMaxLines(1); b.SetPadding(_ui.Dp(10), 0, _ui.Dp(10), 0);
+            b.SetAutoSizeTextTypeUniformWithConfiguration(11, 17, 1, (int)Android.Util.ComplexUnitType.Sp);
+        }
+        page.AddView(two, _ui.Wide(16));
         page.AddView(_tools = _ui.Column(), _ui.Wide());
         page.AddView(_shelf = _ui.Column(), _ui.Wide(16));
         page.AddView(_turns = _ui.Column(), _ui.Wide());
@@ -111,7 +121,8 @@ public sealed class MainActivity : Activity
         if (IsDestroyed) return;
         ShowCard(); ShowPhones(); ShowShelf(); ShowTurns();
         _add.Text = Walls.Adding is var (done, of) ? Lang.T($"Adding {done + 1} of {of}…", $"กำลังเก็บ {done + 1} จาก {of}…") : Lang.T("+ Add pictures or clips", "+ เพิ่มรูปหรือคลิป");
-        _add.Enabled = Walls.Adding is null;
+        _link.Text = Lang.T("From a link", "จากลิงก์");
+        _add.Enabled = _link.Enabled = Walls.Adding is null;
         foreach (var key in _small.Keys.Where(k => k.Contains(':') && _l.Shots.All(s => !k.StartsWith(s.Id + ":"))).ToArray()) _small.Remove(key);
     }
 
@@ -358,16 +369,38 @@ public sealed class MainActivity : Activity
     protected override void OnActivityResult(int what, Result result, Intent? data)
     {
         base.OnActivityResult(what, result, data);
-        if (what != AskPictures || result != Result.Ok) return;
+        if (what is not (AskPictures or AskLink) || result != Result.Ok) return;
         var all = new List<Uri>();
         if (data?.ClipData is { } clip) for (int i = 0; i < clip.ItemCount; i++) if (clip.GetItemAt(i)?.Uri is { } u) all.Add(u);
         if (all.Count == 0 && data?.Data is { } one) all.Add(one);
         Take(all);
     }
 
-    /// <summary>Several at once from the share menu of another app.</summary>
+    /// <summary>
+    /// A clip or a picture from a link. This app never goes to the internet: another one of the family does that, shows how far it is and hands over
+    /// what came, which is then kept here like anything else.
+    /// </summary>
+    void FromLink(string? text)
+    {
+        var get = new Intent(Family.FromLink).SetPackage(Family.Saver)!;
+        if (!string.IsNullOrWhiteSpace(text)) get.PutExtra(Intent.ExtraText, text);
+        try { StartActivityForResult(get, AskLink); return; }
+        catch (Java.Lang.Exception e) when (e is ActivityNotFoundException or Java.Lang.SecurityException) { }
+        bool old = Family.IsThere(this, Family.Saver);
+        new AlertDialog.Builder(this)
+            .SetTitle(Lang.T("From a link", "โหลดจากลิงก์"))!
+            .SetMessage(old
+                ? Lang.T("Link Saver is on this phone, but it is an older version that cannot hand its clips over yet. Please install the newer one.", "ในเครื่องมี Link Saver แล้ว แต่เป็นรุ่นเก่าที่ยังส่งคลิปมาให้แอปนี้ไม่ได้ ติดตั้งรุ่นใหม่ก่อนนะ")
+                : Lang.T("Clips and pictures from links are fetched by an app of its own, Link Saver, so that this one never needs the internet. Install it, then this button opens it, and what it fetches comes here by itself.",
+                    "การโหลดจากลิงก์อยู่ในแอปแยกชื่อ Link Saver แอปวอลเปเปอร์จะได้ไม่ต้องต่ออินเทอร์เน็ต ติดตั้งแอปนั้นแล้วปุ่มนี้จะใช้ได้ คลิปที่โหลดเสร็จจะเข้ามาที่นี่เอง"))!
+            .SetPositiveButton(Lang.T("OK", "ตกลง"), (_, _) => { })!
+            .Show();
+    }
+
+    /// <summary>Several at once from the share menu of another app, or a link to fetch.</summary>
     void Receive(Intent? from)
     {
+        if (from?.Action == Intent.ActionSend && from.GetStringExtra(Intent.ExtraText) is { } text) { from.SetAction(Intent.ActionMain); FromLink(text); return; }
         if (from?.Action != Intent.ActionSendMultiple) return;
 #pragma warning disable CA1422
         var list = OperatingSystem.IsAndroidVersionAtLeast(33) ? from.GetParcelableArrayListExtra(Intent.ExtraStream, Java.Lang.Class.FromType(typeof(Uri))) : from.GetParcelableArrayListExtra(Intent.ExtraStream);

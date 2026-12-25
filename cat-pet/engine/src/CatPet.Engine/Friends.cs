@@ -21,6 +21,8 @@ internal sealed class Game
     public double Breath;
 
     public bool IsChase => Now <= Act.Spar;
+    /// <summary>A speed both run by, whatever their build: this many body units a second for the quicker one of the two.</summary>
+    public double Run(Cat c, double units) => Math.Max(One.K * One.Pace, Two.K * Two.Pace) * units / c.Pace;
     public Cat Other(Cat c) => c == One ? Two : One;
     public void Go(Act act, double wait = 0) { Now = act; T = 0; Wait = wait; }
 }
@@ -63,6 +65,13 @@ public sealed partial class CatWorld
         if (pair is not { } p) return false;
         StartChase(p.One, p.Two);
         return true;
+    }
+
+    /// <summary>From one cat's middle to the other's when they stand nose to nose.</summary>
+    static double Noses(Cat a, Cat b)
+    {
+        static double Half(Cat c) => Math.Min(c.Side * .93, c.Half * 1.35);
+        return Half(a) + Half(b);
     }
 
     /// <summary>Awake and with nothing better to do, where the user sees it.</summary>
@@ -205,15 +214,15 @@ public sealed partial class CatWorld
     {
         var d = c.Data; var s = SurfOf(c);
         if (!IsPrey(o) || c.T > 18) return true;
-        double dx = o.X - c.X, far = Math.Abs(dx), near = c.K * 50;
+        double dx = o.X - c.X, far = Math.Abs(dx), near = Noses(c, o) * 1.7;
         if (o.IsAirborne) { c.Facing = dx >= 0 ? 1 : -1; return false; }
         var so = SurfOf(o);
         if (so.Id != s.Id) return Travel(c, so, o.X - Math.Sign(dx) * near, c.K * 22, dt) == Trip.NoWay;
         if (far <= near + 12) { g.Go(Game.Act.Wiggle, Range(.5, 1.1)); c.Facing = dx >= 0 ? 1 : -1; return false; }
         if (d.Wait > 0) { d.Wait -= dt; c.Facing = dx >= 0 ? 1 : -1; return false; }
-        double speed = d.Side == 1 ? 40 : far > near * 2.6 ? 22 : 8.5;
+        double speed = d.Side == 1 ? 40 : far > near * 2.4 ? 22 : 8.5;
         Go(c, o.X - Math.Sign(dx) * near, c.K * speed, dt);
-        if (d.Side == 0 && far < near * 2.4 && Rng.NextDouble() < dt * .8) d.Wait = Range(.35, .9);
+        if (d.Side == 0 && far < near * 2.2 && Rng.NextDouble() < dt * .8) d.Wait = Range(.35, .9);
         return false;
     }
 
@@ -221,12 +230,13 @@ public sealed partial class CatWorld
     {
         var s = SurfOf(c);
         if (!IsPrey(o)) return true;
-        double dx = o.X - c.X, far = Math.Abs(dx);
+        double dx = o.X - c.X, far = Math.Abs(dx), nose = Noses(c, o);
         c.Facing = dx >= 0 ? 1 : -1;
         if (o.IsAirborne) return false;
-        if (SurfOf(o).Id != s.Id || far > c.K * 85) { g.Go(Game.Act.Stalk); return false; }
+        if (SurfOf(o).Id != s.Id || far > nose * 3.6) { g.Go(Game.Act.Stalk); return false; }
         if (g.T < g.Wait) return false;
-        double tx = M.Clamp(o.X - c.Facing * c.K * 15, s.X0 + 8, Math.Max(s.X0 + 8, s.X1 - 8));
+        if (far > nose * 2.1) { Startle(g, o, c); return false; }       // it was about to get away: after it on foot
+        double tx = M.Clamp(o.X - c.Facing * nose * .75, s.X0 + 8, Math.Max(s.X0 + 8, s.X1 - 8));
         JumpTo(c, tx, s.At(tx), Math.Max(.36, Math.Abs(tx - c.X) / (c.K * LeapSpeed)));
         c.Facing = dx >= 0 ? 1 : -1;
         Startle(g, o, c);
@@ -247,28 +257,30 @@ public sealed partial class CatWorld
     {
         var d = c.Data; var s = SurfOf(c);
         bool same = !h.IsAirborne && SurfOf(h).Id == s.Id;
-        double far = Math.Abs(h.X - c.X);
+        double far = Math.Abs(h.X - c.X), nose = Noses(c, h);
         if (d.Wait > 0)
         {
             d.Wait -= dt;
             c.Facing = h.X >= c.X ? 1 : -1; d.LookUp = h.Y < c.Y - c.K * 30;
-            if (d.Wait > 0 && (!same || far > c.K * 56)) return false;
+            // Off again in time, as long as it has the breath: when the other one is close, or gathers itself to leap over to it.
+            bool comes = same ? far <= nose * 1.8 : g.Breath > 0 && h.Hop is { Ready: true } over && over.To == s.Id;
+            if (d.Wait > 0 && !comes) return false;
             d.Wait = 0; d.At = false;
         }
         d.LookUp = false;
         if (!d.At) Escape(c, h, s);
-        if (same && d.Target == s.Id && far < c.K * 27 && far > c.K * 8 && (d.Tx > c.X) == (h.X > c.X))
+        if (same && d.Target == s.Id && far < nose * 1.35 && far > nose * .3 && (d.Tx > c.X) == (h.X > c.X))
         {
             // Right over it.
             int dir = h.X > c.X ? 1 : -1;
-            double tx = M.Clamp(h.X + dir * c.K * 28, s.X0 + 8, Math.Max(s.X0 + 8, s.X1 - 8));
-            if ((tx - h.X) * dir > c.K * 14) { JumpTo(c, tx, s.At(tx), Math.Max(.52, Math.Abs(tx - c.X) / (c.K * LeapSpeed))); Dust(c); return false; }
+            double tx = M.Clamp(h.X + dir * nose * .9, s.X0 + 8, Math.Max(s.X0 + 8, s.X1 - 8));
+            if ((tx - h.X) * dir > nose * .4) { JumpTo(c, tx, s.At(tx), Math.Max(.58, Math.Abs(tx - c.X) / (c.K * 125))); Dust(c); return false; }
         }
         if (FindSpan(d.Target) is not { } to) { d.At = false; return false; }
         if (Rng.NextDouble() < dt * 6) Dust(c);
-        if (Travel(c, to, d.Tx, c.K * (g.Breath > 0 ? 52 : 40), dt) == Trip.Going) return false;
+        if (Travel(c, to, d.Tx, g.Run(c, g.Breath > 0 ? 52 : 37), dt) == Trip.Going) return false;
         d.At = false;
-        if (!same || far > c.K * 75) d.Wait = Range(.4, 1.4);
+        if (!same || far > nose * 2.4) d.Wait = Range(.4, 1.4);
         return false;
     }
 
@@ -301,30 +313,31 @@ public sealed partial class CatWorld
     bool RunAfter(Game g, Cat c, Cat r, double dt)
     {
         var d = c.Data; var s = SurfOf(c);
-        double dx = r.X - c.X, far = Math.Abs(dx), k = c.K;
+        double dx = r.X - c.X, far = Math.Abs(dx), k = c.K, nose = Noses(c, r);
         if (d.Wait > 0) { d.Wait -= dt; c.Facing = dx >= 0 ? 1 : -1; d.LookUp = false; return false; }
-        if (r.IsAirborne) { d.Cr = 0; d.LookUp = false; if (c.Hop is null && far > k * 30) Go(c, r.X, k * 46, dt); return false; }
+        if (r.IsAirborne) { d.Cr = 0; d.LookUp = false; if (c.Hop is null && far > nose) Go(c, r.X, g.Run(c, 46), dt); return false; }
         var sr = SurfOf(r);
         if (sr.Id != s.Id)
         {
             d.LookUp = false;
-            if (Travel(c, sr, r.X - Math.Sign(dx) * k * 18, k * 48, dt) != Trip.NoWay) { d.Cr = 0; return false; }
+            if (Travel(c, sr, r.X - Math.Sign(dx) * nose * .8, g.Run(c, 48), dt) != Trip.NoWay) { d.Cr = 0; return false; }
             // Out of reach: it sits below and looks up for a while.
             c.Facing = dx >= 0 ? 1 : -1; d.LookUp = true;
             return (d.Cr += dt) > 3.5;
         }
         d.Cr = 0; d.LookUp = false; c.Hop = null;
-        if (far < k * 29) { Catch(g, c, r); return false; }
-        if (g.Breath <= 0 && d.Cool <= 0 && far > k * 34 && far < k * 50 && Rng.NextDouble() < dt * 1.6)
+        if (far < nose * 1.03) { Catch(g, c, r); return false; }
+        if (g.Breath <= 0 && d.Cool <= 0 && far > nose * 1.2 && far < nose * 1.8 && Rng.NextDouble() < dt * 1.6)
         {
-            // The last bit in one leap.
+            // The last bit in one leap, to where the other one will be.
             d.Cool = 2.5;
-            double tx = M.Clamp(r.X - Math.Sign(dx) * k * 20, s.X0 + 8, Math.Max(s.X0 + 8, s.X1 - 8));
-            JumpTo(c, tx, s.At(tx), Math.Max(.34, Math.Abs(tx - c.X) / (k * LeapSpeed)));
+            double air = .38, tx = r.X + (r.Moving > 0 ? r.Facing * r.Moving * air : 0) - Math.Sign(dx) * nose * .9;
+            tx = M.Clamp(M.Clamp(tx, c.X - k * 48, c.X + k * 48), s.X0 + 8, Math.Max(s.X0 + 8, s.X1 - 8));
+            JumpTo(c, tx, s.At(tx), Math.Max(air, Math.Abs(tx - c.X) / (k * 120)));
             return false;
         }
         if (Rng.NextDouble() < dt * 6) Dust(c);
-        Go(c, r.X, k * (g.Breath > 0 ? 49 : 55), dt);
+        Go(c, r.X, g.Run(c, g.Breath > 0 ? 50 : 54), dt);
         return false;
     }
 
@@ -332,7 +345,7 @@ public sealed partial class CatWorld
     void Catch(Game g, Cat c, Cat r)
     {
         g.Rounds--;
-        bool fight = Rng.NextDouble() < .5;
+        bool fight = SurfOf(c).Width > Noses(c, r) * 1.6 && Rng.NextDouble() < .55;      // on something small there is no room for that
         g.Go(Game.Act.Spar, fight ? Range(1.8, 3.8) : .55);
         InGame(c, CatState.Spar); InGame(r, CatState.Spar);
         c.Facing = r.X >= c.X ? 1 : -1; r.Facing = -c.Facing;
@@ -347,24 +360,27 @@ public sealed partial class CatWorld
     {
         var d = c.Data; var s = SurfOf(c);
         if (o.IsAirborne || d.Bat > 0) return false;
-        double dx = o.X - c.X, far = Math.Abs(dx), gap = (c.Half + o.Half) * .8;
-        bool apart = SurfOf(o).Id != s.Id || far > gap * 3;
+        double dx = o.X - c.X, far = Math.Abs(dx), gap = Noses(c, o) * .95;
+        bool apart = SurfOf(o).Id != s.Id || far > gap * 2.4;
         if (c == g.One && (apart || g.T >= g.Wait) && o.Data.Bat <= 0) { if (g.Rounds <= 0) Finish(g); else Swap(g); return false; }
         if (apart) return false;
-        if (far > gap * 1.3) { Go(c, o.X - Math.Sign(dx) * gap, c.K * 16, dt); return false; }
+        if (far > gap * 1.15) { Go(c, o.X - Math.Sign(dx) * gap, c.K * 16, dt); return false; }
         c.Facing = dx >= 0 ? 1 : -1;
-        if (far < gap * .5) { Back(c, -c.Facing, gap * .8 - far); return false; }
+        if (far < gap * .75 && Back(c, -c.Facing, gap - far)) return false;
         if (d.Cool > 0) return false;
         d.Bat = .3; d.Cool = Range(.5, 1.2); d.LookUp = Rng.NextDouble() < .4;
         if (Rng.NextDouble() < .35 && o.Data.Bat <= 0) Back(o, c.Facing, o.K * 8);
         return false;
 
-        void Back(Cat q, int dir, double by)
+        // A hop backwards, if there is room behind it.
+        bool Back(Cat q, int dir, double by)
         {
             var sq = SurfOf(q); int face = q.Facing;
             double tx = M.Clamp(q.X + dir * Math.Max(by, q.K * 5), sq.X0 + 8, Math.Max(sq.X0 + 8, sq.X1 - 8));
+            if ((tx - q.X) * dir < q.K * 4) return false;
             JumpTo(q, tx, sq.At(tx), .28);
             q.Facing = face;
+            return true;
         }
     }
 
@@ -390,9 +406,11 @@ public sealed partial class CatWorld
             return;
         }
         EndGame();
-        // Not both the same, and one a little later than the other.
-        SetState(a, Pick(CatState.Sit, CatState.Groom, CatState.Loaf)); a.After = Pick<CatState?>(CatState.Groom, CatState.Loaf, null);
-        SetState(b, a.State == CatState.Sit ? Pick(CatState.Loaf, CatState.Groom) : CatState.Sit); b.Dur *= Range(.6, 1);
+        // Not both the same, and not one on top of the other.
+        SetState(a, Pick(CatState.Sit, CatState.Groom, CatState.Loaf));
+        var also = a.State == CatState.Sit ? Pick(CatState.Loaf, CatState.Groom) : CatState.Sit;
+        a.After = Pick<CatState?>(CatState.Groom, CatState.Loaf, null);
+        if (!b.IsAirborne) Settle(b, also);
     }
 
     // ------------------------------------------------------------------ friends
@@ -406,14 +424,14 @@ public sealed partial class CatWorld
     {
         var s = SurfOf(o);
         var (lo, hi) = Stretch(c, s);
-        double gap = (c.Half + o.Half) * .92 * close;
+        double gap = Noses(c, o) * close;
         int side = c.X <= o.X ? -1 : 1;
         foreach (int q in new[] { side, -side })
             if (o.X + q * gap is var x && x >= lo && x <= hi) return x;
         return null;
     }
 
-    void StartVisit(Cat one, Cat two)
+    internal void StartVisit(Cat one, Cat two)
     {
         EndGame();
         var g = _game = new Game { One = one, Two = two, Since = Time };
@@ -445,7 +463,7 @@ public sealed partial class CatWorld
         }
         c.Facing = o.X >= c.X ? 1 : -1;
         c.Needs.Love = Math.Min(100, c.Needs.Love + dt * 3);
-        if (Math.Abs(o.X - c.X) > (c.Half + o.Half) * 1.6 || Math.Abs(o.Y - c.Y) > 30) return true;
+        if (Math.Abs(o.X - c.X) > Noses(c, o) * 1.4 || Math.Abs(o.Y - c.Y) > 30) return true;
         if (g.Now is Game.Act.Rub or Game.Act.Wash)
         {
             c.IsPurring = g.Now == Game.Act.Rub || !one;

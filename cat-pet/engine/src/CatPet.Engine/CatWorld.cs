@@ -107,7 +107,7 @@ public sealed partial class CatWorld
         {
             if (_toys.Any(t => (t.Home is null && !t.Kept) || t.IsHeld || Math.Abs(t.Vx) + Math.Abs(t.Vy) > 3) || _ptr is not null || Wand.On || Laser.On || _parts.Count > 0) return 60;
             foreach (var c in _cats)
-                if (c.IsAirborne || c.State is not (CatState.Sleep or CatState.Loaf or CatState.Sit) || c.Bubble is not null) return 60;
+                if (c.IsAirborne || c.State is not (CatState.Sleep or CatState.Loaf or CatState.Sit or CatState.Watch) || c.Bubble is not null) return 60;
             return Snow.IsMoving ? 30 : 20;
         }
     }
@@ -642,7 +642,8 @@ public sealed partial class CatWorld
         Snow.Step(dt);
         UpdateSeason();
 
-        var hov = _curIn && _drag is null && !_curTouch && _ptr is null ? HitTest(_curX, _curY) : null;
+        // With the dot or the feather at the mouse the user plays with them, and strokes nobody.
+        var hov = _curIn && _drag is null && !_curTouch && _ptr is null && !Laser.On && !Wand.On ? HitTest(_curX, _curY) : null;
         foreach (var c in _cats)
         {
             if (c != hov) { c.Hover = 0; continue; }

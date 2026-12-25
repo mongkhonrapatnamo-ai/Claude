@@ -290,9 +290,9 @@ public class MischiefTests
         Assert.Contains(Enumerable.Range(1, 6), seed =>
         {
             var v = NewWorld(seed);
-            v.SetSurfaces([new Surface("w", SurfaceKind.Window, 600, 1300, 700)]);
+            v.SetSurfaces([new Surface("w", SurfaceKind.Window, 600, 1300, 760)]);
             var c = Kitten(v, 900);
-            var k = new Host(v, 900, 680);
+            var k = new Host(v, 900, 740);
             k.Run(6);
             return v.Mischief.TryPointer() && k.RunUntil(40, () => v.Mischief.Pointer is not null);
         });
@@ -329,7 +329,7 @@ public class MischiefTests
     public void A_cat_walks_over_a_window_and_presses_minimise(int seed)
     {
         var w = NewWorld(seed);
-        var (top, min, close) = Window("a", 500, 1300, 700);
+        var (top, min, close) = Window("a", 500, 1300, 760);
         w.SetSurfaces([top]);
         w.Mischief.SetTargets([min, close]);
         w.Mischief.PlayWithPointer = false;
@@ -343,7 +343,7 @@ public class MischiefTests
         Assert.Equal(min, e.Target);
         Assert.Equal("Notes", e.Text);
         Assert.Same(c, e.Cat);
-        Assert.Equal(700, c.Y, 3);
+        Assert.Equal(760, c.Y, 3);
         Assert.InRange(Math.Abs(c.X - (min.Box.X0 + min.Box.X1) / 2), 0, 70);
         Assert.Contains(h.Events, x => x.Kind == CatEventKind.PrankWarning && x.Target == min);
         // The window is gone: the cat drops to the floor, and nothing is pressed again for a while.

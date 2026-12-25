@@ -143,7 +143,7 @@ public sealed partial class CatWorld
     }
 
     static bool CanCue(Cat c) => !c.IsAirborne && c.State is CatState.Idle or CatState.Walk or CatState.Sit or CatState.Loaf or CatState.Sleep
-        or CatState.Groom or CatState.Knead or CatState.Meow or CatState.Yawn or CatState.Stretch or CatState.Follow;
+        or CatState.Groom or CatState.Knead or CatState.Meow or CatState.Yawn or CatState.Stretch or CatState.Follow or CatState.Watch;
 
     void Cue(Cat c, DayPart part)
     {

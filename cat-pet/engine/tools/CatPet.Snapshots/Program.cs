@@ -18,6 +18,7 @@ if (args.Length > 0 && args[0] == "--snow-desk") { SnowDesk.Write(args[1], args[
 if (args.Length > 0 && args[0] == "--xmas") { XmasScene.Write(args[1], args[2], args.Length > 3 ? args[3] : null); return; }
 if (args.Length > 0 && args[0] == "--tour") { TourScene.Write(args[1], args[2], args.Length > 3 ? args[3] : null); return; }
 if (args.Length > 0 && args[0] == "--mischief") { MischiefScene.Write(args[1], args[2], args[3], args.Length > 4 ? double.Parse(args[4], System.Globalization.CultureInfo.InvariantCulture) : 1.5); return; }
+if (args.Length > 0 && args[0] == "--friends") { FriendsScene.Write(args[1], args[2], double.Parse(args[3], System.Globalization.CultureInfo.InvariantCulture), int.Parse(args[4]), args[5..]); return; }
 if (args.Length > 0 && args[0] == "--thumbs")
 {
     // A sitting cat of each model in its own colours, for a list of models.

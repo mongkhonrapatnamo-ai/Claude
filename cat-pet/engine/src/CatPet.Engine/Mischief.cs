@@ -104,7 +104,7 @@ public sealed partial class CatWorld
     double PtrY => _ptr?.Y ?? _curY + TipY;
 
     /// <summary>Highest a cat leaps for the pointer or a button.</summary>
-    double PrankLeap(Cat c) => Math.Min(MaxJumpUp, c.K * 120);
+    double PrankLeap(Cat c) => Math.Min(MaxJumpUp, c.K * 105);
 
     /// <summary>
     /// True while the mouse is just where a cat kicked it. Anything else is the user's hand, and the cats let go at once.

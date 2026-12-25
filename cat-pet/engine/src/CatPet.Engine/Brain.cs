@@ -105,28 +105,33 @@ public sealed partial class CatWorld
     void Settle(Cat c, CatState s)
     {
         bool stays = s is CatState.Sit or CatState.Groom or CatState.Loaf or CatState.Sleep or CatState.Knead or CatState.Idle;
-        if (stays && c.State != CatState.Walk && c.InBox is null && Aside(c, c.X) is var free && Math.Abs(free - c.X) > 6)
+        if (stays && c.State != CatState.Walk && c.InBox is null)
         {
-            SetState(c, CatState.Walk); c.Data.Tx = free; c.After = s;
+            if (Aside(c, c.X) is var free && Math.Abs(free - c.X) > 6) { SetState(c, CatState.Walk); c.Data.Tx = free; c.After = s; return; }
+            if (c.PlatformId is not null && Crowded(c)) { SetState(c, UpTargets(c).Count > 0 && Rng.NextDouble() < .7 ? CatState.JumpUp : CatState.JumpDown); return; }
         }
-        else SetState(c, s);
+        SetState(c, s);
     }
 
+    /// <summary>Another cat is on the same small place, which has no room for two.</summary>
+    bool Crowded(Cat c) => _cats.Exists(o => o != c && !o.IsAirborne && o.Wall is null && o.InBox is null && o.State != CatState.Held
+        && SurfOf(o) == SurfOf(c) && Math.Abs(o.X - c.X) < (c.Side + o.Side) * .45);
+
     /// <summary>
-    /// The nearest place to <paramref name="x"/> on the ground where a cat neither hides another one that rests there, or is about to, nor
+    /// The nearest place to <paramref name="x"/> on its surface where a cat neither hides another one that rests there, or is about to, nor
     /// is hidden by it. Where there is none it stays with that place.
     /// </summary>
     double Aside(Cat c, double x)
     {
-        if (c.PlatformId is not null || _cats.Count < 2) return x;
+        if (_cats.Count < 2) return x;
         var g = SurfOf(c);
         static double Place(Cat o) => o.State is CatState.Walk or CatState.Run ? o.Data.Tx : o.X;
-        var others = _cats.Where(o => o != c && o.PlatformId is null && o.InBox is null && o.Wall is null && !o.IsAirborne && o.State != CatState.Held && SurfOf(o) == g)
+        var others = _cats.Where(o => o != c && o.InBox is null && o.Wall is null && !o.IsAirborne && o.State != CatState.Held && SurfOf(o) == g)
             .Select(o => (X: Place(o), Room: (c.Side + o.Side) * .6)).ToList();
         bool Free(double at) => others.TrueForAll(o => Math.Abs(o.X - at) >= o.Room - .01);
         if (Free(x)) return x;
-        double lo = g.X0 + c.Side, hi = g.X1 - c.Side, best = x, way = double.MaxValue;
-        if (_view is { } v) (lo, hi) = (Math.Max(lo, v.X0 + c.Side), Math.Min(hi, v.X1 - c.Side));
+        double mg = g.IsGround ? c.Side : 4, lo = g.X0 + mg, hi = g.X1 - mg, best = x, way = double.MaxValue;
+        if (_view is { } v && g.IsGround) (lo, hi) = (Math.Max(lo, v.X0 + c.Side), Math.Min(hi, v.X1 - c.Side));
         foreach (var o in others)
             foreach (double at in new[] { o.X - o.Room, o.X + o.Room })
                 if (at >= lo && at <= hi && Math.Abs(at - x) < way && Free(at)) (best, way) = (at, Math.Abs(at - x));
@@ -262,6 +267,9 @@ public sealed partial class CatWorld
                     c.LeptFrom = SurfOf(c).Id;
                     if (c.Leaps > 0) c.After = CatState.JumpUp;
                 }
+                // Not where another cat is already, on something small.
+                if (_cats.Count > 1 && ts.Exists(q => !Taken(q))) ts.RemoveAll(Taken);
+                bool Taken(Span q) => q.Width < c.Side * 3 && _cats.Exists(o => o != c && o.PlatformId == q.Id && !o.IsAirborne);
                 d.Target = ts[Rng.Next(ts.Count)].Id;
                 break;
             }
@@ -345,10 +353,11 @@ public sealed partial class CatWorld
                 return true;
             case CatState.Play:
             case CatState.Laser:
+                return false;
             case CatState.Tag:
             case CatState.Spar:
             case CatState.Friend:
-                return false;
+                return c.With is null;                          // the game was over before it came down
             case CatState.Climb:
                 c.After = Pick(CatState.Sit, CatState.Idle, CatState.Groom);
                 return true;

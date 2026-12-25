@@ -75,13 +75,13 @@ public sealed partial class CatWorld
         d.Sits = true;
         if (d.No)
         {
-            if (Go(c, Laser.X - Math.Sign(dx) * near, c.K * 19, dt) || Math.Abs(dx) < near) { d.No = false; d.Lag = Range(.7, 2.4); d.Side++; }
+            if (Go(c, d.Tx, c.K * 19, dt) || Math.Abs(dx) < near * .8) { d.No = false; d.Lag = Range(.7, 2.4); d.Side++; }
             return;
         }
         d.LookUp = SurfOf(c).Y - Laser.Y > c.K * 30;
         EyesOn(c, Laser.X, dt);
         if (Math.Abs(dx) < near * 2.4) { d.Lag = Math.Max(d.Lag, .5); return; }
-        if ((d.Lag -= dt) <= 0) d.No = true;
+        if ((d.Lag -= dt) <= 0) { d.No = true; d.Tx = Aside(c, Laser.X - Math.Sign(dx) * near); }
     }
 
     /// <summary>A cat that sits turns to something that goes past it, a moment later than that does.</summary>

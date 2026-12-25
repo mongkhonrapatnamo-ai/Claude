@@ -39,9 +39,9 @@ public sealed partial class CatWorld
 
     /// <summary>
     /// The highest leap of a cat, from paws to paws: about four times its height, as for a real one. A cat that can climb here does the rest
-    /// on a wall; one that cannot jumps a little higher.
+    /// on a wall and does not leap quite as high.
     /// </summary>
-    internal double LeapUp(Cat c) => Math.Min(MaxJumpUp, Climbs ? Leap : c.K * ((_walls.Count > 0 || ClimbsUp) && CanClimb(c) ? 90 : 130));
+    internal double LeapUp(Cat c) => Math.Min(MaxJumpUp, Climbs ? Leap : c.K * ((_walls.Count > 0 || ClimbsUp) && CanClimb(c) ? 85 : 105));
 
     /// <summary>How far across it leaps to a place that is higher by so much (below 0 = lower).</summary>
     internal static double LeapOver(Cat c, double rise) => c.K * LeapSpeed * AirTime(rise, c.K * LeapArc);

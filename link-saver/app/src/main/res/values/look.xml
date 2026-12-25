@@ -1,0 +1,8 @@
+<resources>
+    <color name="page">#FFFAF2</color>
+    <bool name="light">true</bool>
+    <style name="Page" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:windowLightStatusBar">@bool/light</item>
+    </style>
+</resources>

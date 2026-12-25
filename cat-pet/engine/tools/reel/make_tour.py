@@ -1,4 +1,4 @@
-"""Builds the clip that shows everything Mewander does: 1080x1920, 30 fps, 51 s, with sound, and its cover picture.
+"""Builds the clip that shows everything Mewander does: 1080x1920, 30 fps, 55 s, with sound, and its cover picture.
 The cats, snow, toys and furniture are the real engine (tools/CatPet.Snapshots/TourScene.cs and MischiefScene.cs); this script draws the
 phone, its made-up icons and apps, the desktop, the words and the sound. Needs Pillow, numpy, ffmpeg, design/brand and the free font
 Fredoka (SIL Open Font License, google/fonts on GitHub). From cat-pet/engine:
@@ -23,9 +23,9 @@ WHITE, GOLD, INK, MIST, TEAL, RED = (255, 255, 255), (255, 209, 102), (24, 30, 5
 # name, beats, where it plays, title (white line, golden line)
 SHOTS = [('hook', 8, 'phone', ('What if cats lived', 'on your phone?')), ('swipe', 8, 'phone', ('Swipe to a new page', 'and they run along')),
          ('cats', 8, 'stage', ('Six cats, 18 poses', '')), ('dress', 8, 'stage', ('Any colour, any outfit', '')),
-         ('climb', 6, 'phone', ('They climb', 'your apps too')), ('food', 6, 'phone', ('Feed them, or', 'grow them catnip')),
+         ('pet', 6, 'phone', ('Pet them, or', 'pick them up')), ('climb', 6, 'phone', ('They climb', 'your apps too')), ('food', 6, 'phone', ('Feed them, or', 'grow them catnip')),
          ('play', 8, 'phone', ('Balls, yarn, feathers', 'and a cat tree')), ('snowman', 10, 'phone', ('Roll the snow,', 'build a snowman')),
-         ('style', 4, 'phone', ('Soft, pixel or no snow', '')), ('draw', 6, 'phone', ('Draw where it snows', '')),
+         ('style', 6, 'phone', ('Soft, pixel or no snow', '')), ('draw', 6, 'phone', ('Draw where it snows', '')),
          ('lock', 6, 'phone', ('Even on the lock screen', '')), ('pc', 8, 'stage', ('On your PC they', 'steal the mouse')), ('outro', 10, 'stage', ('', ''))]
 START, n = {}, 0
 for s_ in SHOTS: START[s_[0]] = n; n += s_[1] * BEAT
@@ -254,15 +254,15 @@ def title(img, lines, t, y=None, wide=960):
 
 
 # ------------------------------------------------------------------ the phone's screen in each shot
-LOGS = {q: [json.loads(x) for x in open(os.path.join(SD, q, 'log.jsonl'))] for q in ('hook', 'swipe', 'cats', 'dress', 'climb', 'food', 'play', 'snowman', 'soft', 'pixel', 'none', 'draw', 'lock', 'outro')}
+LOGS = {q: [json.loads(x) for x in open(os.path.join(SD, q, 'log.jsonl'))] for q in ('hook', 'swipe', 'cats', 'dress', 'pet', 'climb', 'food', 'play', 'snowman', 'soft', 'pixel', 'none', 'draw', 'lock', 'outro')}
 def layers(name, i): return tuple(Image.open(os.path.join(SD, name, f'{p}{i:04d}.png')).convert('RGBA') for p in 'bf')
 
 NIGHT = night_phone()
 ROSE = dusk_phone([(0, (44, 34, 84)), (.35, (112, 74, 140)), (.62, (214, 126, 150)), (1, (250, 196, 160))], [(900, 70, .0046, .5, (122, 84, 150)), (1050, 50, .0074, 2.2, (92, 66, 134)), (1230, 40, .0100, 1.0, (64, 52, 112))], (690, 560, 64, (255, 232, 196)))
 AQUA = dusk_phone([(0, (14, 40, 66)), (.45, (28, 92, 118)), (.75, (92, 160, 158)), (1, (190, 214, 180))], [(860, 80, .0042, 2.0, (32, 88, 108)), (1020, 60, .0066, .4, (22, 68, 92)), (1210, 36, .0110, 1.8, (16, 50, 74))], (230, 610, 50, (250, 246, 220)))
-WALLS = {'hook': NIGHT, 'swipe': NIGHT, 'food': AQUA, 'play': ROSE, 'snowman': NIGHT, 'style': ROSE, 'draw': AQUA, 'lock': NIGHT}
+WALLS = {'hook': NIGHT, 'swipe': NIGHT, 'pet': ROSE, 'food': AQUA, 'play': ROSE, 'snowman': NIGHT, 'style': ROSE, 'draw': AQUA, 'lock': NIGHT}
 PAGES = [spots(q) for q in range(len(LAY['pages']))]; DOCK = spots('dock'); KEYS = buttons((255, 255, 255, 235)); KEYS_DARK = buttons((70, 78, 104, 255))
-PAGE = {'hook': 0, 'food': 1, 'play': 3, 'snowman': 0, 'style': 1, 'draw': 0}
+PAGE = {'hook': 0, 'pet': 2, 'food': 1, 'play': 3, 'snowman': 0, 'style': 1, 'draw': 0}
 
 def home(img, name, left=0.0):
     pages = (0, 1, 2) if name == 'swipe' else (PAGE[name],)
@@ -313,7 +313,7 @@ def choice(img, at, y=360):
     for j, s in enumerate(names): near = clamp(1 - abs(j - at)); q.text((x0 + w * (j + .5), 59), s, font=font(40), fill=mix((74, 60, 58), WHITE, near), anchor='mm')
     paste(img, d, 0, y - 59)
 
-WIPE, CUTS = 7, (22, 43)
+WIPE, CUTS = 7, (32, 64)
 def screen(name, i):
     if name == 'style':
         k = sum(i >= c for c in CUTS); now = variant(('soft', 'pixel', 'none')[k], i); at = float(k)
@@ -505,7 +505,7 @@ def soundtrack(path):
     B = [79, 79, 0, 76, 79, 0, 84, 0, 83, 0, 81, 79, 0, 74, 79, 0, 81, 0, 84, 0, 88, 0, 86, 84, 81, 0, 84, 81, 79, 0, 0, 0]
     CH = [(48, 60, 64, 67), (43, 59, 62, 67), (45, 57, 60, 64), (41, 57, 60, 65)]; bars = TOTAL // (4 * BEAT); half = beat / 2
     for b in range(bars):
-        root, x, y, z = CH[b % 4]; t = b * 4 * beat; end = b == bars - 1; part = (b // 4) % 6; notes = (A, B, A, B, A, B)[part]; calm = 4 <= b < 6 or b in (17, 18, 19)
+        root, x, y, z = CH[b % 4]; t = b * 4 * beat; end = b == bars - 1; part = (b // 4) % 6; notes = (A, B, A, B, A, B)[part]; calm = 4 <= b < 6 or START['draw'] + 2 * BEAT <= b * 4 * BEAT < START['pc']
         if end:
             for j, m in enumerate((36, 48, 60, 64, 67, 72, 76, 84)): tune(box(m, 2.4, .13, 1.0), t + j * .024, 1, (j - 3.5) / 7)
             tune(bass(36, 1.4, .3), t); tune(kick(), t, 1); break
@@ -544,12 +544,12 @@ def soundtrack(path):
                 p = prev and next((q for q in prev['cats'] if q['id'] == c['id']), None); pan = clamp(c['x'] / (PW if kind == 'phone' else W)) * 1.2 - .6
                 if not p or not -60 < c['x'] < (PW if kind == 'phone' else W) + 60: continue
                 if c['air'] and not p['air']: sfx(ra.boing(), t, .34, pan)
-                if p['air'] and not c['air']: sfx(plop(), t, .8, pan)
+                if p['air'] and not c['air']: sfx(plop(), t, .62, pan)
                 if (c['anim'], c['i']) != (p['anim'], p['i']):
                     if c['anim'] in ('walk', 'run') and c['i'] % 4 == 0 and name != 'play': sfx(snow(), t, .7, pan)
                     if c['anim'] == 'eat' and c['i'] in (0, 2, 4): sfx(ra.crunch(c['id'] % 2 == 1), t, .55, pan)
                     if c['anim'] in ('bat', 'pounce') and t - busy.get(c['id'], -9) > .22: sfx(ra.swipe(), t, .55, pan); busy[c['id']] = t
-                    if c['anim'].startswith('climb') and t - busy.get(c['id'], -9) > .16: sfx(ra.scratch(), t, .6, pan); busy[c['id']] = t
+                    if c['anim'].startswith('climb') and t - busy.get(c['id'], -9) > .36: sfx(ra.scratch(), t, .42, pan); busy[c['id']] = t
             for y in e['toys']:
                 q = toys.get(y['id']); pan = clamp(y['x'] / PW) * 1.2 - .6
                 if y['kind'] == 'Snowball': pass
@@ -564,6 +564,12 @@ def soundtrack(path):
             if name == 'swipe' and down and not was: sfx(ra.whoosh(.4), t, .8)
             if name == 'snowman' and down and not was: sfx(roll(.8), t, .9)
             if name == 'snowman' and was and not down: sfx(plop(), t, 1.0)
+            if name == 'pet':
+                loved, held = [any(c['st'] == q for c in e['cats']) for q in ('Pet', 'Held')]; loved0, held0 = [prev and any(c['st'] == q for c in prev['cats']) for q in ('Pet', 'Held')]
+                if loved and not loved0:
+                    k = sum(any(c['st'] == 'Pet' for c in q['cats']) for q in LOGS['pet']) / FPS + .3; x = np.tile(purr, 1 + int(k * SR / len(purr)))[:int(k * SR)]; g = np.clip(np.arange(len(x)) / SR / .15, 0, 1) * np.clip((len(x) - np.arange(len(x))) / SR / .35, 0, 1); sfx(x * g, t, 1.5)
+                    for j in range(3): sfx(ra.blip(pent[4 + 2 * j], .2), t + .12 + j * .3, .3, .2)
+                if held and not held0: sfx(ra.pop(620), t, .6); sfx(ra.whoosh(.35), t + .05, .5)
             if name == 'food' and down and not was: sfx(ra.tick(), t, 1.2); sfx(ra.crunch(), t + .05, .7)
             prev = e
     s = START['play'] / FPS; sfx(ra.flutter(), s + 4 * beat, .8); sfx(ra.flutter(), s + 6 * beat, .6)
@@ -610,6 +616,6 @@ if __name__ == '__main__':
     if any(j.wait() for _, j in jobs): sys.exit('a part failed')
     lst = OUT[:-4] + '.txt'
     with open(lst, 'w') as f: f.write(''.join(f"file '{os.path.abspath(p)}'\n" for p, _ in jobs))
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-i', wav, '-c:v', 'copy', '-af', 'loudnorm=I=-15:TP=-1.5:LRA=9', '-ar', '44100', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', OUT], check=True)
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-i', wav, '-c:v', 'copy', '-af', 'volume=2.8dB,aresample=176400,alimiter=limit=0.7:attack=3:release=50:level=disabled,aresample=44100', '-ar', '44100', '-c:a', 'aac', '-b:a', '256k', '-shortest', '-movflags', '+faststart', OUT], check=True)
     for p in [q for q, _ in jobs] + [lst]: os.path.exists(p) and os.remove(p)
     print(f'{TOTAL} frames, {TOTAL / FPS:.1f} s -> {OUT}')

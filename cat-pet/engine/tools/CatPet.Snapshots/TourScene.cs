@@ -271,6 +271,49 @@ static class TourScene
         };
     }
 
+    static Shot Pet(Cats6 k)
+    {
+        Cat loved = null!, lifted = null!, third = null!; Shot s = null!; bool down = false; double x = 0, y = 0;
+        // A finger held on one cat, moving a little: it is stroked. Then one drags another cat up from the ground and lets go over an icon.
+        const double from = 1.0, to = 3.1, grab = 3.75, off = 5.0;
+        var icon = Pages[2][3]; double put = (icon.X0 + icon.X1) / 2;
+        return s = new Shot
+        {
+            Name = "pet", Beats = 6,
+            Setup = q =>
+            {
+                Home(q, k, 12, SnowStyle.Soft, 2); var w = q.World;
+                loved = w.AddCat(Look(k.Furry), 200); lifted = w.AddCat(Look(k.Moji), 110); third = w.AddCat(Look(k.Kalamae), 350);
+                w.Place(loved, 196, "0:c0"); w.Place(lifted, 112); w.Place(third, Column(3), "0:d3", CatState.Loaf);
+                Settle(w, 6, c => c == third ? CatState.Loaf : CatState.Sit); loved.Facing = 1; lifted.Facing = 1; third.Facing = -1;
+            },
+            Direct = t =>
+            {
+                var w = s.World; double b = t / Beat; Fed(w);
+                Hold(w, third, CatState.Loaf);
+                if (b < from + .4 || b > to + .6) { if (loved.State != CatState.Pet) Hold(w, loved, CatState.Sit); }
+                if (b < grab) Hold(w, lifted, CatState.Sit);
+                else if (b > off && !lifted.IsAirborne && lifted.LandT <= 0 && lifted.State != CatState.Meow) { if (b < 5.5) { w.Force(lifted, CatState.Meow); lifted.Dur = 1; } else Hold(w, lifted, CatState.Sit); }
+                bool press = false; s.Finger = null;
+                if (b > from - .5 && b < to + .2)
+                {
+                    double e = Ease((b - from + .5) / .5), u = Math.Max(0, t - from * Beat);
+                    (x, y) = (loved.X + 4 + 60 * (1 - e) + 6 * Math.Sin(u * 9), loved.Y - 70 + 60 * (1 - e)); press = b >= from && b < to;
+                }
+                else if (b > grab - .5 && b < off + .25)
+                {
+                    double e = Ease((b - grab + .5) / .5), u = Ease((b - grab - .15) / 1.0), hop = 26 * Math.Sin(Math.PI * u);
+                    (x, y) = (112 + 8 + (put - 120) * u + 70 * (1 - e), Floor - 40 + 50 * (1 - e) - (Floor - 40 - 530) * u - hop); press = b >= grab && b < off;
+                }
+                else { down = false; return; }
+                if (press && !down) w.Pointer(PointerAction.Down, x, y, true, w.Time);
+                else if (press) w.Pointer(PointerAction.Move, x, y, true, w.Time);
+                else if (down) w.Pointer(PointerAction.Up, x, y, true, w.Time + .2);
+                down = press; s.Finger = (x, y, press);
+            },
+        };
+    }
+
     static Shot Climb(Cats6 k)
     {
         Cat side = null!, up = null!, down = null!; Shot s = null!;
@@ -419,7 +462,7 @@ static class TourScene
         Cat a = null!, b = null!; Shot s = null!;
         return s = new Shot
         {
-            Name = name, Beats = 4,
+            Name = name, Beats = 6,
             Setup = q =>
             {
                 Home(q, k, 21, style ?? SnowStyle.Soft, 1); var w = q.World;
@@ -525,7 +568,7 @@ static class TourScene
     {
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, "layout.json"), JsonSerializer.Serialize(new { pages = Pages, dock = Dock, w = W, high = High, floor = Floor, top = Top, s = S }));
-        Func<Cats6, Shot>[] shots = [Hook, Swipe, Everyone, Dress, Climb, Food, Play, Snowman, k => Style(k, "soft", SnowStyle.Soft), k => Style(k, "pixel", SnowStyle.Pixel), k => Style(k, "none", null), Draw, Locked, Outro];
+        Func<Cats6, Shot>[] shots = [Hook, Swipe, Everyone, Dress, Pet, Climb, Food, Play, Snowman, k => Style(k, "soft", SnowStyle.Soft), k => Style(k, "pixel", SnowStyle.Pixel), k => Style(k, "none", null), Draw, Locked, Outro];
         var names = only?.Split(',');
         // Every shot has packs of its own: a pack keeps pictures it has drawn.
         Parallel.ForEach(shots, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, make =>

@@ -10,7 +10,7 @@
 engine/
 ├─ CatPet.Engine.slnx
 ├─ src/CatPet.Engine/        ← ไลบรารี (ให้ Aura Desk อ้างถึงโปรเจกต์นี้)
-├─ tests/CatPet.Engine.Tests ← xUnit 376 ข้อ
+├─ tests/CatPet.Engine.Tests ← xUnit 428 ข้อ
 ├─ tools/CatPet.Snapshots    ← วาดภาพรวมทุกท่าออกมาเป็น PNG และสร้างไฟล์เสียง WAV
 └─ docs/                     ← ภาพรวมที่วาดไว้แล้ว: poses, breeds, hats-patterns, world
 ```
@@ -31,7 +31,7 @@ dotnet run --project tools/CatPet.Snapshots -- --outfits out <pack.auracat>     
 dotnet run --project tools/CatPet.Snapshots -- --xmas-art out <pack.auracat>          # ธีมคริสต์มาส: หิมะ ต้นไม้ ของขวัญ (XmasArt.cs คือตัวอย่างลำดับการวาด)
 dotnet run --project tools/CatPet.Snapshots -- --mischief out <3d.auracat> <pixel.auracat>   # โหมดซน (ต่อด้วย tools/reel/make_mischief.py)
 dotnet run -c Release --project tools/CatPet.Snapshots -- --tour out <โฟลเดอร์แพ็กแมว>   # ฉากของคลิปรวมทุกอย่าง บนมือถือจำลอง (TourScene.cs)
-python3 -I tools/reel/make_tour.py out <โฟลเดอร์จาก --mischief ... 2.25> ../../design/brand fonts tour.mp4 cover.jpg   # คลิปรวมแนวตั้ง 51 วินาที
+python3 -I tools/reel/make_tour.py out <โฟลเดอร์จาก --mischief ... 2.25> ../../design/brand fonts tour.mp4 cover.jpg   # คลิปรวมแนวตั้ง 55 วินาที
 dotnet run --project tools/CatPet.Snapshots -- --thumbs out <pack.auracat>...         # ภาพเล็กของแต่ละโมเดล
 dotnet run -c Release --project tools/CatPet.Snapshots -- --bench
 ```

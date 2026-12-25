@@ -62,7 +62,10 @@ public sealed class SnowWallpaper : WallpaperService
         HomeWorld? _ownAt;
         Scene? _scene;
         Bitmap? _pic, _ice;
-        (bool Own, int Version) _picFor = (false, -1);
+        (string Back, int Version) _picFor = ("", -1);
+        /// <summary>The harbour town, when it is what is behind the icons; and how bright it was when the phone was told its colours last.</summary>
+        Harbour? _town;
+        double _told = -1;
         int _iceSeen = -1, _width, _height;
         float _density;
         ScreenSize _screen;
@@ -100,6 +103,7 @@ public sealed class SnowWallpaper : WallpaperService
             Home.Changed += Changed;
             Launcher.Stroked += Stroked;
             if (IsPreview) return;
+            Launcher.Recall(_ctx);
 #pragma warning disable CA1422                          // no longer for apps to send; the system still does
             var on = new IntentFilter(Intent.ActionCloseSystemDialogs);
 #pragma warning restore CA1422
@@ -118,6 +122,7 @@ public sealed class SnowWallpaper : WallpaperService
             _scene?.Dispose(); _scene = null;
             _pic?.Recycle(); _pic = null;
             _ice?.Recycle(); _ice = null;
+            _town?.Close(); _town = null;
             base.OnDestroy();
         }
 
@@ -154,7 +159,7 @@ public sealed class SnowWallpaper : WallpaperService
             base.OnSurfaceChanged(holder, format, width, height);
             (_width, _height) = (width, height);
             float density = _ctx.Resources!.DisplayMetrics!.Density;
-            if (density != _density || _scene is null) { _scene?.Dispose(); _scene = new Scene(_density = density); _picFor = (false, -1); }
+            if (density != _density || _scene is null) { _scene?.Dispose(); _scene = new Scene(_density = density); _picFor = ("", -1); }
             var at = OperatingSystem.IsAndroidVersionAtLeast(29) ? DisplayContext ?? _ctx : _ctx;
             try { _screen = ScreenSize.Of(at, at.GetSystemService(Context.WindowService).JavaCast<IWindowManager>()!); }
             catch (Java.Lang.Exception) { _screen = new(width, height, 0, 0, (int)(48 * density), (int)(28 * density)); }
@@ -218,7 +223,7 @@ public sealed class SnowWallpaper : WallpaperService
             if (!OperatingSystem.IsAndroidVersionAtLeast(27)) return null;
             // From these the phone chooses black or white for its clock and the names of the apps.
             Load();
-            return _pic is null ? base.OnComputeColors() : WallpaperColors.FromBitmap(_pic);
+            return (_town?.Pic ?? _pic) is { } pic ? WallpaperColors.FromBitmap(pic) : base.OnComputeColors();
         }
 
         // ------------------------------------------------------------------ fingers
@@ -314,14 +319,38 @@ public sealed class SnowWallpaper : WallpaperService
 
         void Load()
         {
-            var want = (Own: _o.OwnPicture && System.IO.File.Exists(Backdrop.File(_ctx)), Backdrop.Version);
+            string back = _o.Back == Options.Own && !System.IO.File.Exists(Backdrop.File(_ctx)) ? Options.Winter : _o.Back;
+            if (back == Options.Town)
+            {
+                if (_width == 0) return;
+                int floor = Math.Max(_screen.Height - _screen.Navigation, _height / 2);
+                if (_town is { } there && there.Fits(_width, floor)) return;
+                there = _town!;
+                _town = new Harbour(_width, floor);
+                there?.Close();
+                _pic?.Recycle(); _pic = null; _mean = null; _told = -1; _picFor = (back, -1);
+                return;
+            }
+            if (_town is not null) { _town.Close(); _town = null; if (_scene is not null) _scene.Light = new(255, 255, 255); }
+            var want = (back, Backdrop.Version);
             if (want == _picFor && _pic is not null) return;
             var old = _pic;
-            _pic = (want.Own ? BitmapFactory.DecodeFile(Backdrop.File(_ctx)) : null)
+            _pic = (back == Options.Own ? BitmapFactory.DecodeFile(Backdrop.File(_ctx)) : null)
                 ?? BitmapFactory.DecodeResource(_ctx.Resources, Resource.Drawable.winter_night, new BitmapFactory.Options { InScaled = false });
             _picFor = want; _mean = null;
             old?.Recycle();
-            if (_scene is not null) _scene.Bright = want.Own && _pic is not null && Backdrop.Light(_pic) > .6;
+            if (_scene is not null) _scene.Bright = back == Options.Own && _pic is not null && Backdrop.Light(_pic) > .6;
+            if (OperatingSystem.IsAndroidVersionAtLeast(27)) NotifyColorsChanged();
+        }
+
+        /// <summary>The town goes on living, and the light in it falls on the cats and the snow as well.</summary>
+        void Live(double now)
+        {
+            if (_town is not { } town || !town.Beat(now, DateTime.Now, _o.WeatherNow) || _scene is null) return;
+            _scene.Light = town.Shade; _scene.Bright = town.Light > .6;
+            if (Math.Abs(town.Light - _told) < .12) return;
+            // The names of the apps are written in black or white according to this.
+            _told = town.Light; _mean = null;
             if (OperatingSystem.IsAndroidVersionAtLeast(27)) NotifyColorsChanged();
         }
 
@@ -364,9 +393,10 @@ public sealed class SnowWallpaper : WallpaperService
             bool busy = false, moving = false;
             if (!IsPreview && !_locked) { Launcher.Beat(now, _hertz); Launcher.Step(now); (busy, moving) = (Launcher.Busy, Launcher.Moving); }
             if (_scene is not null) _scene.Still = moving;
-            if (!moving) Diary.Rest();
+            if (!moving) { Diary.Rest(); if (!IsPreview && !_locked && ForHome) Launcher.Keep(_ctx); }
             if (Launcher.Arranged > 0 && now - Launcher.Arranged > .9 && now - Launcher.Touched > .9 && Launcher.AtRest && !_locked && !IsPreview) Nudge.Offer(_ctx, _o);
             Arrange();
+            Live(now);
             if (Launcher.Cats is not null) _own = null;
             if (_own is null) { _ownAt = null; _ownReady = false; if (Launcher.Cats is null) Wake(); }
             PutView();
@@ -469,7 +499,7 @@ public sealed class SnowWallpaper : WallpaperService
         /// <summary>The two plain colours are of the hue the picture has, one dark and one light.</summary>
         Rgb Tint(Launcher.Look look)
         {
-            var m = _mean ??= _pic is null ? new Rgb(60, 80, 130) : Backdrop.Mean(_pic);
+            var m = _mean ??= (_town?.Pic ?? _pic) is { } pic ? Backdrop.Mean(pic) : new Rgb(60, 80, 130);
             double k = 255 / Math.Max(8, Math.Max(m.R, Math.Max(m.G, m.B)));
             var hue = new Rgb(Math.Min(255, m.R * k), Math.Min(255, m.G * k), Math.Min(255, m.B * k));
             if (look == Launcher.Look.Dark) return new Rgb(0, 0, 0).Mix(hue, .27);
@@ -513,15 +543,29 @@ public sealed class SnowWallpaper : WallpaperService
         void Sky(Canvas c, double much = 1)
         {
             int alpha = (int)Math.Round(255 * much);
+            if (_town is { } town) { Seaside(c, town, alpha); return; }
             if (_pic is null) { c.DrawColor(Color.Argb(alpha, 24, 36, 74)); return; }
             _smooth.Alpha = _blocks.Alpha = alpha;
             Sky(c, alpha);
             _smooth.Alpha = _blocks.Alpha = 255;
         }
 
+        /// <summary>The town, its ground line where the cats walk.</summary>
+        void Seaside(Canvas c, Harbour town, int alpha)
+        {
+            Color On(Color of) => Color.Argb(alpha, of.R, of.G, of.B);
+            if (town.Pic is not { } now) { c.DrawColor(On(town.Top)); return; }
+            float cell = town.Cell, top = MathF.Round((float)_floor * _density) - town.Ground * cell, end = top + now.Height * cell;
+            _blocks.Alpha = alpha;
+            c.DrawBitmap(now, null, new RectF(0, top, now.Width * cell, end), _blocks);
+            _blocks.Alpha = 255;
+            if (top > 0) { _sky.Color = On(town.Top); c.DrawRect(0, 0, _width, top, _sky); }
+            if (end < _height) { _sky.Color = On(town.Foot); c.DrawRect(0, end, _width, _height, _sky); }
+        }
+
         void Sky(Canvas c, int alpha)
         {
-            if (_picFor.Own)
+            if (_picFor.Back == Options.Own)
             {
                 float k = Math.Max(_width / (float)_pic!.Width, _height / (float)_pic.Height), w = _pic.Width * k, h = _pic.Height * k;
                 c.DrawBitmap(_pic, null, new RectF((_width - w) / 2, (_height - h) / 2, (_width + w) / 2, (_height + h) / 2), _smooth);

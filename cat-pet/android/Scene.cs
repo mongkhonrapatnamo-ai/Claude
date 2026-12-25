@@ -59,7 +59,22 @@ sealed class Scene(float density) : IDisposable
     int _used;
 
     /// <summary>Flakes on a bright picture are pale blue: white ones would not be seen.</summary>
-    public bool Bright { set => _flake.SetColorFilter(value ? new PorterDuffColorFilter(Color.Rgb(158, 194, 240), PorterDuff.Mode.Multiply!) : null); }
+    public bool Bright { set { if (value != _bright) { _bright = value; _flake.SetColorFilter(value ? new PorterDuffColorFilter(Color.Rgb(158, 194, 240), PorterDuff.Mode.Multiply!) : null); } } }
+    bool _bright;
+
+    /// <summary>The light of the place they are in: everything but the flakes and the fairy lights is multiplied by it.</summary>
+    public Rgb Light
+    {
+        set
+        {
+            if (Math.Abs(value.R - _light.R) + Math.Abs(value.G - _light.G) + Math.Abs(value.B - _light.B) < 1) return;
+            _light = value;
+            _shade = value is { R: > 254, G: > 254, B: > 254 } ? null : new LightingColorFilter(Color.Rgb((int)value.R, (int)value.G, (int)value.B).ToArgb(), 0);
+            foreach (var p in new[] { _plain, _soft, _body }) p.SetColorFilter(_shade);
+        }
+    }
+    Rgb _light = new(255, 255, 255);
+    ColorFilter? _shade;
 
     static readonly Color Ink = Color.Rgb(59, 38, 30), Paper = Color.Rgb(255, 252, 246);
 
@@ -167,7 +182,9 @@ sealed class Scene(float density) : IDisposable
     {
         const double Size = .7;                                        // a little smaller than on a computer
         int blink = (int)(w.Time * 5);
+        _plain.SetColorFilter(null);
         PutKept(c, "lights", (blink, width), s => Sprites.Lights(width / Size, s * Size, blink / 5.0), 0, y, 2 * Size);
+        _plain.SetColorFilter(_shade);
     }
 
     /// <summary>Falling flakes, furniture, the bowl, and the snow lying about, as far as wanted.</summary>

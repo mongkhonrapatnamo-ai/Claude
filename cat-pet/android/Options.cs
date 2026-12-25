@@ -139,8 +139,12 @@ sealed class Options
     public double? PageGap;
     /// <summary>The snow goes with the pages by so many pictures later than is worked out for this phone (less than 0 = earlier).</summary>
     public int Later;
-    /// <summary>The wallpaper shows a picture of the user's (<see cref="Backdrop.File"/>) instead of the winter night.</summary>
-    public bool OwnPicture;
+    /// <summary>What is behind the icons: the winter night, the harbour town in the light of the hour, or a picture of the user's.</summary>
+    public string Back = Winter;
+    public const string Winter = "winter", Town = "town", Own = "own";
+    /// <summary>The weather over the town. Null = as the season and the snow have it.</summary>
+    public TownWeather? Weather;
+    public TownWeather WeatherNow => Weather ?? CatPet.Engine.Town.WeatherAt(DateTime.Now, Snow);
     /// <summary>
     /// What stands on each page of the home screen (never empty), in dp on a screen <see cref="PagesFor"/> wide; and its lowest row, which
     /// is the same on every page.
@@ -213,7 +217,10 @@ sealed class Options
         HideInFullScreen = B("hideInFullScreen", HideInFullScreen); OnKeyboard = B("onKeyboard", OnKeyboard);
         Smooth = B("smooth", Smooth); Sounds = B("sounds", Sounds); Purr = B("purr", Purr);
         _snow = j["snow"] is JsonValue sn && sn.TryGetValue(out bool snow) ? snow : null;
-        ToyButtons = B("toyButtons", ToyButtons); SoftSnow = B("softSnow", SoftSnow); PlaySnow = B("playSnow", PlaySnow); OnIcons = B("onIcons", OnIcons); Ice = B("ice", Ice); OwnPicture = B("ownPicture", OwnPicture);
+        ToyButtons = B("toyButtons", ToyButtons); SoftSnow = B("softSnow", SoftSnow); PlaySnow = B("playSnow", PlaySnow); OnIcons = B("onIcons", OnIcons); Ice = B("ice", Ice); 
+        // Before 0.9 there were only the winter night and one picture.
+        Back = j["back"] is JsonValue back && back.TryGetValue(out string? behind) && behind is Winter or Town or Own ? behind! : B("ownPicture", false) ? Own : Winter;
+        Weather = j["weather"] is JsonValue air && air.TryGetValue(out string? sky) && Enum.TryParse(sky, out TownWeather w) && Enum.IsDefined(w) ? w : null;
         PagesFor = D("pagesFor", PagesFor, 200, 2000);
         PageGap = D("pageGap", double.NaN, -40, 40) is var gap && double.IsNaN(gap) ? null : gap;
         Later = (int)D("later", 0, -3, 3);
@@ -260,7 +267,8 @@ sealed class Options
         ["theme"] = _christmas is { } theme ? JsonValue.Create(theme) : null, ["fallingSnow"] = FallingSnow, ["lights"] = Lights,
         ["hideInFullScreen"] = HideInFullScreen, ["onKeyboard"] = OnKeyboard,
         ["smooth"] = Smooth, ["sounds"] = Sounds, ["purr"] = Purr,
-        ["snow"] = _snow is { } snow ? JsonValue.Create(snow) : null, ["toyButtons"] = ToyButtons, ["softSnow"] = SoftSnow, ["playSnow"] = PlaySnow, ["onIcons"] = OnIcons, ["ice"] = Ice, ["ownPicture"] = OwnPicture,
+        ["snow"] = _snow is { } snow ? JsonValue.Create(snow) : null, ["toyButtons"] = ToyButtons, ["softSnow"] = SoftSnow, ["playSnow"] = PlaySnow, ["onIcons"] = OnIcons, ["ice"] = Ice,
+        ["back"] = Back, ["weather"] = Weather?.ToString(),
         ["pagesFor"] = Math.Round(PagesFor, 1), ["pageGap"] = PageGap is { } gap ? JsonValue.Create(gap) : null, ["later"] = Later,
         // A page that still has its old boxes keeps them as they were.
         ["pages"] = new JsonArray([.. Pages.Select((p, i) => _boxes.Contains(i) ? new JsonArray([.. p.Select(m => new JsonArray(Math.Round(m.X0, 1), Math.Round(m.Y0, 1), Math.Round(m.X1, 1), Math.Round(m.Y1, 1)))]) : Marks(p))]),

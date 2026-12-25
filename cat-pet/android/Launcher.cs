@@ -94,6 +94,26 @@ static class Launcher
     /// <summary>The finger was held still before it moved, so it does not turn the page; and whether it was on something known.</summary>
     static bool _held, _drawn, _heldOn;
 
+    static int _kept = -1;
+    static Android.Content.ISharedPreferences Store(Android.Content.Context c) => c.GetSharedPreferences("launcher", Android.Content.FileCreationMode.Private)!;
+    static int Boot(Android.Content.Context c) => Android.Provider.Settings.Global.GetInt(c.ContentResolver, "boot_count", -1);
+
+    /// <summary>Writes down which page is in front. So it is known again when the app is started anew under the home screen, as after an update of it.</summary>
+    public static void Keep(Android.Content.Context c)
+    {
+        if (_kept == Page) return;
+        _kept = Page;
+        Store(c).Edit()!.PutInt("page", Page)!.PutInt("boot", Boot(c))!.Apply();
+    }
+
+    /// <summary>The page that was in front when the app ended. After the phone itself was started anew it is the first.</summary>
+    public static void Recall(Android.Content.Context c)
+    {
+        if (_kept >= 0) return;
+        _kept = Boot(c) is >= 0 and var boot && Store(c).GetInt("boot", -1) == boot ? Math.Clamp(Store(c).GetInt("page", 0), 0, Options.MaxPages - 1) : 0;
+        if (_kept > 0) Set(_kept);
+    }
+
     /// <summary>The user says which page is in front.</summary>
     public static void Set(int page) { _pages.Count = Math.Max(_pages.Count, page + 1); _pages.Set(page); _under = null; }
 

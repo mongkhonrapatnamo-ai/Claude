@@ -98,6 +98,17 @@ public sealed partial class Town
         return d with { Top = Dull(d.Top, grey, dim), Mid = Dull(d.Mid, grey, dim), Low = Dull(d.Low, grey, dim), Air = Dull(d.Air, grey * .8, dim), Key = d.Key.Mix(new Rgb(0, 0, 0), grey * .7), Lamps = Math.Min(1, d.Lamps + (weather == TownWeather.Rain ? .3 : .1)), Stars = d.Stars * (weather == TownWeather.Rain ? 0 : .55) };
     }
 
+    /// <summary>
+    /// The weather when nobody has chosen one: snow while it is switched on, blossoms in March and April, showers of a few hours from May to
+    /// October, and else a clear sky. The same for the same hour, however often it is asked.
+    /// </summary>
+    public static TownWeather WeatherAt(DateTime when, bool snow) => snow ? TownWeather.Snow : when.Month switch
+    {
+        3 or 4 => TownWeather.Blossom,
+        >= 5 and <= 10 when Hash(when.DayOfYear, when.Hour / 3, 120 + when.Year % 100) < .3 => TownWeather.Rain,
+        _ => TownWeather.Clear,
+    };
+
     /// <summary>Paints the town for an hour of the day (0..24) and a weather. The next <see cref="Step"/> shows it.</summary>
     public void Set(double hour, TownWeather weather)
     {

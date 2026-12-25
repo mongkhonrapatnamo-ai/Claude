@@ -31,7 +31,8 @@ public sealed class MainActivity : Activity
     Switch? _snowToo;
     ScrollView _scroll = null!;
     int _cat;
-    bool _waiting, _building;
+    bool _building;
+    static bool _waiting;
 
     protected override void OnCreate(Bundle? state)
     {
@@ -413,7 +414,7 @@ public sealed class MainActivity : Activity
 
     const int AskPicture = 11, AskScreenshot = 12, AskScreen = 13;
     LinearLayout? _home;
-    int _askedPage;
+    static int _askedPage;
 
     void HomeScreen()
     {
@@ -452,9 +453,7 @@ public sealed class MainActivity : Activity
         Step("", Lang.T("The wallpaper", "ภาพวอลเปเปอร์"),
             Lang.T("The phone tells only the wallpaper when the home screen is open and which page is shown. That is why the snow and the cats there need the one of this app.",
                 "มือถือบอกเฉพาะวอลเปเปอร์ว่าหน้าจอหลักเปิดอยู่และอยู่หน้าไหน หิมะกับแมวบนหน้านั้นจึงต้องใช้วอลเปเปอร์ของแอปนี้"));
-        var back = _ui.Strip(s);
-        _ui.Chip(back, Lang.T("Winter night", "คืนหิมะตก"), !_o.OwnPicture, () => { _o.OwnPicture = false; Save(); ShowHome(); });
-        _ui.Chip(back, Lang.T("My own picture", "รูปของฉันเอง"), _o.OwnPicture, () => Ask(AskPicture));
+        Backs(s);
         s.AddView(_ui.Button(home ? Lang.T("Open the wallpaper page again", "เปิดหน้าตั้งวอลเปเปอร์อีกครั้ง") : Lang.T("Set as wallpaper", "ตั้งเป็นวอลเปเปอร์"), false, () => OfferPaper()), _ui.Wide(10));
 
         Step("", Lang.T("Or draw by hand", "หรือวาดเอง"),
@@ -486,6 +485,42 @@ public sealed class MainActivity : Activity
         });
         Apart(s);
     }
+
+    /// <summary>What can be behind the icons.</summary>
+    void Backs(LinearLayout s)
+    {
+        void Take(string back) { _o.Back = back; Save(); ShowHome(); }
+        var row = _ui.Strip(s);
+        var town = _ui.Tile(row, Resource.Drawable.winter_night, Lang.T("Harbour town", "เมืองท่า"), _o.Back == Options.Town, () => Take(Options.Town));
+        _ui.Tile(row, Resource.Drawable.winter_night, Lang.T("Winter night", "คืนหิมะตก"), _o.Back == Options.Winter, () => Take(Options.Winter));
+        _ui.Tile(row, 0, Lang.T("My picture", "รูปของฉัน"), _o.Back == Options.Own, () => Ask(AskPicture));
+        Town(town);
+        if (_o.Back != Options.Town) return;
+        _ui.Label(s, Lang.T("A harbour town by the sea. It is morning, day, evening and night there when it is here, and the moon is the real one. The weather:",
+            "เมืองท่าริมทะเล เช้า กลางวัน เย็น และกลางคืนตรงกับเวลาจริง พระจันทร์ก็เป็นข้างขึ้นข้างแรมจริง เลือกอากาศได้:"), 10);
+        var sky = _ui.Strip(s);
+        void Air(string name, TownWeather? w) => _ui.Chip(sky, name, _o.Weather == w, () => { _o.Weather = w; Save(); ShowHome(); });
+        Air(Lang.T("By season", "ตามฤดู"), null);
+        Air(Lang.T("Clear", "ฟ้าโปร่ง"), TownWeather.Clear); Air(Lang.T("Snow", "หิมะ"), TownWeather.Snow);
+        Air(Lang.T("Rain", "ฝน"), TownWeather.Rain); Air(Lang.T("Blossoms", "ดอกไม้บาน"), TownWeather.Blossom);
+        if (_o.Weather is null) _ui.Label(s, Lang.T("By season: snow while the snow is on, blossoms in March and April, showers from May to October.",
+            "ตามฤดู: มีหิมะเมื่อเปิดหิมะไว้ ดอกไม้บานเดือนมีนาคมถึงเมษายน ฝนตกเป็นช่วง ๆ เดือนพฤษภาคมถึงตุลาคม"), 8);
+    }
+
+    /// <summary>The town as it is now, painted beside the page so that this opens at once.</summary>
+    async void Town(Ui.Tiled tile)
+    {
+        var (w, h, now, air) = (_ui.Dp(76), _ui.Dp(64), DateTime.Now, _o.WeatherNow);
+        var key = (air, now.Hour, now.Minute / 10, w);
+        if (_townNow is not var (at, there) || at != key)
+        {
+            there = await Task.Run(() => Harbour.Sample(w, h, now, air));
+            there.Density = (int)Resources!.DisplayMetrics!.DensityDpi;
+            _townNow = (key, there);
+        }
+        tile.Show(there);
+    }
+    static ((TownWeather, int, int, int) At, Android.Graphics.Bitmap Pic)? _townNow;
 
     /// <summary>For home screens that show their pages a little earlier or later than is worked out, or have them further apart or closer together.</summary>
     void Apart(LinearLayout s)
@@ -539,9 +574,10 @@ public sealed class MainActivity : Activity
         catch (ActivityNotFoundException) { }
         Toast.MakeText(this, Lang.T("This phone does not let apps read the screen. Use a screenshot.", "เครื่องนี้ไม่ให้แอปอ่านหน้าจอ ใช้ภาพแคปหน้าจอแทน"), ToastLength.Long)!.Show();
     }
+    // The phone may close this page and build it anew on the way, as it does when a new wallpaper brings new colours. So these belong to no page.
     /// <summary>When the user was sent to one of the phone's own pages on the way (0 = not).</summary>
-    double _marking;
-    bool _markPaper, _markOver, _markAuto;
+    static double _marking;
+    static bool _markPaper, _markOver, _markAuto = true;
 
     void Ask(int what)
     {
@@ -573,7 +609,7 @@ public sealed class MainActivity : Activity
         var size = ScreenSize.Of(this, WindowManager!);
         bool ok = await Task.Run(() => Backdrop.Take(this, picture, size.Width, size.Height));
         if (!ok) { Toast.MakeText(this, Lang.T("This picture cannot be opened", "เปิดรูปนี้ไม่ได้"), ToastLength.Long)!.Show(); return; }
-        _o.OwnPicture = true;
+        _o.Back = Options.Own;
         Save(); ShowHome();
     }
 

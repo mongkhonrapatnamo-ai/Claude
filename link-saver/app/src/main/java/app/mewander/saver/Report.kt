@@ -36,7 +36,7 @@ class Report(private val perJob: Int = 80) {
     @Synchronized fun add(key: String, line: String) {
         val p = parts[key] ?: return
         val s = clean(line.trimEnd()).take(400)
-        if (s.isBlank()) return
+        if (s.isBlank() || noise.any { s.startsWith(it) } || s.all { it in " ^~" }) return
         if (p.first.size < perJob / 2) { p.first += s; return }
         p.last += s
         if (p.last.size > perJob / 2) { p.last.removeFirst(); p.skipped++ }
@@ -53,6 +53,8 @@ class Report(private val perJob: Int = 80) {
     }
 
     companion object {
+        /** Long and the same every time. */
+        private val noise = listOf("[debug] Command-line config", "[debug] Encodings", "[debug] Formats sorted by", "[debug] Plugin directories", "[debug] Loaded")
         private val secret = Regex("""(?i)(set-cookie|cookies?|authorization|bearer|sessionid|csrftoken|auth_token|ct0|visitor_?data|po_?token|password)["']?\s*[:=]""")
         private val link = Regex("""(?i)\bhttps?://[^\s"'<>]+""")
         private val home = Regex("""/data/(?:user/\d+|data)/app\.mewander\.saver""")

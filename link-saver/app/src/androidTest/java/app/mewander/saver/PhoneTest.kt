@@ -42,7 +42,7 @@ class PhoneTest {
 
     @Test fun a_newEngineAndQuickJs() {
         assertEquals(BuildConfig.ENGINE, app.engineVersion.value)
-        // The same way yt-dlp runs the script that YouTube needs, with yt-dlp's own scripts.
+        // The script that solves what YouTube asks, run the way yt-dlp runs it, on a made-up player.
         val code = """
 import sys, logging
 sys.path.insert(0, sys.argv[1])
@@ -58,14 +58,16 @@ class L:
 class P(QuickJSJCP):
     def __init__(self): self.logger = L()
     runtime_info = info
+    _lib_script = type('S', (), {'code': solver.lib()})
+    _core_script = type('S', (), {'code': solver.core()})
     def __del__(self): pass
-print('SOLVER', P()._run_js_runtime(solver.lib() + '\nObject.assign(globalThis, lib);\n' + solver.core() + '\nconsole.log(typeof jsc, 6*7);').strip())
+print('SOLVER', P()._run_js_runtime(P()._construct_stdin('(function(){var a=1;}).call(this);', False, [])).strip()[:200])
 """
         val p = app.engine.python(listOf("-c", code, app.engine.program.path, app.applicationInfo.nativeLibraryDir + "/libqjs.so"))
         val out = p.inputStream.bufferedReader().readText(); p.waitFor()
         println(out); android.util.Log.i("PhoneTest", out)
         assertTrue(out, "FOUND 2025" in out && "True" in out && "WARN" !in out)
-        assertTrue(out, "SOLVER function 42" in out)
+        assertTrue(out, "SOLVER {\"type\":" in out)
     }
 
     @Test fun b_threeAtOnceIntoTheGallery() {

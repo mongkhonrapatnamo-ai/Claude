@@ -49,12 +49,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.concurrent.thread
 
-@Composable private fun Say(text: String, modifier: Modifier = Modifier, color: Color, fontSize: TextUnit, lineHeight: TextUnit = TextUnit.Unspecified,
+@Composable private fun Say(text: String, modifier: Modifier = Modifier, color: Color, fontSize: TextUnit, lineHeight: TextUnit = 1.4.em,
     fontWeight: FontWeight? = null, maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip) =
     Text(text, modifier, color, fontSize = fontSize, lineHeight = lineHeight, fontWeight = fontWeight, maxLines = maxLines, overflow = overflow)
 

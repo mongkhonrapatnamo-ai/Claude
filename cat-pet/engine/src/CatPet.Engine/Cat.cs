@@ -58,6 +58,7 @@ public sealed class Cat
         "Playing with the wand", "Off to a favourite spot", "Scratching", "Nibbling cat grass",
         "Playing with the Christmas tree", "Hiding in the present", "Playing in the snow",
         "Kicking your mouse about", "Up to mischief", "Climbing",
+        "Chasing a friend", "Play-fighting", "With a friend", "Watching",
     ];
 
     static readonly string[] LabelsTh =
@@ -68,6 +69,7 @@ public sealed class Cat
         "เล่นไม้ตกแมว", "ไปที่โปรด", "ลับเล็บ", "แทะหญ้าแมว",
         "เล่นต้นคริสต์มาส", "ซ่อนในกล่องของขวัญ", "เล่นหิมะ",
         "เตะเมาส์คุณเล่น", "กำลังซน แอบกดปุ่ม", "กำลังปีน",
+        "วิ่งไล่กับเพื่อน", "ตบเล่นกับเพื่อน", "อยู่กับเพื่อน", "นั่งดูเพื่อน",
     ];
 
     // ---- internal state (mirrors the prototype's cat object) ----
@@ -85,6 +87,25 @@ public sealed class Cat
     internal double DrawnK;
     /// <summary>World units for each art pixel of its model (<see cref="ModelPack.PixelSize"/> with all the sizes the user has set).</summary>
     public double PixelUnits => RenderK;
+    /// <summary>How brisk it is: a playful cat walks faster than a lazy one, and no two of them keep step.</summary>
+    internal double Pace = 1;
+    /// <summary>How fast it goes along its surface now (world units a second, below 0 = to the left), and that it goes at a run.</summary>
+    internal double Speed;
+    internal bool Runs;
+    /// <summary>Seconds for which it still brakes hard, out of a run.</summary>
+    internal double Skid;
+    /// <summary>The next leap on its way to another surface, and where it can get to from the one it is on.</summary>
+    internal Hop? Hop;
+    internal Ways? Ways;
+    /// <summary>What it does together with another cat.</summary>
+    internal Game? With;
+    /// <summary>World time before which the laser dot leaves it cold.</summary>
+    internal double DotRest = -99;
+    /// <summary>
+    /// Its own clock for all that goes round and round (breathing, the tail, licking): a little faster or slower than that of the others, so
+    /// that they do not do it in time.
+    /// </summary>
+    internal double Tick => World.Time * (1 + (Id - 1) % 5 * .037) + (Id - 1) * 1.83;
     /// <summary>With <see cref="CatWorld.Climbs"/>: leaps still to come in a row, and where the last one began.</summary>
     internal int Leaps;
     internal string? LeptFrom;
@@ -105,6 +126,8 @@ public sealed class Cat
     internal V2 Look = new(.4, 0);
     internal CatState? After;
     internal string? Ignore;
+    /// <summary>Seconds in the air for which it goes through that one.</summary>
+    internal double IgnoreT;
     internal StateData Data = new();
     /// <summary>The box the cat sits in, and the box it is jumping into.</summary>
     /// <summary>The box, present or tree this cat is in. A host draws <see cref="Sprites.DecorFront"/> of it over the cat's picture.</summary>
@@ -158,6 +181,7 @@ public sealed class Cat
         }
         else ClimbK = ClimbBackK = RenderK = K = smooth ? 3 * _profile.Size * sc : Math.Max(2, M.Round(3 * _profile.Size * sc));
         Half = (D.Bl + D.Rh) * K;
+        Pace = M.Clamp(1 + (_profile.Play - .5) * .16 - (_profile.Lazy - .5) * .14 + ((Id - 1) * .618 % 1 - .5) * .12, .84, 1.14);
         Side = Skin is { } wide ? wide.Pack.Side * RenderK / wide.Pack.Scale : Half * 1.75; // the drawn cat's tail while it walks
         Hang = (D.Ll * .75 + D.Rb * .6 + D.Bl * 1.7) * K;
     }
@@ -247,6 +271,10 @@ public sealed class Cat
 internal sealed class StateData
 {
     public double Tx, Wait, Bat, Cool, Cr;
+    /// <summary>Seconds it stays interested, seconds left of its turn, until it reacts, until it turns round; world time of its next look.</summary>
+    public double Keen, Hunt, Lag, Turn, Look;
+    /// <summary>It sits instead of crouching while it stays where it is; what it is after is out of its reach.</summary>
+    public bool Sits, Far;
     public bool Jumped, At, No, LookUp;
     public int N, Max, Side;
     public string? Target;

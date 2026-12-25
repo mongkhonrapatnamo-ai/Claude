@@ -149,18 +149,24 @@ public class MealAndGrassTests
     [Fact]
     public void Cats_visit_the_grass_often()
     {
-        var w = NewWorld(7);
-        w.AddDecor(DecorKind.CatGrass, 900); w.AddDecor(DecorKind.Bed, 300); w.AddDecor(DecorKind.Box, 1500);
-        var c = w.AddCat(new CatProfile());
-        int visits = 0; bool was = false;
-        Run(w, 30 * 60, () =>
+        int all = 0;
+        for (int seed = 5; seed <= 8; seed++)
         {
-            c.Needs.Energy = 80;
-            bool now = c.State == CatState.Nibble;
-            if (now && !was) visits++;
-            was = now;
-        });
-        Assert.InRange(visits, 6, 30);
+            var w = NewWorld(seed);
+            w.AddDecor(DecorKind.CatGrass, 900); w.AddDecor(DecorKind.Bed, 300); w.AddDecor(DecorKind.Box, 1500);
+            var c = w.AddCat(new CatProfile());
+            int visits = 0; bool was = false;
+            Run(w, 30 * 60, () =>
+            {
+                c.Needs.Energy = 80;
+                bool now = c.State == CatState.Nibble;
+                if (now && !was) visits++;
+                was = now;
+            });
+            Assert.InRange(visits, 3, 30);
+            all += visits;
+        }
+        Assert.InRange(all / 4.0, 7, 20);
     }
 
     [Fact]

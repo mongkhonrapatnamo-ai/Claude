@@ -82,6 +82,8 @@ public sealed partial class CatWorld
             CatState.Loaf => (.7, 1.6, .7, 1.4, 1.5),
             CatState.Walk => (1.3, .8, 1.3, .8, .3),
             CatState.Run => (1.6, .4, 2.6, .5, .05),
+            CatState.Tag => (1.4, .6, 2.0, .5, .03),
+            CatState.Friend => (.9, 1.0, .9, 1.6, .5),
             CatState.Hunt => (1.5, .7, 1.8, .7, .1),
             CatState.JumpUp or CatState.Climb => (1.2, .8, 1.4, .8, .2),
             CatState.JumpDown => (1.1, .8, 1.2, .9, .4),

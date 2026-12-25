@@ -112,6 +112,7 @@ public class PlayAndDecorTests
         Assert.True(w.Pointer(PointerAction.Up, x0 + 80, ball.Y - 6, time: t + .016));
         Assert.False(ball.IsHeld);
         Assert.True(ball.Vx > 300 && ball.Vy < -300, $"v=({ball.Vx:0},{ball.Vy:0})");
+        w.Force(cat, CatState.Sleep);
         Run(w, 7);
         Assert.Equal(Floor - ball.R, ball.Y, 1);
 
@@ -268,14 +269,15 @@ public class PlayAndDecorTests
         Assert.Equal(Floor - 12, b.Y, 6);
 
         // Anything but resting makes the cat hop out first, and it then does what it was told.
-        w.Force(b, CatState.Walk);
+        w.Force(b, CatState.Walk); b.Data.Tx = box.X + 400;
         Assert.Null(b.InBox);
         Assert.Null(box.Occupant);
         Assert.True(b.IsAirborne);
         Run(w, .8);
         Assert.False(b.IsAirborne);
         Assert.Equal(Floor, b.Y, 6);
-        Assert.True(b.State is CatState.Walk or CatState.Sit or CatState.Groom or CatState.Idle or CatState.Loaf, b.State.ToString());
+        Assert.Equal(CatState.Walk, b.State);
+        Run(w, 1.5);
         Assert.True(Math.Abs(b.X - box.X) > box.Width / 2);
     }
 

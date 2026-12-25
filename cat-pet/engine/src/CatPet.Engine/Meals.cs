@@ -54,7 +54,7 @@ public sealed partial class CatWorld
     }
 
     static bool CanCome(Cat c) => !c.IsAirborne && c.State is not (CatState.Sleep or CatState.Held or CatState.Fall or CatState.Pet
-        or CatState.Laser or CatState.Wand or CatState.Play or CatState.Eat);
+        or CatState.Laser or CatState.Wand or CatState.Play or CatState.Eat or CatState.Tag or CatState.Spar);
 
     void PutBowl(Span g, double food)
     {

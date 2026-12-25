@@ -103,8 +103,8 @@ public sealed partial class CatWorld
     double PtrX => _ptr?.X ?? _curX + TipX;
     double PtrY => _ptr?.Y ?? _curY + TipY;
 
-    /// <summary>Highest a cat leaps for the pointer or a button: as high as it would jump onto a window, within reason.</summary>
-    double PrankLeap(Cat c) => Math.Min(MaxJumpUp, c.K * 160);
+    /// <summary>Highest a cat leaps for the pointer or a button.</summary>
+    double PrankLeap(Cat c) => Math.Min(MaxJumpUp, c.K * 120);
 
     /// <summary>
     /// True while the mouse is just where a cat kicked it. Anything else is the user's hand, and the cats let go at once.
@@ -155,7 +155,7 @@ public sealed partial class CatWorld
 
     static bool FreeForMischief(Cat c) => !c.IsAirborne && c.Needs.Energy >= 25 && c.Profile.Play > .15
         && c.State is CatState.Idle or CatState.Walk or CatState.Run or CatState.Sit or CatState.Loaf or CatState.Groom or CatState.Yawn
-            or CatState.Meow or CatState.Follow or CatState.Hunt;
+            or CatState.Meow or CatState.Follow or CatState.Hunt or CatState.Watch;
 
     /// <summary>Per step, after the cats: the kicked pointer flies and rolls, paws in the air hit things, and idle cats notice a mouse lying still.</summary>
     void UpdateMischief(double dt)
@@ -224,33 +224,15 @@ public sealed partial class CatWorld
         double leap = PrankLeap(c) + c.Hang * .8;
         foreach (var s in _all)
         {
-            if (x < s.X0 - 6 || x > s.X1 + 6 || s.Y < y - 2 || s.Y - y > leap || !CanGet(c, s, x)) continue;
-            if (best is null || s.Y < best.Y) best = s;
+            if (x < s.X0 - 6 || x > s.X1 + 6 || s.Y < y - 2 || s.Y - y > leap || (best is not null && s.Y >= best.Y) || !Reaches(c, s)) continue;
+            best = s;
         }
         return best;
     }
 
-    /// <summary>Whether a cat can get to x on a surface from where it is with one jump.</summary>
-    bool CanGet(Cat c, Span s, double x)
-    {
-        var cur = SurfOf(c);
-        return cur.Id == s.Id || (cur.Y - s.Y <= MaxJumpUp && Math.Abs(M.Clamp(x, cur.X0, cur.X1) - x) <= 170);
-    }
-
-    /// <summary>Takes a cat to x on a surface, with a jump up or down to it on the way. True once it stands there.</summary>
-    bool GetTo(Cat c, Span s, double x, double speed, double dt)
-    {
-        var cur = SurfOf(c);
-        if (s.X1 - s.X0 > 16) x = M.Clamp(x, s.X0 + 6, s.X1 - 6);
-        if (cur.Id == s.Id) return Go(c, x, speed, dt);
-        if (c.Data.Cool > 0) return false;
-        int dir = Math.Sign(x - c.X); if (dir == 0) dir = c.Facing;
-        if (Math.Abs(x - c.X) > 110 && !Go(c, x - dir * 80, speed, dt)) return false;
-        c.Data.Cool = 1;
-        bool up = s.Y < cur.Y;
-        JumpTo(c, M.Clamp(x - dir * Range(10, 26), s.X0 + 6, Math.Max(s.X0 + 6, s.X1 - 6)), s.Y, up ? M.Clamp(.45 + (cur.Y - s.Y) / 1100, .45, .95) : .45);
-        return false;
-    }
+    /// <summary>Takes a cat to x on a surface, with leaps up or down on the way. True once it stands there.</summary>
+    bool GetTo(Cat c, Span s, double x, double speed, double dt) =>
+        Travel(c, s, s.X1 - s.X0 > 16 ? M.Clamp(x, s.X0 + 6, s.X1 - 6) : x, speed, dt) == Trip.There;
 
     /// <summary>Stalks the pointer, leaps for it when it hangs high, then bats it back and forth.</summary>
     bool UpdPointer(Cat c, double dt)
@@ -371,9 +353,8 @@ public sealed partial class CatWorld
             double h = s.Y - by;
             bool down = h <= 0 && -h <= Math.Max(24, c.Hang * .55), leap = h > c.Hang * .9;
             if (!down && (h <= 0 || h > PrankLeap(c) + c.Hang * .75)) continue;
-            if (!CanGet(c, s, bx)) continue;
             double w = down ? 0 : leap ? 200 + h : 60;
-            if (w >= cost) continue;
+            if (w >= cost || !Reaches(c, s)) continue;
             // From the side it comes from, unless there is no room to stand there.
             int side = c.X <= bx ? 1 : -1;
             double x = leap ? bx - side * c.Half * .3 : bx - side * paw;

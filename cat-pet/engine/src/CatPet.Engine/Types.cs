@@ -25,6 +25,14 @@ public enum CatState
     Press,
     /// <summary>Climbing a wall or straight up the screen, holding on there, and over the edge or down again (<see cref="CatWorld.SetWalls"/>, <see cref="CatWorld.ClimbsUp"/>).</summary>
     Climb,
+    /// <summary>One of two cats that chase each other: stalking, running after the other, or away from it (<see cref="CatWorld.Sociable"/>).</summary>
+    Tag,
+    /// <summary>Two cats face to face, tapping at each other in play.</summary>
+    Spar,
+    /// <summary>Visiting another cat: nose to nose, rubbing heads, washing it.</summary>
+    Friend,
+    /// <summary>Sitting and following another cat's game with its eyes.</summary>
+    Watch,
 }
 
 /// <summary>Kinds of walkable surface the host reports.</summary>
@@ -287,7 +295,12 @@ public sealed class LaserDot
 
 public enum PointerAction { Down, Move, Up, Cancel }
 
-public enum CatCommand { Feed, ToggleYarn, ToggleLaser, Call, ToggleWand, AddBall, AddMouse, ClearToys }
+public enum CatCommand
+{
+    Feed, ToggleYarn, ToggleLaser, Call, ToggleWand, AddBall, AddMouse, ClearToys,
+    /// <summary>Two cats chase each other now (<see cref="CatWorld.PlayTogether"/>).</summary>
+    PlayTogether,
+}
 
 /// <summary>Internal walkable span: a platform, or a ground (several monitors at the same height are merged).</summary>
 internal sealed class Span

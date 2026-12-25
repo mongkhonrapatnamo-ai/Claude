@@ -667,13 +667,13 @@ public sealed class SnowField
         // A little wave in front, paw prints behind, and powder from the paws.
         double front = c.X + c.Facing * (half + 3);
         Heap(b, Math.Min(front, front + c.Facing * 9), Math.Max(front, front + c.Facing * 9), dt * 26, 3.5 * _w.Scale);
-        double stride = c.K * (c.Moving > c.K * 25 ? 11 : 6.5);
+        double stride = c.K * (c.Runs ? 11 : 6.5);
         if (Math.Abs(c.Odo - c.PrintAt) < stride) return;
         c.PrintAt = c.Odo;
         double px = c.X - c.Facing * half * .55;
         Press(b, px - 2.5, px + 2.5, .2, 99);
         if (b.DepthAt(front) > 5)
-            _w.Flurry(c.X + c.Facing * half * .7, line - b.DepthAt(front) * .6, c.Moving > c.K * 25 ? 3 : 1, -c.Facing * (c.Moving > c.K * 25 ? 60 : 22), c.Moving > c.K * 25 ? 95 : 48, .75);
+            _w.Flurry(c.X + c.Facing * half * .7, line - b.DepthAt(front) * .6, c.Runs ? 3 : 1, -c.Facing * (c.Runs ? 60 : 22), c.Runs ? 95 : 48, .75);
     }
 
     /// <summary>The food bowl and a bed are too low to be seen in deep snow. Somebody has swept it away there.</summary>

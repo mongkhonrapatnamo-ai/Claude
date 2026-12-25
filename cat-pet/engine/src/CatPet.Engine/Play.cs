@@ -90,8 +90,10 @@ public sealed partial class CatWorld
         foreach (var c in _cats)
         {
             if (c.Profile.Play <= .3 || c.IsAirborne || c.Wall is not null) continue;
-            if (c.State is CatState.Sleep or CatState.Held or CatState.Play or CatState.Wand or CatState.Laser or CatState.Eat or CatState.Pet) continue;
-            if (Rng.NextDouble() < chance) SetState(c, CatState.Play);
+            if (c.State is CatState.Sleep or CatState.Held or CatState.Play or CatState.Wand or CatState.Laser or CatState.Eat or CatState.Pet or CatState.Tag or CatState.Spar) continue;
+            if (Rng.NextDouble() >= chance) continue;
+            SetState(c, CatState.Play);
+            if (_cats.Count > 1) c.Data.Lag = Range(.05, 1.4);
         }
     }
 
@@ -312,20 +314,13 @@ public sealed partial class CatWorld
         double dx = w.X - c.X, h = s.Y - w.Y;
 
         // The feather is over another surface: go there (up onto a shelf or window, or down from one).
-        var under = SurfaceUnder(w.X, w.Y);
-        if (under is not null && under != s && Math.Abs(under.Y - s.Y) > 20 && d.Cool <= 0)
+        if ((c.Hop is { } hop && FindSpan(hop.Goal) is { } goal ? goal : SurfaceUnder(w.X, w.Y)) is { } under && under.Id != s.Id && d.Bat <= 0
+            && (c.Hop is not null || Math.Abs(under.Y - s.Y) > 20) && Travel(c, under, w.X - Math.Sign(dx) * c.K * 8, c.K * 40, dt) != Trip.NoWay)
         {
-            bool up = under.Y < s.Y;
-            if (!up || s.Y - under.Y <= Math.Max(MaxJumpUp, 120))
-            {
-                int dir = Math.Sign(w.X - c.X); if (dir == 0) dir = 1;
-                if (Math.Abs(w.X - c.X) > 110 && !Go(c, w.X - dir * 70, c.K * 40, dt)) return false;
-                d.Cool = 1.2; d.Cr = 0;
-                double tx = M.Clamp(w.X - dir * Range(10, 30), under.X0 + 8, under.X1 - 8);
-                JumpTo(c, tx, under.Y, up ? M.Clamp(.45 + (s.Y - under.Y) / 1100, .45, .75) : .45);
-                return false;
-            }
+            d.Cr = 0; d.LookUp = false;
+            return false;
         }
+        c.Hop = null;
 
         // Several cats spread out a little around the feather instead of piling up.
         double spot = w.X + ((c.Id % 4) - 1.5) * c.K * 9, sx = spot - c.X;
@@ -351,8 +346,9 @@ public sealed partial class CatWorld
             return false;
         }
         d.LookUp = false;
+        if (d.Cr <= 0) d.Tx = Range(.3, .95);       // not all at the same moment
         d.Cr += dt;
-        if (d.Cr > .45)
+        if (d.Cr > d.Tx)
         {
             d.Cr = 0;
             double rise = Math.Max(c.K * 10, h - c.Hang * .8);

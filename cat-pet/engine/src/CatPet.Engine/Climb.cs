@@ -339,10 +339,10 @@ public sealed partial class CatWorld
         double r = Rng.NextDouble();
         if (r < .55 && Beside(c, a) is { } p)
         {
-            double inset = Math.Min(24, p.Width * .3), rise = c.Y - p.Y;
+            double inset = Inset(p);
             double tx = M.Clamp(c.X - (a.Back ? 0 : a.Dir) * 60, p.EdgeX0 + inset, p.EdgeX1 - inset);
             OffWall(c);
-            JumpTo(c, tx, p.Y, M.Clamp(.42 + Math.Max(0, rise) / 1100 + Math.Abs(tx - c.X) / 700, .42, .75));
+            LeapTo(c, tx, p.At(tx));
             c.Ignore = null; c.OffWall = true;
             return;
         }

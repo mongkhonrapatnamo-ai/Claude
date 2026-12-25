@@ -287,13 +287,12 @@ public class MischiefTests
         Assert.False(w.Mischief.TryPointer());
         h.Run(200, () => Assert.Null(w.Mischief.Pointer));
         // Standing on a window it is easy.
-        w.SetSurfaces([new Surface("w", SurfaceKind.Window, 600, 1300, 480)]);
         Assert.Contains(Enumerable.Range(1, 6), seed =>
         {
             var v = NewWorld(seed);
-            v.SetSurfaces([new Surface("w", SurfaceKind.Window, 600, 1300, 480)]);
+            v.SetSurfaces([new Surface("w", SurfaceKind.Window, 600, 1300, 700)]);
             var c = Kitten(v, 900);
-            var k = new Host(v, 900, 460);
+            var k = new Host(v, 900, 680);
             k.Run(6);
             return v.Mischief.TryPointer() && k.RunUntil(40, () => v.Mischief.Pointer is not null);
         });

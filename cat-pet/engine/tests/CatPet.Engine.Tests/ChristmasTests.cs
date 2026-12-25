@@ -140,10 +140,10 @@ public class ChristmasTests
         double before = snow.DepthAt(480);
         w.Force(c, CatState.Walk);
         c.Data.Tx = 700;
-        double slowest = 1;
-        Run(w, 16, 60, _ => { if (c.State != CatState.Walk) w.Force(c, CatState.Sit); else if (c.Moving > 0) slowest = Math.Min(slowest, c.Moving / (c.K * 12)); });
+        double fastest = 0;
+        Run(w, 24, 60, _ => { if (c.State != CatState.Walk) w.Force(c, CatState.Sit); else fastest = Math.Max(fastest, c.Moving / (c.K * c.Pace * 12)); });
         Assert.InRange(c.X, 690, 710);
-        Assert.InRange(slowest, .65, .95);                                // deep snow slows it down
+        Assert.InRange(fastest, .65, .95);                                // deep snow slows it down
         double after = snow.DepthAt(480);
         Assert.True(after < before * .85, $"{before} -> {after}");
         Run(w, 50, 30, _ => w.Force(c, CatState.Sit));

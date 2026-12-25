@@ -45,10 +45,11 @@ public class EatingTests
         {
             w.Step(1 / 60.0);
             if (cat.State != CatState.Nibble) continue;
-            nibbling += 1 / 60.0;
             var (name, t, _) = w.AnimOf(cat);
+            if (name != "eat") { last = -1; continue; }            // it also swats at the grass and rubs against it
+            nibbling += 1 / 60.0;
             int f = pack.Resolve(name)!.FrameAt(t);
-            if (f != last) { changes++; last = f; }
+            if (f != last) { if (last >= 0) changes++; last = f; }
         }
         Assert.True(nibbling > 3, $"nibbled for {nibbling:0.0} s");
         Assert.True(changes / nibbling < 3.5, $"{changes} frame changes in {nibbling:0.0} s");

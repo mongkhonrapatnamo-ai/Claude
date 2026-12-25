@@ -3,7 +3,8 @@ package app.mewander.saver
 /** Finds the links in whatever was pasted. */
 object Links {
     // Only the characters a link may have, so that Thai words written right after it are not taken along.
-    private val found = Regex("""(?i)\b(?:https?://|(?:www\.|m\.)?(?:youtube\.com|youtu\.be|x\.com|twitter\.com|instagram\.com|tiktok\.com|facebook\.com|fb\.watch)/)(?:(?!https?://)[A-Za-z0-9\-._~:/?#\[\]@!${'$'}&'()*+,;=%])+""")
+    // No \b here: Android counts Thai letters as part of a word, and a link right after one would be missed.
+    private val found = Regex("""(?i)(?:https?://|(?<![A-Za-z0-9.\-/@])(?:www\.|m\.)?(?:youtube\.com|youtu\.be|x\.com|twitter\.com|instagram\.com|tiktok\.com|facebook\.com|fb\.watch)/)(?:(?!https?://)[A-Za-z0-9\-._~:/?#\[\]@!${'$'}&'()*+,;=%])+""")
 
     // These say who shared the link and from where. No site needs them to show the post.
     private val trackers = setOf("igsh", "igshid", "si", "feature", "fbclid", "gclid", "mibextid", "ref_src", "ref_url", "pp", "img_index")

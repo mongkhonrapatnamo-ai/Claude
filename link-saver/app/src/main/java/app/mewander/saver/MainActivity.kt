@@ -47,11 +47,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.concurrent.thread
+
+@Composable private fun Say(text: String, modifier: Modifier = Modifier, color: Color, fontSize: TextUnit, lineHeight: TextUnit = TextUnit.Unspecified,
+    fontWeight: FontWeight? = null, maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip) =
+    Text(text, modifier, color, fontSize = fontSize, lineHeight = lineHeight, fontWeight = fontWeight, maxLines = maxLines, overflow = overflow)
 
 /** The colours of Mewander, light and dark. */
 private class Tones(dark: Boolean) {
@@ -105,7 +110,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Deprecated("Deprecated in Java")
-    override fun onRequestPermissionsResult(code: Int, names: Array<out String>, results: IntArray) {
+    override fun onRequestPermissionsResult(code: Int, names: Array<String>, results: IntArray) {
         super.onRequestPermissionsResult(code, names, results)
         if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED && asked.isNotEmpty()) start(asked)
         asked = emptyList()
@@ -141,10 +146,10 @@ class MainActivity : ComponentActivity() {
         ) {
             item("top") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Link Saver", Modifier.weight(1f).semantics { heading() }, t.ink, 26.sp, fontWeight = FontWeight.Bold)
+                    Say("Link Saver", Modifier.weight(1f).semantics { heading() }, t.ink, 26.sp, fontWeight = FontWeight.Bold)
                     Quiet(w.otherLanguage) { app.setThai(!thai) }
                 }
-                Text(w.fair, color = t.faint, fontSize = 14.sp)
+                Say(w.fair, color = t.faint, fontSize = 14.sp)
                 Spacer(Modifier.height(16.dp))
             }
             item("box") {
@@ -152,7 +157,7 @@ class MainActivity : ComponentActivity() {
                     BasicTextField(
                         text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 92.dp, max = 220.dp),
                         textStyle = TextStyle(t.ink, 16.sp, lineHeight = 23.sp), cursorBrush = SolidColor(t.teal),
-                        decorationBox = { inner -> Box { if (text.isEmpty()) Text(w.hint, color = t.faint, fontSize = 16.sp); inner() } })
+                        decorationBox = { inner -> Box { if (text.isEmpty()) Say(w.hint, color = t.faint, fontSize = 16.sp); inner() } })
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (text.isEmpty()) Pill(w.paste, false) {
@@ -171,10 +176,10 @@ class MainActivity : ComponentActivity() {
                     for ((label, value) in listOf(w.best to false, w.anyApp to true))
                         Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(20.dp)).background(if (any == value) t.card else Color.Transparent)
                             .selectable(any == value, role = Role.RadioButton) { app.setAnyApp(value) }, Alignment.Center) {
-                            Text(label, color = if (any == value) t.teal else t.faint, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                            Say(label, color = if (any == value) t.teal else t.faint, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                         }
                 }
-                Text(if (any) w.anyAppAbout else w.bestAbout, Modifier.padding(6.dp, 6.dp, 6.dp, 0.dp), t.faint, 13.sp)
+                Say(if (any) w.anyAppAbout else w.bestAbout, Modifier.padding(6.dp, 6.dp, 6.dp, 0.dp), t.faint, 13.sp)
                 Spacer(Modifier.height(20.dp))
             }
             item("list") {
@@ -182,7 +187,7 @@ class MainActivity : ComponentActivity() {
                     Heading(w.downloads, Modifier.weight(1f))
                     if (jobs.any { it.over }) Quiet(w.clearFinished) { app.queue.clearFinished() }
                 }
-                if (jobs.isEmpty()) Text(w.none, Modifier.padding(horizontal = 6.dp), t.faint, 15.sp, lineHeight = 21.sp)
+                if (jobs.isEmpty()) Say(w.none, Modifier.padding(horizontal = 6.dp), t.faint, 15.sp, lineHeight = 21.sp)
             }
             val shown = jobs.asReversed()
             items(shown, { it.id }) { job ->
@@ -199,12 +204,12 @@ class MainActivity : ComponentActivity() {
                 Spacer(Modifier.height(24.dp))
                 Heading(w.engine)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp)) {
-                    Text(w.engineIs(state, version), Modifier.weight(1f), if (state == EngineState.Broken) t.warn else t.ink, 15.sp)
+                    Say(w.engineIs(state, version), Modifier.weight(1f), if (state == EngineState.Broken) t.warn else t.ink, 15.sp)
                     if (state == EngineState.Ready) Pill(w.update, false) { update() }
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp)) {
-                    Text(w.logAbout, Modifier.weight(1f).padding(end = 12.dp), t.faint, 13.sp, lineHeight = 18.sp)
+                    Say(w.logAbout, Modifier.weight(1f).padding(end = 12.dp), t.faint, 13.sp, lineHeight = 18.sp)
                     Pill(w.copyLog, false) { copyLog() }
                 }
             }
@@ -217,7 +222,7 @@ class MainActivity : ComponentActivity() {
         val row = if (file != null) Modifier.clickable(onClickLabel = w.open) { open(file) } else Modifier
         Row(row.fillMaxWidth().padding(16.dp, 12.dp, 8.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(job.title ?: job.link.substringAfter("://"), color = t.ink, fontSize = 16.sp, lineHeight = 21.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Say(job.title ?: job.link.substringAfter("://"), color = t.ink, fontSize = 16.sp, lineHeight = 21.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val size = { n: Long -> Formatter.formatShortFileSize(this@MainActivity, n) }
                 val status = when (job.stage) {
                     Stage.Waiting -> w.waiting
@@ -230,7 +235,7 @@ class MainActivity : ComponentActivity() {
                     Stage.Failed -> w.problem(job.problem ?: Problem.Other)
                 }
                 val about = if (job.stage == Stage.Failed) status else listOf(Links.site(job.link), job.detail, status).filter { it.isNotEmpty() }.joinToString("  ·  ")
-                Text(about, Modifier.padding(top = 2.dp), if (job.stage == Stage.Failed) t.warn else t.faint, 13.sp, lineHeight = 18.sp)
+                Say(about, Modifier.padding(top = 2.dp), if (job.stage == Stage.Failed) t.warn else t.faint, 13.sp, lineHeight = 18.sp)
                 if (!job.over && job.stage != Stage.Waiting) {
                     val bar = Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp).height(4.dp)
                     if (job.stage == Stage.Loading && job.total > 0) LinearProgressIndicator({ (job.got.toFloat() / job.total).coerceIn(0f, 1f) }, bar, t.teal, t.soft, gapSize = 0.dp, drawStopIndicator = {})
@@ -253,17 +258,17 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable private fun Heading(s: String, m: Modifier = Modifier) =
-        Text(s, m.padding(start = 6.dp, bottom = 8.dp).semantics { heading() }, LocalTones.current.ink, 17.sp, fontWeight = FontWeight.Bold)
+        Say(s, m.padding(start = 6.dp, bottom = 8.dp).semantics { heading() }, LocalTones.current.ink, 17.sp, fontWeight = FontWeight.Bold)
 
     @Composable private fun Pill(label: String, strong: Boolean, m: Modifier = Modifier, click: () -> Unit) {
         val t = LocalTones.current
         Box(m.heightIn(min = 48.dp).clip(RoundedCornerShape(26.dp)).background(if (strong) t.teal else t.soft).clickable(role = Role.Button, onClick = click).padding(horizontal = 20.dp), Alignment.Center) {
-            Text(label, color = if (strong) t.onTeal else t.teal, fontSize = if (strong) 17.sp else 15.sp, fontWeight = FontWeight.Bold)
+            Say(label, color = if (strong) t.onTeal else t.teal, fontSize = if (strong) 17.sp else 15.sp, fontWeight = FontWeight.Bold)
         }
     }
 
     @Composable private fun Quiet(label: String, click: () -> Unit) =
         Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClick = click).padding(horizontal = 12.dp), Alignment.Center) {
-            Text(label, color = LocalTones.current.teal, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Say(label, color = LocalTones.current.teal, fontSize = 15.sp, fontWeight = FontWeight.Medium)
         }
 }

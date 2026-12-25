@@ -41,7 +41,7 @@
 2. รวม `D:\catpet-src\cat-pet\engine` เข้า `D:\widget\external\CatPet` **ห้ามทับการแก้ที่ทำไว้บนคอม** (ปีน เดินบนแท็บ นำเข้าภาพ)
    - รวมแบบสามทางด้วย `git merge-file <ของคอม> <ฐาน> <ของใหม่>`
    - ฐานคือไฟล์จาก commit ที่คอมรวมครั้งล่าสุด (น่าจะเป็น `2daf828` ให้ดูในสมุดจดก่อน) ดึงด้วย `git -C D:\catpet-src show 2daf828:cat-pet/engine/src/CatPet.Engine/<ไฟล์>`
-   - ไฟล์ใหม่: `Climb.cs`, `Pages.cs`, `DayLife.cs`, `Festive.cs`, `Mischief.cs`, `Outfit.cs`, `OutfitSmooth.cs`, `Season.cs`, `Snow.cs`, `SnowPlay.cs`, `Frost.cs`, `HomePicture.cs`, `HomeMark.cs`, `HomeCutout.cs`, `HomePages.cs`, `MarkStroke.cs`, `Model\FrameList.cs`, เทสต์ `Cat3dTests.cs`, `ClimbTests.cs`, `PagesTests.cs`, `ChristmasTests.cs`, `DayLifeTests.cs`, `FakeHome.cs`, `HomeScreenTests.cs`, `HomeMarkTests.cs`, `HomePagesTests.cs`, `MarkStrokeTests.cs`, `MischiefTests.cs`, `OutfitTests.cs`, `SnowPlayTests.cs`, โฟลเดอร์ `tools\packfix`, `tools\cat3d`, `tools\CatPet.Snapshots`
+   - ไฟล์ใหม่: `Climb.cs`, `Pages.cs`, `DayLife.cs`, `Festive.cs`, `Mischief.cs`, `Outfit.cs`, `OutfitSmooth.cs`, `CatPortrait.cs`, `Season.cs`, `Snow.cs`, `SnowPlay.cs`, `Frost.cs`, `HomePicture.cs`, `HomeMark.cs`, `HomeCutout.cs`, `HomePages.cs`, `MarkStroke.cs`, `Model\FrameList.cs`, เทสต์ `Cat3dTests.cs`, `ClimbTests.cs`, `PagesTests.cs`, `ChristmasTests.cs`, `DayLifeTests.cs`, `FakeHome.cs`, `HomeScreenTests.cs`, `HomeMarkTests.cs`, `HomePagesTests.cs`, `MarkStrokeTests.cs`, `MischiefTests.cs`, `OutfitTests.cs`, `SameSizeTests.cs`, `SnowPlayTests.cs`, โฟลเดอร์ `tools\packfix`, `tools\cat3d`, `tools\CatPet.Snapshots`
    - ไฟล์ที่แก้: `Brain.cs`, `Cat.cs`, `CatProfile.cs`, `CatWorld.cs`, `Decor.cs`, `Meals.cs`, `Play.cs`, `Raster.cs`, `Renderer.cs`, `Sprites.cs`, `Types.cs`, `Model\ModelPack.cs`, `Model\PngReader.cs`, `Model\SpriteSkin.cs`, เทสต์ `PlayAndDecorTests.cs`, `WorldTests.cs`
 3. โค้ดปีนที่เขียนไว้บนคอมต้องปรับห้าจุด
    - `SpriteAnimation.Frames` เป็น `FrameList` แล้ว (ประหยัดแรมประมาณ 7 เท่า) อ่านหนึ่งเฟรมได้สำเนา อย่าอ่านซ้ำทุกพิกเซลในลูป
@@ -53,11 +53,12 @@
    - `Pages.cs` (`View`, `PackAway`, `Unpack`), `HomePages.cs`, `MarkStroke.cs` ใช้กับหน้าจอหลักหลายหน้าของมือถือ คอมไม่ต้องเรียก ค่าเริ่มต้นไม่เปลี่ยนอะไร
    - แมวไม่นั่งหรือนอนบังกันแล้ว (`Settle`, `Aside` ใน `Brain.cs`) ก่อนจะพักมันเดินหลบไปที่ว่างข้าง ๆ ก่อน ได้ผลบนคอมด้วยโดยไม่ต้องเรียกอะไร
    - ชามข้าวกับที่นอนแมวไม่จมหิมะแล้ว (`Sweep` ใน `Snow.cs`) หิมะรอบสองอย่างนี้ถูกกวาดออกเอง
+   - `world.SameSize` (แมวทุกโมเดลสูงเท่ากัน) และ `CatPortrait.Of` (รูปแมวตามสีและชุดจริงสำหรับปุ่มในรายการ) เป็นของใหม่ ปิดไว้เป็นค่าเริ่มต้น ขนาดแมวบนคอมจึงไม่เปลี่ยน ใช้ `CatPortrait` ในรายการแมวได้เลย
    - หมวกไม่ปิดหน้าแมวตอนปีนแล้ว (`Outfit.cs`, `OutfitSmooth.cs`, `Model\ModelPack.cs`) ได้ผลทันทีหลังรวม โค้ดที่วาดหมวกท่าปีนเองบนคอมให้ใช้มุมจากไฟล์ใหม่แทน
 4. ให้โฮสต์ใช้ความเร็วที่เพิ่มขึ้น
    - `frame.Version` เท่าเดิม = ภาพเดิม แค่ย้ายหน้าต่างแมว ไม่ต้องส่งภาพใหม่
    - โหลดแพ็กในเธรดเบื้องหลัง แล้วเรียก `pack.Prepare()` ในเธรดนั้นก่อนส่งให้ `world.Models`
-5. รันเทสต์ทั้งหมด ชุดใน repo มี 428 ข้อ บวกเทสต์ของคอมเอง ต้องผ่านหมดก่อนไปต่อ
+5. รันเทสต์ทั้งหมด ชุดใน repo มี 437 ข้อ บวกเทสต์ของคอมเอง ต้องผ่านหมดก่อนไปต่อ
 
 ## ข. บั๊กแมวค้างท่าลูบหัว
 

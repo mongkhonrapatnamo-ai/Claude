@@ -10,7 +10,7 @@
 engine/
 ├─ CatPet.Engine.slnx
 ├─ src/CatPet.Engine/        ← ไลบรารี (ให้ Aura Desk อ้างถึงโปรเจกต์นี้)
-├─ tests/CatPet.Engine.Tests ← xUnit 428 ข้อ
+├─ tests/CatPet.Engine.Tests ← xUnit 437 ข้อ
 ├─ tools/CatPet.Snapshots    ← วาดภาพรวมทุกท่าออกมาเป็น PNG และสร้างไฟล์เสียง WAV
 └─ docs/                     ← ภาพรวมที่วาดไว้แล้ว: poses, breeds, hats-patterns, world
 ```
@@ -97,6 +97,8 @@ foreach (var e in world.DrainEvents()) HandleSound(e);
 
 - เขียนลง `f.Pixels` เองได้ แต่ต้องเรียก `f.Touch()` หลังเขียน ไม่อย่างนั้นรอยเขียนจะค้างอยู่ในเฟรมต่อไป (`f.Draw` เรียกให้แล้ว)
 - จอแคบอย่างมือถือ: `world.KeepInView = true` แมวจะไม่ยืนล้ำออกนอกขอบจอ และใช้ `f.AnchorX/AnchorY` (จุดระหว่างอุ้งเท้าในภาพ) กับ `f.WorldX/WorldY`
+- แมวต่างโมเดลให้สูงเท่ากัน: `world.SameSize = true` (ปิดเป็นค่าเริ่มต้น) แล้วส่ง `world.DeviceGrid` = สเกลที่ใช้วาดแมว แมวพิกเซลจะได้ขนาดใกล้ที่สุดที่หนึ่งพิกเซลของมันเป็นจำนวนเต็มพิกเซลจอ ท่าปีนถูกปรับด้วย จึงไม่ตัวโตขึ้นตอนเกาะกำแพง
+- รูปแมวนิ่ง ๆ สำหรับปุ่มและรายการ: `CatPortrait.Of(pack, profile, กว้าง, สูง)` ได้สีขนและชุดจริงของแมวตัวนั้น เรียกจากเธรดอื่นได้
   เมื่อต้องการวาดภาพขนาดเดิมแล้วให้การ์ดจอขยาย (ดู `Scene.cs` ใน [../android](../android/README.md))
 
 ## พื้นผิวที่แมวเดินได้ (`SetSurfaces`)

@@ -1,0 +1,168 @@
+package app.mewander.saver
+
+import android.content.Context
+import android.os.Process as Os
+import com.yausername.ffmpeg.FFmpeg
+import com.yausername.youtubedl_android.YoutubeDL
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
+/** Runs yt-dlp. The library unpacks Python and ffmpeg; the programs are started here, so that they can be watched and stopped. */
+class Engine(private val app: Context) {
+    private val prefs = app.getSharedPreferences("engine", Context.MODE_PRIVATE)
+    private val bin = File(app.applicationInfo.nativeLibraryDir)
+    private val base = File(app.noBackupFilesDir, YoutubeDL.baseName)
+    private val packages = File(base, "packages")
+    val program = File(base, "yt-dlp/yt-dlp")
+    val version: String get() = prefs.getString("version", null) ?: BuildConfig.ENGINE
+
+    @Volatile private var ready = false
+
+    /** The first time this takes a while: it unpacks about 150 MB. */
+    @Synchronized fun prepare() {
+        if (ready) return
+        // The app came with a newer yt-dlp than the one that is there.
+        if (program.exists() && version < BuildConfig.ENGINE) program.delete()
+        if (!program.exists()) prefs.edit().remove("version").apply()
+        YoutubeDL.init(app)
+        FFmpeg.init(app)
+        ready = true
+    }
+
+    fun python(args: List<String>, more: Map<String, String> = emptyMap()): Process {
+        prepare()
+        return ProcessBuilder(listOf(File(bin, "libpython.so").path) + args).redirectErrorStream(true).apply {
+            environment().apply {
+                put("LD_LIBRARY_PATH", "$packages/python/usr/lib:$packages/ffmpeg/usr/lib")
+                put("SSL_CERT_FILE", "$packages/python/usr/etc/tls/cert.pem")
+                put("PATH", System.getenv("PATH") + ":" + bin)
+                put("PYTHONHOME", "$packages/python/usr")
+                put("HOME", "$packages/python/usr")
+                put("TMPDIR", app.cacheDir.path)
+                put("PYTHONIOENCODING", "utf-8")
+                putAll(more)
+            }
+        }.start().also { it.outputStream.close() }
+    }
+
+    fun options(folder: File, anyApp: Boolean): List<String> = buildList {
+        addAll(listOf("--ignore-config", "--no-cache-dir", "--no-plugin-dirs", "-v"))
+        addAll(listOf("--js-runtimes", "quickjs:$bin/libqjs.so", "--ffmpeg-location", "$bin/libffmpeg.so"))
+        addAll(listOf("--no-playlist", "--playlist-items", "1:$MOST", "--no-mtime", "--socket-timeout", "20", "--retries", "5", "--fragment-retries", "5"))
+        addAll(listOf("--concurrent-fragments", "3", "--no-quiet", "--newline", "--progress", "--progress-delta", "0.4"))
+        addAll(listOf("--progress-template", "download:@P %(info.id)s/%(info.format_id)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s"))
+        addAll(listOf("--print", "before_dl:@I %(.{title,format_id,width,height,fps,vcodec,acodec,tbr,filesize_approx,ext})j", "--print", "after_move:@F %(filepath)j"))
+        addAll(listOf("--windows-filenames", "-P", folder.path, "-o", "%(title).80B [%(id).40s].%(ext)s"))
+        // Nothing is encoded again: ffmpeg only puts the picture and the sound in one file.
+        if (anyApp) addAll(listOf("-S", "vcodec:h264,lang,quality,res,fps,hdr:12,acodec:aac", "--merge-output-format", "mp4"))
+        else addAll(listOf("-f", "bv*+ba/b", "--merge-output-format", "mp4/mkv"))
+    }
+
+    /** Downloads one link into [folder] and returns the files. */
+    fun download(link: String, folder: File, anyApp: Boolean, started: (Process) -> Unit, tell: (Step) -> Unit, note: (String) -> Unit): List<File> {
+        val p = python(listOf(program.path) + options(folder, anyApp) + listOf("--", link))
+        started(p)
+        val files = ArrayList<File>()
+        val said = StringBuilder()
+        val steps = Steps()
+        p.inputStream.bufferedReader().forEachLine { line ->
+            steps.read(line)?.let(tell)
+            if (line.startsWith("@F ")) files += File(JSONObject("{\"f\":${line.drop(3)}}").getString("f"))
+            if (!line.startsWith("@P ")) { note(line); said.appendLine(line) }
+        }
+        val code = p.waitFor()
+        note("exit $code, ${files.size} file(s)")
+        // One picture among many clips makes the engine report an error, but the clips are there.
+        if (files.isEmpty()) throw Trouble(if (code == 0) Problem.NoClip else Problem.of(said.toString()))
+        return files
+    }
+
+    /** Stops the program and the ones it started (ffmpeg, QuickJS). */
+    fun stop(p: Process) {
+        val pid = Regex("""(?:pid|id)=(\d+)""").find(p.toString())?.groupValues?.get(1)?.toInt()
+        if (pid != null) File("/proc").list().orEmpty().mapNotNull { it.toIntOrNull() }.filter { child ->
+            runCatching { File("/proc/$child/stat").readText().substringAfterLast(") ").split(' ')[1].toInt() == pid }.getOrDefault(false)
+        }.forEach { Os.killProcess(it) }
+        p.destroyForcibly()
+    }
+
+    fun askVersion(): String {
+        val v = versionOf(program)
+        prefs.edit().putString("version", v).apply()
+        return v
+    }
+
+    private fun versionOf(file: File): String {
+        val p = python(listOf(file.path, "--ignore-config", "--version"))
+        val out = p.inputStream.bufferedReader().readText().trim()
+        check(p.waitFor() == 0 && Regex("""\d{4}\.\d\d\.\d\d.*""").matches(out)) { "the engine does not start: ${out.takeLast(300)}" }
+        return out
+    }
+
+    /** Fetches the newest yt-dlp from its own page on GitHub. It takes the old one's place only if it is whole and starts. Returns false when nothing was newer. */
+    fun update(from: String = RELEASE): Boolean {
+        prepare()
+        val sum = open("$from/SHA2-256SUMS").bufferedReader().use { r -> r.readLines() }
+            .firstOrNull { it.endsWith(" yt-dlp") }?.substringBefore(' ') ?: error("no checksum for yt-dlp")
+        if (sum == sha(program)) return false
+        val fresh = File(program.parentFile, "yt-dlp.new")
+        try {
+            open("$from/yt-dlp").use { i -> fresh.outputStream().use { i.copyTo(it) } }
+            check(sha(fresh) == sum) { "the new engine did not arrive whole" }
+            val v = versionOf(fresh)
+            check(fresh.renameTo(program)) { "could not put the new engine in place" }
+            prefs.edit().putString("version", v).apply()
+            return true
+        } finally { fresh.delete() }
+    }
+
+    private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).run {
+        connectTimeout = 15000; readTimeout = 30000
+        check(responseCode == 200) { "GitHub answered $responseCode" }
+        inputStream
+    }
+
+    private fun sha(f: File) = MessageDigest.getInstance("SHA-256").let { d ->
+        f.inputStream().use { i -> val b = ByteArray(65536); while (true) { val n = i.read(b); if (n < 0) break; d.update(b, 0, n) } }
+        d.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    companion object {
+        const val RELEASE = "https://github.com/yt-dlp/yt-dlp/releases/latest/download"
+        /** A post with many clips gives them all; a long list of clips stops here. */
+        const val MOST = 20
+    }
+}
+
+/** How far one link is. */
+data class Step(val stage: Stage, val title: String? = null, val detail: String? = null, val got: Long = 0, val total: Long = 0, val speed: Long = 0)
+
+/** Reads the engine's lines. The picture and the sound come as two downloads, which are counted together here. */
+class Steps {
+    private val got = LinkedHashMap<String, Long>()
+    private val sizes = HashMap<String, Long>()
+    private var expected = 0L
+
+    fun read(line: String): Step? {
+        if (line.startsWith("@I ")) {
+            val o = runCatching { JSONObject(line.drop(3)) }.getOrNull() ?: return null
+            expected += o.optDouble("filesize_approx", 0.0).let { if (it.isNaN()) 0 else it.toLong() }
+            val h = minOf(o.optInt("height"), o.optInt("width")).let { if (it > 0) "${it}p" else "" }
+            val codec = when (val c = o.optString("vcodec").substringBefore('.')) { "avc1", "h264" -> "H.264"; "hev1", "hvc1", "h265" -> "HEVC"; "vp9", "vp09" -> "VP9"; "av01" -> "AV1"; "none", "null", "" -> ""; else -> c }
+            return Step(Stage.Loading, o.optString("title").ifBlank { null }, listOf(h, codec).filter { it.isNotEmpty() }.joinToString(" "), got.values.sum(), expected)
+        }
+        if (line.startsWith("@P ")) {
+            val f = line.drop(3).split('|').map { it.trim() }
+            if (f.size < 5) return null
+            fun n(i: Int) = f[i].toDoubleOrNull()?.toLong() ?: 0
+            got[f[0]] = n(1)
+            sizes[f[0]] = maxOf(n(2), if (n(2) == 0L) n(3) else 0)
+            return Step(Stage.Loading, got = got.values.sum(), total = maxOf(expected, sizes.values.sum()), speed = n(4))
+        }
+        if (line.startsWith("[Merger]")) return Step(Stage.Joining, got = got.values.sum(), total = expected)
+        return null
+    }
+}

@@ -1,0 +1,117 @@
+package app.mewander.saver
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+class LinksTest {
+    @Test fun manyInOneText() = assertEquals(
+        listOf("https://youtu.be/dQw4w9WgXcQ", "https://x.com/a/status/12", "https://www.instagram.com/reel/AbC/"),
+        Links.find("ดูนี่ https://youtu.be/dQw4w9WgXcQ?si=abc\nแล้วก็https://x.com/a/status/12?s=20&t=zzนะ (https://www.instagram.com/reel/AbC/?igsh=me)."))
+
+    @Test fun stuckTogether() = assertEquals(listOf("https://a.com/1", "https://b.com/2"), Links.find("https://a.com/1https://b.com/2"))
+
+    @Test fun sameClipOnce() {
+        assertEquals(1, Links.find("https://youtu.be/dQw4w9WgXcQ https://www.youtube.com/watch?v=dQw4w9WgXcQ&feature=share https://m.youtube.com/shorts/dQw4w9WgXcQ").size)
+        assertEquals(1, Links.find("https://twitter.com/a/status/12 https://x.com/a/status/12/video/1").size)
+        assertEquals(2, Links.find("https://a.com/v?id=1 https://a.com/v?id=2").size)
+    }
+
+    @Test fun withoutHttp() = assertEquals(listOf("https://youtu.be/abc", "https://www.x.com/a/status/1"), Links.find("youtu.be/abc, www.x.com/a/status/1"))
+    @Test fun keepsBrackets() = assertEquals(listOf("https://a.com/x_(1)"), Links.find("(https://a.com/x_(1))"))
+    @Test fun nothing() { assertTrue(Links.find("สวัสดี http:// a.b netflix.com/ -v --exec").isEmpty()) }
+}
+
+class QueueTest {
+    private fun wait(what: () -> Boolean) { val end = System.nanoTime() + 5_000_000_000; while (!what()) { check(System.nanoTime() < end) { "took too long" }; Thread.sleep(5) } }
+
+    @Test fun threeAtATimeAndAllFinish() {
+        val now = AtomicInteger(); val most = AtomicInteger()
+        val q = JobQueue(3) { most.accumulateAndGet(now.incrementAndGet(), ::maxOf); Thread.sleep(30); now.decrementAndGet() }
+        assertEquals(8, q.add((1..8).map { "https://a.com/$it" }))
+        wait { q.jobs.value.all { it.stage == Stage.Done } }
+        assertEquals(3, most.get())
+    }
+
+    @Test fun cancelWaitingRunningAndEarly() {
+        val go = CountDownLatch(1); val stopped = CountDownLatch(1); val ran = AtomicInteger()
+        lateinit var q: JobQueue
+        q = JobQueue(1) { ran.incrementAndGet(); q.onCancel(it.id) { stopped.countDown() }; if (it.id == 1) { stopped.await(); go.await() } }
+        q.add(listOf("https://a.com/1", "https://a.com/2", "https://a.com/3"))
+        wait { ran.get() == 1 }
+        q.cancel(2); q.cancel(1)
+        assertTrue(stopped.await(2, TimeUnit.SECONDS))
+        go.countDown()
+        wait { q.jobs.value.all { it.over } }
+        assertEquals(listOf(Stage.Cancelled, Stage.Cancelled, Stage.Done), q.jobs.value.map { it.stage })
+        assertEquals(2, ran.get())
+        val late = AtomicInteger(); q.onCancel(1) { late.incrementAndGet() }
+        assertEquals(1, late.get())
+    }
+
+    @Test fun oneFailureLeavesTheRest() {
+        val tries = AtomicInteger()
+        val q = JobQueue(2) { if (it.link.endsWith("bad") && tries.incrementAndGet() == 1) throw Trouble(Problem.Login) }
+        q.add(listOf("https://a.com/bad", "https://a.com/ok"))
+        wait { q.jobs.value.all { it.over } }
+        assertEquals(Problem.Login, q.jobs.value[0].problem); assertEquals(Stage.Done, q.jobs.value[1].stage)
+        q.retry(q.jobs.value[0].id)
+        wait { q.jobs.value.all { it.stage == Stage.Done } }
+    }
+
+    @Test fun pauseHoldsNewJobs() {
+        val block = CountDownLatch(1)
+        val q = JobQueue(3) { block.await() }
+        q.pause { q.add(listOf("https://a.com/1")); Thread.sleep(50); assertEquals(Stage.Waiting, q.jobs.value[0].stage) }
+        wait { q.jobs.value[0].stage == Stage.Looking }
+        assertNull(q.pause { 1 })
+        assertEquals(0, q.add(listOf("https://a.com/1")))
+        block.countDown()
+        wait { q.jobs.value[0].over }
+        wait { q.pause { 1 } == 1 }
+    }
+}
+
+class ReportTest {
+    @Test fun hidesPrivateThings() {
+        assertFalse("SECRET" in Report.clean("Cookie: sessionid=SECRET"))
+        assertFalse("SECRET" in Report.clean("{'auth_token': 'SECRET'}"))
+        assertEquals("GET https://r1.googlevideo.com/videoplayback?...", Report.clean("GET https://r1.googlevideo.com/videoplayback?ip=1.2.3.4&sig=SECRET"))
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", Report.clean("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1"))
+        assertEquals("at ~/no_backup from [address]", Report.clean("at /data/user/0/app.mewander.saver/no_backup from 27.55.1.2"))
+        assertTrue("--cookies" in Report.clean("ERROR: Use --cookies-from-browser or --cookies for the authentication"))
+    }
+
+    @Test fun staysShort() {
+        val r = Report(10); r.begin("a", "job"); repeat(100) { r.add("a", "line $it") }
+        val s = r.text("top")
+        assertTrue("line 0\n" in s && "line 99" in s && "90 lines left out" in s)
+    }
+
+    @Test fun tellsProblemsApart() {
+        fun p(s: String) = Problem.of("[debug] x\nWARNING: 403\nERROR: $s")
+        assertEquals(Problem.Login, p("[Instagram] a: Instagram sent an empty media response. Check if this post is accessible in your browser without being logged-in. Use --cookies"))
+        assertEquals(Problem.Robot, p("[youtube] a: Sign in to confirm you’re not a bot. Use --cookies"))
+        assertEquals(Problem.NoClip, p("[twitter] 1: No video could be found in this tweet"))
+        assertEquals(Problem.Refused, p("unable to download video data: HTTP Error 403: Forbidden"))
+        assertEquals(Problem.Unsupported, p("Unsupported URL: https://a.com"))
+        assertEquals(Problem.Offline, p("Unable to download webpage: [Errno 7] No address associated with hostname"))
+        assertEquals(Problem.Drm, p("[DRM] The requested site is known to use DRM protection."))
+    }
+}
+
+class StepsTest {
+    @Test fun addsPictureAndSound() {
+        val s = Steps()
+        val i = s.read("""@I {"title":"แมว","width":1920,"height":1080,"vcodec":"avc1.64","filesize_approx":1100}""")!!
+        assertEquals("แมว", i.title); assertEquals("1080p H.264", i.detail); assertEquals(1100, i.total)
+        assertEquals(500, s.read("@P a/137|500|1000|NA|50.5")!!.got)
+        s.read("@P a/137|1000|1000|NA|NA")
+        val last = s.read("@P a/140|100|100|NA|NA")!!
+        assertEquals(1100, last.got); assertEquals(1100, last.total)
+        assertEquals(Stage.Joining, s.read("[Merger] Merging formats")!!.stage)
+        assertNull(s.read("[debug] hello"))
+    }
+}

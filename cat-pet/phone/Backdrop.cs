@@ -25,14 +25,9 @@ readonly record struct ScreenSize(int Width, int Height, int Left, int Right, in
     }
 }
 
-/// <summary>Pictures the user has chosen: read once, made smaller, and kept with the app. Nothing leaves the phone.</summary>
+/// <summary>Reads pictures the user has picked, and tells how bright they are and which colour they have.</summary>
 static class Backdrop
 {
-    /// <summary>The user's own picture for the wallpaper.</summary>
-    public static string File(Context c) => System.IO.Path.Combine((c.ApplicationContext ?? c).FilesDir!.AbsolutePath, "backdrop.jpg");
-    /// <summary>Goes up when there is a new one.</summary>
-    public static int Version { get; private set; }
-
     /// <summary>Reads a picture, no more than about <paramref name="most"/> pixels high; null = it cannot be read.</summary>
     public static Bitmap? Read(Context c, Uri from, int most)
     {
@@ -62,25 +57,6 @@ static class Backdrop
         }
     }
 
-    /// <summary>Makes a picture the wallpaper: cut to the shape of the screen. False = it cannot be read.</summary>
-    public static bool Take(Context c, Uri from, int width, int height)
-    {
-        if (Read(c, from, Math.Max(width, height) * 3 / 2) is not { } pic) return false;
-        using var to = Bitmap.CreateBitmap(width, height, Bitmap.Config.Argb8888!);
-        float k = Math.Max(width / (float)pic.Width, height / (float)pic.Height), w = pic.Width * k, h = pic.Height * k;
-        using (var canvas = new Canvas(to))
-            canvas.DrawBitmap(pic, null, new RectF((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2), new Android.Graphics.Paint(PaintFlags.FilterBitmap));
-        try
-        {
-            using (var file = System.IO.File.Create(File(c) + ".new")) to.Compress(Bitmap.CompressFormat.Jpeg!, 93, file);
-            System.IO.File.Move(File(c) + ".new", File(c), overwrite: true);
-        }
-        catch (System.IO.IOException) { return false; }
-        finally { pic.Recycle(); to.Recycle(); }
-        Version++;
-        return true;
-    }
-
     /// <summary>How bright a picture is on the whole, 0..1.</summary>
     public static double Light(Bitmap pic) { var m = Mean(pic); return (m.R * .3 + m.G * .59 + m.B * .11) / 255; }
 
@@ -92,16 +68,5 @@ static class Backdrop
         var px = new int[N * N];
         small.GetPixels(px, 0, N, 0, 0, N, N);
         return new(px.Average(p => p >> 16 & 255), px.Average(p => p >> 8 & 255), px.Average(p => p & 255));
-    }
-
-    /// <summary>The system's own picker: it hands over only the one picture that is tapped, so the app needs no permission.</summary>
-    public static Intent Pick(Context c)
-    {
-        if (OperatingSystem.IsAndroidVersionAtLeast(33))
-        {
-            var pick = new Intent(Android.Provider.MediaStore.ActionPickImages).SetType("image/*")!;
-            if (pick.ResolveActivity(c.PackageManager!) is not null) return pick;
-        }
-        return new Intent(Intent.ActionGetContent).SetType("image/*")!.AddCategory(Intent.CategoryOpenable)!;
     }
 }

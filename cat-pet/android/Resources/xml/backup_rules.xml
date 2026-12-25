@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Up to Android 11. The user's own pictures stay on the phone. -->
+<full-backup-content>
+  <exclude domain="file" path="pictures" />
+  <exclude domain="file" path="backdrop.jpg" />
+</full-backup-content>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="share_wallpaper">ใช้เป็นวอลเปเปอร์</string>
+  <string name="share_library">เก็บไว้ในคลังวอลเปเปอร์</string>
+  <string name="wallpaper_about">รูปและคลิปของคุณบนหน้าจอหลักและหน้าล็อก</string>
+</resources>

@@ -47,8 +47,6 @@ sealed class Harbour
         _pics = [Pixels.New(_town.Columns, _town.Rows), Pixels.New(_town.Columns, _town.Rows)];
     }
 
-    public bool Fits(int width, int floor) => Size(width, floor) is var (cell, columns, above) && cell == Cell && Math.Max(120, columns) == _town.Columns && Math.Max(300, above) == _town.Ground;
-
     /// <summary>Call before each picture of the screen. True = there is a new one of the town.</summary>
     public bool Beat(double now, DateTime clock, TownWeather weather)
     {
@@ -97,6 +95,19 @@ sealed class Harbour
         _closed = true; Pic = null;
         void Free() { foreach (var b in _pics) { b.Recycle(); b.Dispose(); } }
         if (_work is { IsCompleted: false } w) w.ContinueWith(_ => Free()); else Free();
+    }
+
+    /// <summary>A small picture of all of it as it is on a screen of this shape now.</summary>
+    public static Bitmap Whole(int w, int h, DateTime clock, TownWeather weather)
+    {
+        int high = 270 * h / w;
+        var town = new Town(270, Math.Max(300, high - Town.Under));
+        town.Moon = Town.MoonAt(clock.ToUniversalTime());
+        town.Set(clock.TimeOfDay.TotalHours, weather);
+        town.Step(30);
+        using var all = Pixels.New(270, high);
+        Pixels.Copy(town.Pixels, town.Columns, town.Rows, 0, town.Rows - high, all);
+        return Bitmap.CreateScaledBitmap(all, w, h, true)!;
     }
 
     /// <summary>A small picture of the place as it is now, <paramref name="blocks"/> wide, for the page where one chooses.</summary>

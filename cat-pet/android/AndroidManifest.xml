@@ -14,8 +14,10 @@
   <queries>
     <intent><action android:name="android.service.wallpaper.CHANGE_LIVE_WALLPAPER" /></intent>
     <intent><action android:name="android.provider.action.PICK_IMAGES" /></intent>
+    <!-- The app for wallpapers, whose pictures can be behind the cats. -->
+    <package android:name="app.mewander.walls" />
   </queries>
-  <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:theme="@style/Mewander" android:allowBackup="true" android:supportsRtl="true">
+  <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:theme="@style/Mewander" android:allowBackup="true" android:fullBackupContent="@xml/backup_rules" android:dataExtractionRules="@xml/extraction_rules" android:supportsRtl="true">
     <!-- Written out here, so the attribute on the class adds nothing to it. -->
     <service android:name="app.mewander.cat.CatService" android:exported="false" android:foregroundServiceType="specialUse">
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Pet cats that walk over other apps until the user puts them away" />

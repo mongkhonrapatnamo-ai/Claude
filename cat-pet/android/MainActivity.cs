@@ -41,6 +41,7 @@ public sealed class MainActivity : Activity
         _voice = new Voice(this);
         Build();
         Home.Changed += Changed;
+        Far.Changed += FarChanged;
     }
 
     protected override void OnResume()
@@ -65,6 +66,7 @@ public sealed class MainActivity : Activity
     protected override void OnDestroy()
     {
         Home.Changed -= Changed;
+        Far.Changed -= FarChanged;
         _voice.Close();
         base.OnDestroy();
     }
@@ -169,20 +171,6 @@ public sealed class MainActivity : Activity
         ShowState();
         _stage.Go(true);
         _building = false;
-    }
-
-    /// <summary>Keeps the page clear of the status bar, the camera hole, the phone's buttons and the keyboard.</summary>
-    internal sealed class Edges(int side, int more = 0) : Java.Lang.Object, View.IOnApplyWindowInsetsListener
-    {
-        public WindowInsets OnApplyWindowInsets(View v, WindowInsets insets)
-        {
-            if (OperatingSystem.IsAndroidVersionAtLeast(30))
-            {
-                var e = insets.GetInsets(WindowInsets.Type.SystemBars() | WindowInsets.Type.DisplayCutout() | WindowInsets.Type.Ime());
-                v.SetPadding(side + e.Left, more + e.Top, side + e.Right, more + e.Bottom);
-            }
-            return insets;
-        }
     }
 
     void Speak(string code)
@@ -493,8 +481,18 @@ public sealed class MainActivity : Activity
         var row = _ui.Strip(s);
         var town = _ui.Tile(row, Resource.Drawable.winter_night, Lang.T("Harbour town", "เมืองท่า"), _o.Back == Options.Town, () => Take(Options.Town));
         _ui.Tile(row, Resource.Drawable.winter_night, Lang.T("Winter night", "คืนหิมะตก"), _o.Back == Options.Winter, () => Take(Options.Winter));
-        _ui.Tile(row, 0, Lang.T("My picture", "รูปของฉัน"), _o.Back == Options.Own, () => Ask(AskPicture));
+        var own = _ui.Tile(row, 0, Lang.T("My picture", "รูปของฉัน"), _o.Back == Options.Own, () => Ask(AskPicture));
         Town(town);
+        if (_o.Back == Options.Own && OwnPicture.Shot(this) is { } mine) Small(own, mine);
+        // The app for wallpapers has room for many, and for clips. What is chosen there can be behind the cats.
+        if (Far.IsThere(this))
+        {
+            var walls = _ui.Tile(row, Resource.Drawable.winter_night, "Mewander Walls", _o.Back == Options.Walls, () => { if (_o.Back != Options.Walls) { Take(Options.Walls); Far.Ask(this); } else OpenWalls(); });
+            if (Far.Library(this).Behind(false, DateTime.Now) is (var kind, var shot)) { if (shot is not null) Small(walls, shot); else if (kind == Library.Town) Town(walls); }
+            if (_o.Back == Options.Walls) { _ui.Chip(_ui.Strip(s), Lang.T("Choose in Mewander Walls", "เลือกรูปหรือคลิปใน Mewander Walls"), false, OpenWalls); return; }
+        }
+        else _ui.Label(s, Lang.T("For many pictures, GIFs and clips there is an app of its own: Mewander Walls. What is chosen there can be behind the cats and the snow.",
+            "ถ้าอยากมีหลายรูป GIF หรือคลิปไว้เปลี่ยน มีแอปแยกชื่อ Mewander Walls รูปที่เลือกในนั้นอยู่หลังแมวและหิมะได้"), 8);
         if (_o.Back != Options.Town) return;
         _ui.Label(s, Lang.T("A harbour town by the sea. It is morning, day, evening and night there when it is here, and the moon is the real one. The weather:",
             "เมืองท่าริมทะเล เช้า กลางวัน เย็น และกลางคืนตรงกับเวลาจริง พระจันทร์ก็เป็นข้างขึ้นข้างแรมจริง เลือกอากาศได้:"), 10);
@@ -505,6 +503,19 @@ public sealed class MainActivity : Activity
         Air(Lang.T("Rain", "ฝน"), TownWeather.Rain); Air(Lang.T("Blossoms", "ดอกไม้บาน"), TownWeather.Blossom);
         if (_o.Weather is null) _ui.Label(s, Lang.T("By season: snow while the snow is on, blossoms in March and April, showers from May to October.",
             "ตามฤดู: มีหิมะเมื่อเปิดหิมะไว้ ดอกไม้บานเดือนมีนาคมถึงเมษายน ฝนตกเป็นช่วง ๆ เดือนพฤษภาคมถึงตุลาคม"), 8);
+    }
+
+    void FarChanged() { if (!IsDestroyed) ShowHome(); }
+    void OpenWalls() { if (PackageManager!.GetLaunchIntentForPackage(Family.Walls) is { } open) StartActivity(open); }
+
+    /// <summary>What a tile shows of a picture, opened beside the page.</summary>
+    async void Small(Ui.Tiled tile, Shot shot)
+    {
+        var (w, h) = (_ui.Dp(76), _ui.Dp(64));
+        var from = new CatSights(this, _o).Find(shot, still: true);
+        if (await Task.Run(() => Pictures.Cut(this, from, shot, w, h)) is not { } pic) return;
+        pic.Density = (int)Resources!.DisplayMetrics!.DensityDpi;
+        tile.Show(pic);
     }
 
     /// <summary>The town as it is now, painted beside the page so that this opens at once.</summary>
@@ -581,7 +592,10 @@ public sealed class MainActivity : Activity
 
     void Ask(int what)
     {
-        try { StartActivityForResult(Backdrop.Pick(this), what); }
+        // The system's own picker hands over only the one picture that is tapped, so the app needs no permission.
+        Intent? pick = OperatingSystem.IsAndroidVersionAtLeast(33) ? new Intent(Android.Provider.MediaStore.ActionPickImages).SetType("image/*") : null;
+        if (pick?.ResolveActivity(PackageManager!) is null) pick = new Intent(Intent.ActionGetContent).SetType("image/*")!.AddCategory(Intent.CategoryOpenable);
+        try { StartActivityForResult(pick, what); }
         catch (ActivityNotFoundException) { Toast.MakeText(this, Lang.T("No app to choose pictures with", "ไม่มีแอปสำหรับเลือกรูป"), ToastLength.Long)!.Show(); }
     }
 
@@ -607,7 +621,7 @@ public sealed class MainActivity : Activity
         }
         if (what != AskPicture) return;
         var size = ScreenSize.Of(this, WindowManager!);
-        bool ok = await Task.Run(() => Backdrop.Take(this, picture, size.Width, size.Height));
+        bool ok = await Task.Run(() => OwnPicture.Take(this, picture, size.Width, size.Height));
         if (!ok) { Toast.MakeText(this, Lang.T("This picture cannot be opened", "เปิดรูปนี้ไม่ได้"), ToastLength.Long)!.Show(); return; }
         _o.Back = Options.Own;
         Save(); ShowHome();

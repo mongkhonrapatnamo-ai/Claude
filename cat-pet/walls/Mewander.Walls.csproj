@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Mewander Walls for Android: a library of pictures and clips for the wallpaper, on its own or behind the cats and the snow of Mewander. See README.md. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The same as that of the cats: both are made of ../phone. -->
+    <RootNamespace>Mewander</RootNamespace>
+    <ApplicationId>app.mewander.walls</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release' And '$(RuntimeIdentifier)' == ''">
+    <RuntimeIdentifiers>android-arm64;android-arm</RuntimeIdentifiers>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../engine/src/CatPet.Engine/CatPet.Engine.csproj" />
+    <Compile Include="../phone/*.cs" Link="phone/%(Filename)%(Extension)" />
+    <AndroidJavaSource Include="../android/java/PaperEngine.java" Link="java/PaperEngine.java" Bind="true" />
+    <AndroidResource Include="../android/Resources/drawable/ic_add.xml" Link="Resources/drawable/ic_add.xml" />
+    <AndroidResource Include="../android/Resources/drawable-nodpi/winter_night.png" Link="Resources/drawable-nodpi/winter_night.png" />
+    <AndroidResource Include="../android/Resources/xml/backup_rules.xml" Link="Resources/xml/backup_rules.xml" />
+    <AndroidResource Include="../android/Resources/xml/extraction_rules.xml" Link="Resources/xml/extraction_rules.xml" />
+  </ItemGroup>
+
+</Project>

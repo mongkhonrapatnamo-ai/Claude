@@ -19,28 +19,10 @@ public sealed class SnowWallpaper : WallpaperService
     public override Engine OnCreateEngine() => new SnowPaper(this);
 
     /// <summary>Opens the system's page that shows the wallpaper and offers to set it. Android lets no app set one by itself.</summary>
-    public static bool Offer(Activity from)
-    {
-        var ours = new Intent(WallpaperManager.ActionChangeLiveWallpaper).PutExtra(WallpaperManager.ExtraLiveWallpaperComponent, new ComponentName(from, "app.mewander.cat.SnowWallpaper"));
-        foreach (var i in new[] { ours, new Intent(WallpaperManager.ActionLiveWallpaperChooser) })
-            try { from.StartActivity(i); return true; }
-            catch (ActivityNotFoundException) { }
-        return false;
-    }
+    public static bool Offer(Activity from) => Papers.Offer(from, "app.mewander.cat.SnowWallpaper");
 
-    /// <summary>Whether it is the wallpaper of the home screen, and of the lock screen, now. From Android 14 on each may have its own.</summary>
-    public static (bool Home, bool Lock) IsSet(Context c)
-    {
-        try
-        {
-            var wm = WallpaperManager.GetInstance(c);
-            if (!OperatingSystem.IsAndroidVersionAtLeast(34)) return wm?.WallpaperInfo?.PackageName == c.PackageName ? (true, true) : (false, false);
-            bool home = wm?.GetWallpaperInfo(WallpaperManagerFlags.System)?.PackageName == c.PackageName;
-            // Without one of its own the lock screen shows that of the home screen.
-            return (home, wm?.GetWallpaperId(WallpaperManagerFlags.Lock) is < 0 ? home : wm?.GetWallpaperInfo(WallpaperManagerFlags.Lock)?.PackageName == c.PackageName);
-        }
-        catch (Java.Lang.Exception) { return (false, false); }
-    }
+    /// <summary>Whether it is the wallpaper of the home screen, and of the lock screen, now.</summary>
+    public static (bool Home, bool Lock) IsSet(Context c) => Papers.IsSet(c, Family.Cats);
 
     /// <summary>
     /// Draws the winter behind the icons: the picture, falling snow, what stands on the ground, and the snow on the icons, which moves with
@@ -53,7 +35,7 @@ public sealed class SnowWallpaper : WallpaperService
         readonly Options _o;
         readonly KeyguardManager? _guard;
         readonly PowerManager? _power;
-        readonly Paint _blocks = new() { FilterBitmap = false }, _smooth = new(PaintFlags.FilterBitmap), _sky = new();
+        readonly Paint _blocks = new() { FilterBitmap = false }, _smooth = new(PaintFlags.FilterBitmap);
         readonly Frost _frost = new();
         /// <summary>The snow on the icons of every page, side by side. No cats here, so it keeps its shape while the pages move.</summary>
         readonly CatWorld _caps = new() { ReducedMotion = true };
@@ -61,11 +43,9 @@ public sealed class SnowWallpaper : WallpaperService
         CatWorld? _own;
         HomeWorld? _ownAt;
         Scene? _scene;
-        Bitmap? _pic, _ice;
-        (string Back, int Version) _picFor = ("", -1);
-        /// <summary>The harbour town, when it is what is behind the icons; and how bright it was when the phone was told its colours last.</summary>
-        Harbour? _town;
-        double _told = -1;
+        readonly Behind _behind;
+        readonly CatSights _sights;
+        Bitmap? _ice;
         int _iceSeen = -1, _width, _height;
         float _density;
         ScreenSize _screen;
@@ -85,6 +65,7 @@ public sealed class SnowWallpaper : WallpaperService
         {
             _ctx = of;
             _o = Home.Options(of);
+            _behind = new Behind(of, _sights = new CatSights(of, _o), () => ForHome);
             _guard = of.GetSystemService(Context.KeyguardService).JavaCast<KeyguardManager>();
             _power = of.GetSystemService(Context.PowerService).JavaCast<PowerManager>();
             _picture = new Java.Lang.Runnable(() =>
@@ -101,13 +82,15 @@ public sealed class SnowWallpaper : WallpaperService
             base.OnCreate(holder);
             SetTouchEventsEnabled(true);
             Home.Changed += Changed;
+            Far.Changed += Changed;
             Launcher.Stroked += Stroked;
             if (IsPreview) return;
             Launcher.Recall(_ctx);
 #pragma warning disable CA1422                          // no longer for apps to send; the system still does
             var on = new IntentFilter(Intent.ActionCloseSystemDialogs);
 #pragma warning restore CA1422
-            _button = new HomeButton();
+            on.AddAction(Intent.ActionScreenOff);
+            _button = new HomeButton(() => { _sights.Slept(); _behind.Ahead(lockFirst: true); });
             if (OperatingSystem.IsAndroidVersionAtLeast(33)) _ctx.RegisterReceiver(_button, on, ReceiverFlags.Exported); else _ctx.RegisterReceiver(_button, on);
         }
 
@@ -116,21 +99,22 @@ public sealed class SnowWallpaper : WallpaperService
             _gone = true; _running = false;
             _soon.RemoveCallbacks(_picture);
             Home.Changed -= Changed;
+            Far.Changed -= Changed;
             Launcher.Stroked -= Stroked;
             if (Launcher.Paper == this) Launcher.Paper = null;
             if (_button is not null) _ctx.UnregisterReceiver(_button);
             _scene?.Dispose(); _scene = null;
-            _pic?.Recycle(); _pic = null;
+            _behind.Dispose();
             _ice?.Recycle(); _ice = null;
-            _town?.Close(); _town = null;
             base.OnDestroy();
         }
 
         /// <summary>The system tells every app when it closes its own menus, and why: the home button is one reason, the list of open apps another.</summary>
-        sealed class HomeButton : BroadcastReceiver
+        sealed class HomeButton(Action slept) : BroadcastReceiver
         {
             public override void OnReceive(Context? context, Intent? intent)
             {
+                if (intent?.Action == Intent.ActionScreenOff) { slept(); return; }
                 switch (intent?.GetStringExtra("reason"))
                 {
                     case "homekey": Launcher.Shown(homeKey: true); break;
@@ -144,7 +128,9 @@ public sealed class SnowWallpaper : WallpaperService
         public override void OnVisibilityChanged(bool visible)
         {
             base.OnVisibilityChanged(visible);
-            if (visible) Go(); else _running = false;
+            // Before the first picture is drawn it is known whether it is for the lock screen, and what is behind it has changed.
+            if (visible) { AskLock(); if (_width > 0) Live(Launcher.Now); Go(); }
+            else { _running = false; _behind.Hide(); }
             if (!IsPreview && ForHome)
             {
                 if (visible) Launcher.Shown(homeKey: false);
@@ -159,18 +145,19 @@ public sealed class SnowWallpaper : WallpaperService
             base.OnSurfaceChanged(holder, format, width, height);
             (_width, _height) = (width, height);
             float density = _ctx.Resources!.DisplayMetrics!.Density;
-            if (density != _density || _scene is null) { _scene?.Dispose(); _scene = new Scene(_density = density); _picFor = ("", -1); }
+            if (density != _density || _scene is null) { _scene?.Dispose(); _scene = new Scene(_density = density); }
             var at = OperatingSystem.IsAndroidVersionAtLeast(29) ? DisplayContext ?? _ctx : _ctx;
             try { _screen = ScreenSize.Of(at, at.GetSystemService(Context.WindowService).JavaCast<IWindowManager>()!); }
             catch (Java.Lang.Exception) { _screen = new(width, height, 0, 0, (int)(48 * density), (int)(28 * density)); }
+            _behind.Resize(width, height, Math.Max(_screen.Height - _screen.Navigation, height / 2));
             _stale = true;
             if (IsVisible) { Go(); Draw(); }
         }
 
-        public override void OnSurfaceRedrawNeeded(ISurfaceHolder? holder) { base.OnSurfaceRedrawNeeded(holder); Draw(); }
+        public override void OnSurfaceRedrawNeeded(ISurfaceHolder? holder) { base.OnSurfaceRedrawNeeded(holder); AskLock(); Draw(); }
         public override void OnSurfaceDestroyed(ISurfaceHolder? holder) { _running = false; base.OnSurfaceDestroyed(holder); }
 
-        void Changed() { _stale = true; if (IsVisible) Go(); }
+        void Changed() { _stale = true; if (IsVisible) Go(); else _behind.Ahead(lockFirst: _power?.IsInteractive == false); }
 
         /// <summary>Paints at once, as something else is to be seen now.</summary>
         public void Again() { if (IsVisible) { Go(); Draw(); Hurry(); } }
@@ -208,6 +195,9 @@ public sealed class SnowWallpaper : WallpaperService
 
         public override Bundle? OnCommand(string? action, int x, int y, int z, Bundle? extras, bool resultRequested)
         {
+            // The phone says that it is being unlocked before the lock screen is gone: what is behind the icons changes with it, not after it.
+            if (action == "android.wallpaper.keyguardgoingaway") _leaving = Launcher.Now;
+            else if (action == "android.wallpaper.goingtosleep") _leaving = 0;
             if (!IsPreview && !_locked && _density > 0)
             {
                 Diary.Note(action ?? "command", x / _density, y / _density);
@@ -222,8 +212,7 @@ public sealed class SnowWallpaper : WallpaperService
         {
             if (!OperatingSystem.IsAndroidVersionAtLeast(27)) return null;
             // From these the phone chooses black or white for its clock and the names of the apps.
-            Load();
-            return (_town?.Pic ?? _pic) is { } pic ? WallpaperColors.FromBitmap(pic) : base.OnComputeColors();
+            return _behind.Picture is { } pic ? WallpaperColors.FromBitmap(pic) : base.OnComputeColors();
         }
 
         // ------------------------------------------------------------------ fingers
@@ -311,48 +300,28 @@ public sealed class SnowWallpaper : WallpaperService
                 var (onPages, low) = _o.OnIcons && _height > _width ? Launcher.Icons(_o, pages, wide, high) : ([], []);
                 _caps.SetSurfaces(onPages.Concat(low));
                 _caps.Step(1 / 60.0);
-                Load();
                 // The cats start anew with what has been changed, their models read first.
                 _own = null; _ownAt = null; _ownReady = false;
             }
         }
 
-        void Load()
+        void AskLock()
         {
-            string back = _o.Back == Options.Own && !System.IO.File.Exists(Backdrop.File(_ctx)) ? Options.Winter : _o.Back;
-            if (back == Options.Town)
-            {
-                if (_width == 0) return;
-                int floor = Math.Max(_screen.Height - _screen.Navigation, _height / 2);
-                if (_town is { } there && there.Fits(_width, floor)) return;
-                there = _town!;
-                _town = new Harbour(_width, floor);
-                there?.Close();
-                _pic?.Recycle(); _pic = null; _mean = null; _told = -1; _picFor = (back, -1);
-                return;
-            }
-            if (_town is not null) { _town.Close(); _town = null; if (_scene is not null) _scene.Light = new(255, 255, 255); }
-            var want = (back, Backdrop.Version);
-            if (want == _picFor && _pic is not null) return;
-            var old = _pic;
-            _pic = (back == Options.Own ? BitmapFactory.DecodeFile(Backdrop.File(_ctx)) : null)
-                ?? BitmapFactory.DecodeResource(_ctx.Resources, Resource.Drawable.winter_night, new BitmapFactory.Options { InScaled = false });
-            _picFor = want; _mean = null;
-            old?.Recycle();
-            if (_scene is not null) _scene.Bright = back == Options.Own && _pic is not null && Backdrop.Light(_pic) > .6;
-            if (OperatingSystem.IsAndroidVersionAtLeast(27)) NotifyColorsChanged();
+            bool was = _locked;
+            _locked = _guard?.IsKeyguardLocked == true;
+            if (was && !_locked && !IsPreview && ForHome) Launcher.Shown(homeKey: false);
         }
 
-        /// <summary>The town goes on living, and the light in it falls on the cats and the snow as well.</summary>
+        /// <summary>What is behind the icons goes on, and its light falls on the cats and the snow as well.</summary>
         void Live(double now)
         {
-            if (_town is not { } town || !town.Beat(now, DateTime.Now, _o.WeatherNow) || _scene is null) return;
-            _scene.Light = town.Shade; _scene.Bright = town.Light > .6;
-            if (Math.Abs(town.Light - _told) < .12) return;
-            // The names of the apps are written in black or white according to this.
-            _told = town.Light; _mean = null;
+            _behind.Beat(_seen = now, _locked && Launcher.Now - _leaving > 2 || !ForHome);
+            if (_scene is not null) { _scene.Light = _behind.Shade; _scene.Bright = _behind.Bright; }
+            if (!_behind.Recoloured) return;
+            _behind.Recoloured = false; _mean = null;
             if (OperatingSystem.IsAndroidVersionAtLeast(27)) NotifyColorsChanged();
         }
+        double _seen, _leaving;
 
         /// <summary>Gets a world of its own going when no cats are out.</summary>
         async void Wake()
@@ -384,9 +353,7 @@ public sealed class SnowWallpaper : WallpaperService
                 _asked = now;
                 if (OperatingSystem.IsAndroidVersionAtLeast(30)) _hertz = DisplayContext?.Display?.RefreshRate ?? 60;
                 if (OperatingSystem.IsAndroidVersionAtLeast(33) && Launcher.Busy) Choreographer.Instance!.PostVsyncCallback(Budget.Ask);
-                bool was = _locked;
-                _locked = _guard?.IsKeyguardLocked == true;
-                if (was && !_locked && !IsPreview && ForHome) Launcher.Shown(homeKey: false);
+                AskLock();
                 // The loop of the cats stops now and then; here they are seen.
                 Launcher.Cats?.Resume();
             }
@@ -418,9 +385,9 @@ public sealed class SnowWallpaper : WallpaperService
             }
             else Draw();
             if (Check.On) Picture(now);
-            _fast = busy |= Turning;
+            _fast = busy |= Turning || _behind.Changing;
             if (busy) Choreographer.Instance!.PostFrameCallback(this);
-            else Choreographer.Instance!.PostFrameCallbackDelayed(this, Launcher.Cats is null && _own is { SuggestedFps: >= 60 } ? 24 : 32);
+            else Choreographer.Instance!.PostFrameCallbackDelayed(this, _behind.Playing || Launcher.Cats is null && _own is { SuggestedFps: >= 60 } ? 24 : 32);
         }
         double _ownOwed;
 
@@ -499,7 +466,7 @@ public sealed class SnowWallpaper : WallpaperService
         /// <summary>The two plain colours are of the hue the picture has, one dark and one light.</summary>
         Rgb Tint(Launcher.Look look)
         {
-            var m = _mean ??= (_town?.Pic ?? _pic) is { } pic ? Backdrop.Mean(pic) : new Rgb(60, 80, 130);
+            var m = _mean ??= _behind.Picture is { } pic ? Backdrop.Mean(pic) : new Rgb(60, 80, 130);
             double k = 255 / Math.Max(8, Math.Max(m.R, Math.Max(m.G, m.B)));
             var hue = new Rgb(Math.Min(255, m.R * k), Math.Min(255, m.G * k), Math.Min(255, m.B * k));
             if (look == Launcher.Look.Dark) return new Rgb(0, 0, 0).Mix(hue, .27);
@@ -540,43 +507,7 @@ public sealed class SnowWallpaper : WallpaperService
             Ice(c);
         }
 
-        void Sky(Canvas c, double much = 1)
-        {
-            int alpha = (int)Math.Round(255 * much);
-            if (_town is { } town) { Seaside(c, town, alpha); return; }
-            if (_pic is null) { c.DrawColor(Color.Argb(alpha, 24, 36, 74)); return; }
-            _smooth.Alpha = _blocks.Alpha = alpha;
-            Sky(c, alpha);
-            _smooth.Alpha = _blocks.Alpha = 255;
-        }
-
-        /// <summary>The town, its ground line where the cats walk.</summary>
-        void Seaside(Canvas c, Harbour town, int alpha)
-        {
-            Color On(Color of) => Color.Argb(alpha, of.R, of.G, of.B);
-            if (town.Pic is not { } now) { c.DrawColor(On(town.Top)); return; }
-            float cell = town.Cell, top = MathF.Round((float)_floor * _density) - town.Ground * cell, end = top + now.Height * cell;
-            _blocks.Alpha = alpha;
-            c.DrawBitmap(now, null, new RectF(0, top, now.Width * cell, end), _blocks);
-            _blocks.Alpha = 255;
-            if (top > 0) { _sky.Color = On(town.Top); c.DrawRect(0, 0, _width, top, _sky); }
-            if (end < _height) { _sky.Color = On(town.Foot); c.DrawRect(0, end, _width, _height, _sky); }
-        }
-
-        void Sky(Canvas c, int alpha)
-        {
-            if (_picFor.Back == Options.Own)
-            {
-                float k = Math.Max(_width / (float)_pic!.Width, _height / (float)_pic.Height), w = _pic.Width * k, h = _pic.Height * k;
-                c.DrawBitmap(_pic, null, new RectF((_width - w) / 2, (_height - h) / 2, (_width + w) / 2, (_height + h) / 2), _smooth);
-                return;
-            }
-            // The winter night: its own ground line comes to the ground.
-            const int Under = 32;
-            float floor = (float)_floor * _density, above = _pic!.Height - Under, z = Math.Max(_width / (float)_pic.Width, floor / above), left = (_width - _pic.Width * z) / 2;
-            c.DrawBitmap(_pic, null, new RectF(left, floor - above * z, left + _pic.Width * z, floor + Under * z), _blocks);
-            if (floor + Under * z < _height) { _sky.Color = Color.Argb(alpha, 122, 150, 201); c.DrawRect(0, floor + Under * z, _width, _height, _sky); }
-        }
+        void Sky(Canvas c, double much = 1) => _behind.Draw(c, (int)Math.Round(255 * much), (float)_floor * _density, _seen);
 
         /// <summary>The snow on the icons, each page where a finger has moved it. The lowest row stays.</summary>
         void Caps(Canvas c, double wide)

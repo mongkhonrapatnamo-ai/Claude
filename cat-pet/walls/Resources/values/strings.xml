@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">Mewander Walls</string>
+  <string name="share_wallpaper">Use as wallpaper</string>
+  <string name="share_library">Keep as wallpapers</string>
+  <string name="wallpaper_about">Your pictures and clips on the home screen and the lock screen</string>
+</resources>

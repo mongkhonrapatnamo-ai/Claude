@@ -139,9 +139,12 @@ sealed class Options
     public double? PageGap;
     /// <summary>The snow goes with the pages by so many pictures later than is worked out for this phone (less than 0 = earlier).</summary>
     public int Later;
-    /// <summary>What is behind the icons: the winter night, the harbour town in the light of the hour, or a picture of the user's.</summary>
+    /// <summary>
+    /// What is behind the icons: the winter night, the harbour town in the light of the hour, a picture of the user's, or whatever is chosen
+    /// in the app for wallpapers.
+    /// </summary>
     public string Back = Winter;
-    public const string Winter = "winter", Town = "town", Own = "own";
+    public const string Winter = "winter", Town = "town", Own = "own", Walls = "walls";
     /// <summary>The weather over the town. Null = as the season and the snow have it.</summary>
     public TownWeather? Weather;
     public TownWeather WeatherNow => Weather ?? CatPet.Engine.Town.WeatherAt(DateTime.Now, Snow);
@@ -198,6 +201,13 @@ sealed class Options
         return o;
     }
 
+    /// <summary>What was saved as being behind the icons, for any thread.</summary>
+    public static string SavedBack(Context c)
+    {
+        try { return JsonNode.Parse(Store(c).GetString("options", null) ?? "{}")?["back"] is JsonValue v && v.TryGetValue(out string? back) ? back : Winter; }
+        catch (System.Text.Json.JsonException) { return Winter; }
+    }
+
     public void Save(Context c) => Store(c).Edit()!.PutString("options", Write().ToJsonString())!.Apply();
 
     void Read(JsonObject j)
@@ -219,7 +229,7 @@ sealed class Options
         _snow = j["snow"] is JsonValue sn && sn.TryGetValue(out bool snow) ? snow : null;
         ToyButtons = B("toyButtons", ToyButtons); SoftSnow = B("softSnow", SoftSnow); PlaySnow = B("playSnow", PlaySnow); OnIcons = B("onIcons", OnIcons); Ice = B("ice", Ice); 
         // Before 0.9 there were only the winter night and one picture.
-        Back = j["back"] is JsonValue back && back.TryGetValue(out string? behind) && behind is Winter or Town or Own ? behind! : B("ownPicture", false) ? Own : Winter;
+        Back = j["back"] is JsonValue back && back.TryGetValue(out string? behind) && behind is Winter or Town or Own or Walls ? behind! : B("ownPicture", false) ? Own : Winter;
         Weather = j["weather"] is JsonValue air && air.TryGetValue(out string? sky) && Enum.TryParse(sky, out TownWeather w) && Enum.IsDefined(w) ? w : null;
         PagesFor = D("pagesFor", PagesFor, 200, 2000);
         PageGap = D("pageGap", double.NaN, -40, 40) is var gap && double.IsNaN(gap) ? null : gap;

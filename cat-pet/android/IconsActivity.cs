@@ -93,7 +93,7 @@ public sealed class IconsActivity : Activity
         if (OperatingSystem.IsAndroidVersionAtLeast(30))
         {
             if (!OperatingSystem.IsAndroidVersionAtLeast(35)) Window!.SetDecorFitsSystemWindows(false);
-            _editor.SetOnApplyWindowInsetsListener(new MainActivity.Edges(0));
+            _editor.SetOnApplyWindowInsetsListener(new Edges(0));
         }
         else _editor.SetFitsSystemWindows(true);
         SetContentView(_editor);

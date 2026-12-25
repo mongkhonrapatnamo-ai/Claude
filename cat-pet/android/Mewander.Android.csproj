@@ -10,8 +10,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>Mewander</RootNamespace>
     <ApplicationId>app.mewander.cat</ApplicationId>
-    <ApplicationVersion>10</ApplicationVersion>
-    <ApplicationDisplayVersion>0.9</ApplicationDisplayVersion>
+    <ApplicationVersion>11</ApplicationVersion>
+    <ApplicationDisplayVersion>0.9.1</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <!-- The engine reads and writes cats with reflection. -->
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
@@ -32,6 +32,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../engine/src/CatPet.Engine/CatPet.Engine.csproj" />
+    <!-- What it shares with the app for wallpapers (../walls). -->
+    <Compile Include="../phone/*.cs" Link="phone/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

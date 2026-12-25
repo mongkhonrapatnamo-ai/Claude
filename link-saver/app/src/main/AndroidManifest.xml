@@ -5,6 +5,9 @@
     <!-- Only Android 8 and 9 need this to put a file in the gallery. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
+    <!-- The wallpaper app, which can take what was downloaded. -->
+    <queries><package android:name="app.mewander.walls" /></queries>
+
     <application
         android:name=".SaverApp"
         android:label="Link Saver"
@@ -27,6 +30,16 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <!-- The same page, opened by the wallpaper app: what is downloaded there goes back to it. -->
+        <activity
+            android:name=".GetActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="app.mewander.saver.GET" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
         <service android:name=".KeepGoing" android:exported="false" android:foregroundServiceType="dataSync" />

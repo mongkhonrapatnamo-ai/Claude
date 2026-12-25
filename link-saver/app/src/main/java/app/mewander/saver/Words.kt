@@ -37,6 +37,11 @@ interface Words {
     val already: String
     val emptyClipboard: String
     val fair: String
+    val forWalls: String
+    val pasteAndGo: String
+    val goesOn: String
+    val wallpaper: String
+    fun useThese(n: Int): String
     fun working(n: Int): String
     fun problem(p: Problem): String
 }
@@ -85,6 +90,11 @@ object English : Words {
     override val already = "That link is already in the list"
     override val emptyClipboard = "The clipboard has no text"
     override val fair = "For your own clips, or ones the owner lets you save."
+    override val forWalls = "What you download here goes back to the wallpaper app by itself, in the size that suits this screen."
+    override val pasteAndGo = "Paste and download"
+    override val goesOn = "Still downloading. It will be in the gallery."
+    override val wallpaper = "Use as wallpaper"
+    override fun useThese(n: Int) = if (n > 1) "Use the $n files that came" else "Use the file that came"
     override fun working(n: Int) = if (n == 1) "Downloading 1 link" else "Downloading $n links"
     override fun problem(p: Problem) = when (p) {
         Problem.Login -> "The site wants a login for this one. The app can't do that yet."
@@ -144,6 +154,11 @@ object Thai : Words {
     override val already = "ลิงก์นี้อยู่ในรายการแล้ว"
     override val emptyClipboard = "ไม่มีข้อความในคลิปบอร์ด"
     override val fair = "ใช้กับคลิปของตัวเอง หรือที่เจ้าของอนุญาต"
+    override val forWalls = "โหลดเสร็จแล้วจะกลับไปที่แอปวอลเปเปอร์เอง ในขนาดที่พอดีกับจอนี้"
+    override val pasteAndGo = "วางแล้วโหลดเลย"
+    override val goesOn = "ยังโหลดต่ออยู่ เสร็จแล้วจะอยู่ในแกลเลอรี"
+    override val wallpaper = "ใช้เป็นวอลเปเปอร์"
+    override fun useThese(n: Int) = if (n > 1) "ใช้ $n ไฟล์ที่ได้มา" else "ใช้ไฟล์ที่ได้มา"
     override fun working(n: Int) = "กำลังโหลด $n ลิงก์"
     override fun problem(p: Problem) = when (p) {
         Problem.Login -> "เว็บนี้ให้ล็อกอินก่อน แอปยังทำไม่ได้ในรุ่นนี้"

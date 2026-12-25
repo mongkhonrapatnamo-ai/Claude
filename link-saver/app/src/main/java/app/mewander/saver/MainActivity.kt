@@ -70,12 +70,14 @@ private class Tones(dark: Boolean) {
     val onTeal = if (dark) Color(12, 34, 36) else Color.White
 }
 
+const val WALLS = "app.mewander.walls"
+
 private val LocalTones = staticCompositionLocalOf { Tones(false) }
 
-class MainActivity : ComponentActivity() {
-    private val app get() = application as SaverApp
-    private val w get() = words(app.thai.value)
-    private var asked = emptyList<String>()
+open class MainActivity : ComponentActivity() {
+    protected val app get() = application as SaverApp
+    protected val w get() = words(app.thai.value)
+    private var held = emptyList<String>()
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -92,31 +94,57 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); take(intent) }
 
+    /** The wallpaper app opened the page and waits for what comes. */
+    protected open val forWalls get() = false
+    /** Files that can go to it although not every link gave one. */
+    protected val some = mutableStateOf(emptyList<String>())
+    private val hasWalls = mutableStateOf(false)
+
+    override fun onResume() {
+        super.onResume()
+        hasWalls.value = packageManager.getLaunchIntentForPackage(WALLS) != null
+    }
+
+    /** These links are on their way now. */
+    protected open fun asked(links: List<String>) {}
+    protected open fun hand(files: List<String>) {
+        val uris = ArrayList(files.map(Uri::parse))
+        val i = Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).setPackage(WALLS).setType(if (uris.size == 1) contentResolver.getType(uris[0]) else "*/*")
+        if (uris.size == 1) i.putExtra(Intent.EXTRA_STREAM, uris[0]) else i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        runCatching { startActivity(i.with(uris)) }
+    }
+
+    protected fun Intent.with(uris: List<Uri>): Intent {
+        clipData = ClipData.newUri(contentResolver, "Link Saver", uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+        return addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+
     /** A link shared from another app starts right away. */
-    private fun take(i: Intent) {
+    protected open fun take(i: Intent) {
         if (i.action != Intent.ACTION_SEND || i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         start(Links.find(i.getStringExtra(Intent.EXTRA_TEXT).orEmpty()))
     }
 
-    private fun start(links: List<String>): Boolean {
+    protected fun start(links: List<String>): Boolean {
         if (links.isEmpty()) { say(w.noLink); return false }
         if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            asked = links
+            held = links
             requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 1)
             return true
         }
-        if (app.queue.add(links) == 0) say(w.already)
+        if (app.queue.add(links, forWalls) == 0) say(w.already)
+        asked(links)
         return true
     }
 
     @Deprecated("Deprecated in Java")
     override fun onRequestPermissionsResult(code: Int, names: Array<String>, results: IntArray) {
         super.onRequestPermissionsResult(code, names, results)
-        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED && asked.isNotEmpty()) start(asked)
-        asked = emptyList()
+        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED && held.isNotEmpty()) start(held)
+        held = emptyList()
     }
 
-    private fun say(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+    protected fun say(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
     private val clipboard get() = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 
     private fun update() = thread { val r = app.update(); runOnUiThread { say(w.updated(r)) } }
@@ -149,7 +177,7 @@ class MainActivity : ComponentActivity() {
                     Say("Link Saver", Modifier.weight(1f).semantics { heading() }, t.ink, 26.sp, fontWeight = FontWeight.Bold)
                     Quiet(w.otherLanguage) { app.setThai(!thai) }
                 }
-                Say(w.fair, color = t.faint, fontSize = 14.sp)
+                Say(if (forWalls) w.forWalls else w.fair, color = t.faint, fontSize = 14.sp)
                 Spacer(Modifier.height(16.dp))
             }
             item("box") {
@@ -160,16 +188,21 @@ class MainActivity : ComponentActivity() {
                         decorationBox = { inner -> Box { if (text.isEmpty()) Say(w.hint, color = t.faint, fontSize = 16.sp); inner() } })
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (text.isEmpty()) Pill(w.paste, false) {
+                        if (text.isEmpty()) Pill(if (forWalls) w.pasteAndGo else w.paste, forWalls, if (forWalls) Modifier.weight(1f) else Modifier) {
                             val got = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString().orEmpty()
-                            if (got.isBlank()) say(w.emptyClipboard) else text = got.take(20000)
+                            if (got.isBlank()) say(w.emptyClipboard) else if (!forWalls || !start(Links.find(got))) text = got.take(20000)
                         } else Pill(w.clear, false) { text = "" }
-                        Pill(w.download(links.size), true, Modifier.weight(1f)) { if (start(links)) text = "" }
+                        if (text.isNotEmpty() || !forWalls) Pill(w.download(links.size), true, Modifier.weight(1f)) { if (start(links)) text = "" }
                     }
+                }
+                if (some.value.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Pill(w.useThese(some.value.size), true, Modifier.fillMaxWidth()) { hand(some.value) }
                 }
                 Spacer(Modifier.height(20.dp))
             }
-            item("quality") {
+            // For a wallpaper the app knows what is best.
+            if (!forWalls) item("quality") {
                 val any by app.anyApp.collectAsState()
                 Heading(w.quality)
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(t.soft).padding(4.dp)) {
@@ -236,6 +269,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val about = if (job.stage == Stage.Failed) status else listOf(Links.site(job.link), job.detail, status).filter { it.isNotEmpty() }.joinToString("  ·  ")
                 Say(about, Modifier.padding(top = 2.dp), if (job.stage == Stage.Failed) t.warn else t.faint, 13.sp, lineHeight = 18.sp)
+                if (file != null && hasWalls.value && job.toSee.isNotEmpty()) Row(Modifier.offset(x = (-12).dp)) { Quiet(w.wallpaper) { hand(job.toSee) } }
                 if (!job.over && job.stage != Stage.Waiting) {
                     val bar = Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp).height(4.dp)
                     if (job.stage == Stage.Loading && job.total > 0) LinearProgressIndicator({ (job.got.toFloat() / job.total).coerceIn(0f, 1f) }, bar, t.teal, t.soft, gapSize = 0.dp, drawStopIndicator = {})

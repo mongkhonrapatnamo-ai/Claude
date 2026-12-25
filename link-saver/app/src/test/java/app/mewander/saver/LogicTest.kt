@@ -102,6 +102,52 @@ class ReportTest {
     }
 }
 
+class CameTest {
+    private val a = "https://youtu.be/abc"; private val b = "https://x.com/a/status/1"
+    private val wanted = listOf(a, b).map(Links::same)
+    private fun job(id: Int, link: String, stage: Stage, vararg saved: String) = Job(id, link, stage, saved = saved.toList())
+
+    @Test fun waitsForAll() {
+        assertNull(Came.of(emptyList(), listOf(job(1, a, Stage.Done))))
+        assertNull(Came.of(wanted, emptyList()))
+        assertNull(Came.of(wanted, listOf(job(1, a, Stage.Done), job(2, b, Stage.Loading))))
+    }
+
+    /** Or the page would wait for them for ever. */
+    @Test fun clearedOnesCountNoMore() = assertEquals(Came(listOf("content://media/external/video/media/4"), true),
+        Came.of(wanted, listOf(job(4, b, Stage.Done, "content://media/external/video/media/4"))))
+
+    @Test fun givesWhatCanBeSeen() = assertEquals(Came(listOf("content://media/external/video/media/1", "content://media/external/images/media/3"), true), Came.of(wanted, listOf(
+        job(1, "https://www.youtube.com/watch?v=abc", Stage.Done, "content://media/external/video/media/1", "content://media/external/audio/media/2"), job(2, b, Stage.Done, "content://media/external/images/media/3"))))
+
+    @Test fun aSecondTryCounts() {
+        val first = listOf(job(1, a, Stage.Done, "content://media/external/video/media/1"), job(2, b, Stage.Failed))
+        assertEquals(Came(listOf("content://media/external/video/media/1"), false), Came.of(wanted, first))
+        assertNull(Came.of(wanted, first + job(3, b, Stage.Waiting)))
+        assertEquals(true, Came.of(wanted, first + job(3, b, Stage.Done, "content://media/external/video/media/4"))?.all)
+    }
+}
+
+class WallpaperTest {
+    private fun sort(screen: Int, av1: Boolean) = Engine.wallpaper(screen, av1).let { it[it.indexOf("-S") + 1] }
+
+    @Test fun asSharpAsTheScreen() {
+        assertEquals("lang,hdr:sdr,res:2160,fps:30,vcodec:vp9", sort(2340, false))
+        assertEquals("lang,hdr:sdr,res:2160,fps:30,vcodec:av01", sort(3120, true))
+        assertEquals("lang,hdr:sdr,res:1440,fps:30,vcodec:vp9", sort(1600, false))
+        assertEquals("lang,hdr:sdr,res:1080,fps:30,vcodec:vp9", sort(1280, false))
+    }
+
+    @Test fun aSecondTryIsForTheSame() {
+        val q = JobQueue(1) { throw Trouble(Problem.Offline) }
+        q.add(listOf("https://a.com/1"), wallpaper = true)
+        val end = System.nanoTime() + 5_000_000_000
+        while (q.jobs.value.any { !it.over }) { check(System.nanoTime() < end); Thread.sleep(5) }
+        q.retry(q.jobs.value[0].id)
+        assertTrue(q.jobs.value.single().wallpaper)
+    }
+}
+
 class StepsTest {
     @Test fun addsPictureAndSound() {
         val s = Steps()

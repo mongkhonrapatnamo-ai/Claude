@@ -64,17 +64,19 @@ class SaverApp : Application() {
         }
     }
 
+    /** The language of the app that opened this one, until one is chosen here. */
+    fun speakLike(code: String?) { if (code != null && !prefs.contains("thai")) thai.value = code == "th" }
     fun setThai(on: Boolean) { thai.value = on; prefs.edit().putBoolean("thai", on).apply() }
     fun setAnyApp(on: Boolean) { anyApp.value = on; prefs.edit().putBoolean("anyApp", on).apply() }
 
     private fun work(job: Job) {
         val key = "job ${job.id}"
-        val any = anyApp.value
-        report.begin(key, "$key  ${job.link}  ${if (any) "H.264" else "best"}")
+        val wish = if (job.wallpaper) Wish.Wallpaper else if (anyApp.value) Wish.AnyApp else Wish.Best
+        report.begin(key, "$key  ${job.link}  $wish")
         val folder = File(workDir, job.id.toString()).apply { mkdirs() }
         val from = System.currentTimeMillis()
         try {
-            val files = engine.download(job.link, folder, any,
+            val files = engine.download(job.link, folder, wish,
                 started = { p -> queue.onCancel(job.id) { engine.stop(p) } },
                 tell = { s -> queue.change(job.id) { it.copy(stage = s.stage, title = s.title ?: it.title, detail = s.detail ?: it.detail, got = s.got, total = s.total, speed = s.speed) } },
                 note = { report.add(key, it) })

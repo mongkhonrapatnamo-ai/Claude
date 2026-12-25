@@ -17,10 +17,28 @@ data class Job(
     val speed: Long = 0,
     val detail: String = "",
     val problem: Problem? = null,
+    val wallpaper: Boolean = false,
     /** Where the finished files are in the gallery. */
     val saved: List<String> = emptyList(),
 ) {
     val over get() = stage == Stage.Done || stage == Stage.Failed || stage == Stage.Cancelled
+    /** Those that can be looked at: a wallpaper is seen, not heard. */
+    val toSee get() = saved.filter { "/video/" in it || "/images/" in it }
+}
+
+/** What came of the links that were asked for. [all] = every one of them. */
+data class Came(val files: List<String>, val all: Boolean) {
+    companion object {
+        /**
+         * Null as long as one of the [wanted] links (as [Links.same] names them) is still on its way. A second try counts instead of the first, and
+         * what was cleared from the list counts no more.
+         */
+        fun of(wanted: Collection<String>, jobs: List<Job>): Came? {
+            val mine = wanted.mapNotNull { key -> jobs.lastOrNull { Links.same(it.link) == key } }
+            if (mine.isEmpty() || mine.any { !it.over }) return null
+            return Came(mine.flatMap { it.toSee }, mine.all { it.stage == Stage.Done })
+        }
+    }
 }
 
 class Trouble(val problem: Problem) : Exception(problem.name)
@@ -36,10 +54,10 @@ class JobQueue(private val atOnce: Int, private val work: (Job) -> Unit) {
     val jobs: StateFlow<List<Job>> = list
 
     /** Adds the links that are not on the way already; returns how many were added. */
-    fun add(links: List<String>): Int {
+    fun add(links: List<String>, wallpaper: Boolean = false): Int {
         val added = synchronized(lock) {
             val busy = list.value.filter { !it.over }.map { Links.same(it.link) }.toSet()
-            links.filter { Links.same(it) !in busy }.map { Job(next++, it) }.also { new -> list.update { it + new } }
+            links.filter { Links.same(it) !in busy }.map { Job(next++, it, wallpaper = wallpaper) }.also { new -> list.update { it + new } }
         }
         start()
         return added.size
@@ -66,7 +84,7 @@ class JobQueue(private val atOnce: Int, private val work: (Job) -> Unit) {
     fun retry(id: Int) {
         synchronized(lock) {
             val old = get(id)?.takeIf { it.over } ?: return
-            list.update { all -> all.map { if (it.id == id) Job(next++, old.link, title = old.title) else it } }
+            list.update { all -> all.map { if (it.id == id) Job(next++, old.link, title = old.title, wallpaper = old.wallpaper) else it } }
         }
         start()
     }

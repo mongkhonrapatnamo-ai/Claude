@@ -6,6 +6,18 @@ Links go to their own site only; the app has no server.
 
 The app is GPL-3.0 (see `LICENSE`), because [youtubedl-android](https://github.com/yausername/youtubedl-android) is.
 
+## For the wallpaper app
+
+[Mewander Walls](../cat-pet/walls) never uses the internet. Its button "From a link" opens this app with the action `app.mewander.saver.GET`, for a result:
+
+- `EXTRA_TEXT`: text with links, which start at once. Without it the user pastes them. `lang`: `en` or `th`, until a language is chosen here.
+- When every link asked for on that page is done, the page closes by itself and gives back the files as `content://` links in `clipData`, with the right to read them.
+  When some did not work it says why and offers those that came. Whoever leaves earlier finds the files in the gallery.
+- Clips are fetched in the size that suits the screen (`Engine.wallpaper`), without HDR and of a kind that the phone's own chip plays.
+- Only `app.mewander.walls` gets an answer.
+
+On this app's own page a finished clip has a button "Use as wallpaper" when that app is on the phone.
+
 ## Build
 
 Needs JDK 17 or later, Gradle 8.13 or later and the Android SDK (platform 36, build tools 36.0.0), named in `local.properties`.

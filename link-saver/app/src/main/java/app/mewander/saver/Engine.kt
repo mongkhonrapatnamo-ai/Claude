@@ -1,6 +1,8 @@
 package app.mewander.saver
 
 import android.content.Context
+import android.media.MediaCodecList
+import android.os.Build
 import android.os.Process as Os
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -9,6 +11,9 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+
+/** What the files are for: to keep them as good as they are, to open them in any app, or to have them behind the icons. */
+enum class Wish { Best, AnyApp, Wallpaper }
 
 /** Runs yt-dlp. The library unpacks Python and ffmpeg; the programs are started here, so that they can be watched and stopped. */
 class Engine(private val app: Context) {
@@ -48,7 +53,7 @@ class Engine(private val app: Context) {
         }.start().also { it.outputStream.close() }
     }
 
-    fun options(folder: File, anyApp: Boolean): List<String> = buildList {
+    fun options(folder: File, wish: Wish): List<String> = buildList {
         addAll(listOf("--ignore-config", "--no-cache-dir", "--no-plugin-dirs", "-v"))
         addAll(listOf("--js-runtimes", "quickjs:$bin/libqjs.so", "--ffmpeg-location", "$bin/libffmpeg.so"))
         addAll(listOf("--no-playlist", "--playlist-items", "1:$MOST", "--no-mtime", "--socket-timeout", "20", "--retries", "5", "--fragment-retries", "5"))
@@ -57,13 +62,23 @@ class Engine(private val app: Context) {
         addAll(listOf("--print", "before_dl:@I %(.{title,format_id,width,height,fps,vcodec,acodec,tbr,filesize_approx,ext})j", "--print", "after_move:@F %(filepath)j"))
         addAll(listOf("--windows-filenames", "-P", folder.path, "-o", "%(title).80B [%(id).40s].%(ext)s"))
         // Nothing is encoded again: ffmpeg only puts the picture and the sound in one file.
-        if (anyApp) addAll(listOf("-S", "vcodec:h264,lang,quality,res,fps,hdr:12,acodec:aac", "--merge-output-format", "mp4"))
-        else addAll(listOf("-f", "bv*+ba/b", "--merge-output-format", "mp4/mkv"))
+        when (wish) {
+            Wish.AnyApp -> addAll(listOf("-S", "vcodec:h264,lang,quality,res,fps,hdr:12,acodec:aac", "--merge-output-format", "mp4"))
+            Wish.Best -> addAll(listOf("-f", "bv*+ba/b", "--merge-output-format", "mp4/mkv"))
+            Wish.Wallpaper -> addAll(wallpaper(app.resources.displayMetrics.let { maxOf(it.widthPixels, it.heightPixels) }, ownAv1))
+        }
+    }
+
+    /** The phone's own chip plays AV1. Without that it would be work for the processor. */
+    private val ownAv1 by lazy {
+        Build.VERSION.SDK_INT >= 29 && runCatching {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { !it.isEncoder && it.isHardwareAccelerated && "video/av01" in it.supportedTypes }
+        }.getOrDefault(false)
     }
 
     /** Downloads one link into [folder] and returns the files. */
-    fun download(link: String, folder: File, anyApp: Boolean, started: (Process) -> Unit, tell: (Step) -> Unit, note: (String) -> Unit): List<File> {
-        val p = python(listOf(program.path) + options(folder, anyApp) + listOf("--", link))
+    fun download(link: String, folder: File, wish: Wish, started: (Process) -> Unit, tell: (Step) -> Unit, note: (String) -> Unit): List<File> {
+        val p = python(listOf(program.path) + options(folder, wish) + listOf("--", link))
         started(p)
         val files = ArrayList<File>()
         val said = StringBuilder()
@@ -134,6 +149,17 @@ class Engine(private val app: Context) {
         const val RELEASE = "https://github.com/yt-dlp/yt-dlp/releases/latest/download"
         /** A post with many clips gives them all; a long list of clips stops here. */
         const val MOST = 20
+
+        /**
+         * A clip that plays behind the icons all day: as sharp as a screen of this length (in pixels) can show and no sharper, without HDR, rather with
+         * 30 pictures a second than 60, and of a kind that the phone's own chip plays. That is smooth and saves the battery. An upright clip fills
+         * the screen with its width, so 1440 is plenty.
+         */
+        fun wallpaper(screen: Int, av1: Boolean): List<String> {
+            val most = listOf(1080, 1440).find { it * 5 / 4 >= screen } ?: 2160
+            return listOf("-f", "bv*[aspect_ratio<1][width<=1440]+ba/b[aspect_ratio<1][width<=1440]/bv*+ba/b",
+                "-S", "lang,hdr:sdr,res:$most,fps:30,vcodec:${if (av1) "av01" else "vp9"}", "--merge-output-format", "mp4/mkv")
+        }
     }
 }
 

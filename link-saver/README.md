@@ -21,5 +21,5 @@ The build fetches yt-dlp from its GitHub page and checks it against the checksum
 ## Tests on the emulator
 
 `PhoneTest` needs `python3 tools/pretend_server.py <folder>` on the computer. The folder holds `one.mp4` (H.264 and AAC in one file), `two.mpd` (picture and sound apart),
-`slow.mp4` (about 40 MB of anything), and `rel`, `new`, `broken`, each with a `yt-dlp` and its `SHA2-256SUMS`: the library's old one, the one the app carries, and one cut short.
+`slow.mp4` (about 40 MB of anything), and `rel`, `new`, `broken`, each with a `yt-dlp` and its `SHA2-256SUMS`: the library's old one, the one the app carries, and one cut short (with the checksum of `rel`).
 Without KVM, start Android with `setprop ro.hw_timeout_multiplier 20` as root and restart the framework, or its watchdog keeps killing it.

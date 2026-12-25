@@ -250,10 +250,11 @@ sealed class Scene(float density) : IDisposable
     public void Cats(Canvas c, CatWorld w)
     {
         foreach (var gone in _cats.Keys.Where(k => !w.Cats.Contains(k)).ToArray()) { _cats[gone].Bmp.Recycle(); _cats.Remove(gone); }
+        w.DeviceGrid = density;
         foreach (var cat in w.Cats)
         {
             if (Out(cat.X - 160, cat.X + 160)) continue;
-            double detail = Detail(cat, w, density);
+            double detail = Detail(cat, density);
             var f = Frame(cat, w, detail);
             var (x0, y0, x1, y1) = f.Content;
             if (x1 < x0) continue;
@@ -276,8 +277,8 @@ sealed class Scene(float density) : IDisposable
     /// Picture pixels for each world unit a cat is drawn with. The 3D cats are drawn at their own number of pixels and enlarged by the
     /// graphics chip, which costs the battery less.
     /// </summary>
-    public static double Detail(Cat c, CatWorld w, double density) =>
-        c.Model is { Smooth: true } m ? Math.Min(density, Math.Max(1, m.Scale / (m.PixelSize * c.Profile.Size * w.Scale))) : density;
+    public static double Detail(Cat c, double density) =>
+        c.Model is { Smooth: true } m ? Math.Min(density, Math.Max(1, m.Scale / c.PixelUnits)) : density;
 
     /// <summary>The cat's picture for now, with the front of the box or tree it is in.</summary>
     public static CatFrame Frame(Cat cat, CatWorld w, double scale)

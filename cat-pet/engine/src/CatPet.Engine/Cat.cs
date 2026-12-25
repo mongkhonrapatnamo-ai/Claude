@@ -79,6 +79,12 @@ public sealed class Cat
     internal double Odo;
     /// <summary>World units per art pixel for movement and size (K) and for drawing (RenderK; differs only for sprite packs).</summary>
     internal double K, RenderK, Half, Hang;
+    /// <summary><see cref="RenderK"/> while it climbs, seen from the side and from behind: the same, unless <see cref="CatWorld.SameSize"/> is on.</summary>
+    internal double ClimbK, ClimbBackK;
+    /// <summary>What it was drawn with the last time.</summary>
+    internal double DrawnK;
+    /// <summary>World units for each art pixel of its model (<see cref="ModelPack.PixelSize"/> with all the sizes the user has set).</summary>
+    public double PixelUnits => RenderK;
     /// <summary>With <see cref="CatWorld.Climbs"/>: leaps still to come in a row, and where the last one began.</summary>
     internal int Leaps;
     internal string? LeptFrom;
@@ -137,11 +143,47 @@ public sealed class Cat
             double px = sp.Pack.PixelSize;
             RenderK = smooth ? px * _profile.Size * sc : Math.Max(1, M.Round(px * _profile.Size * sc));
             K = RenderK * 3 / px;
+            ClimbK = ClimbBackK = RenderK;
+            if (World.SameSize && sp.Pack.Tall is { Stand: >= 8 } tall)
+            {
+                // Every cat stands as tall as the first pixel cat, however big it is in its own pictures, and takes up as much of a wall.
+                double k = CatWorld.StandTall / tall.Stand * _profile.Size * sc;
+                // Whole pixels leave that first cat a little taller or shorter; other pixel cats go by what it really is, or one could round up and the other down.
+                if (!smooth) k = Snap(CatWorld.StandTall / CatWorld.StandPixels * _profile.Size * sc) * CatWorld.StandPixels / tall.Stand;
+                RenderK = Snap(k);
+                K = RenderK * tall.Stand / CatWorld.StandTall * 3.75;
+                ClimbK = tall.Climb > 0 ? Snap(k * Math.Min(1, 1.15 * tall.Stand / tall.Climb)) : RenderK;
+                ClimbBackK = tall.Back > 0 ? Snap(k * Math.Min(1, 1.225 * tall.Stand / tall.Back)) : RenderK;
+            }
         }
-        else RenderK = K = smooth ? 3 * _profile.Size * sc : Math.Max(2, M.Round(3 * _profile.Size * sc));
+        else ClimbK = ClimbBackK = RenderK = K = smooth ? 3 * _profile.Size * sc : Math.Max(2, M.Round(3 * _profile.Size * sc));
         Half = (D.Bl + D.Rh) * K;
         Side = Skin is { } wide ? wide.Pack.Side * RenderK / wide.Pack.Scale : Half * 1.75; // the drawn cat's tail while it walks
         Hang = (D.Ll * .75 + D.Rb * .6 + D.Bl * 1.7) * K;
+    }
+
+    /// <summary>Pixel art keeps whole pixels of the screen (<see cref="CatWorld.DeviceGrid"/>), so that it is as big as the cat believes.</summary>
+    double Snap(double k) => Skin is { Pack.Smooth: false } ? Math.Max(1, M.Round(k * World.DeviceGrid)) / World.DeviceGrid : k;
+
+    /// <summary>
+    /// <see cref="RenderK"/> for this moment. On a wall it is that of the climbing poses; the cat gets there and back in a few steps, during
+    /// the leap and with the pictures of pulling itself up, so that it does not change its size at once.
+    /// </summary>
+    internal double NowK
+    {
+        get
+        {
+            if (Wall is not { } a) return RenderK;
+            double k = a.Back ? ClimbBackK : ClimbK;
+            if (k == RenderK) return k;
+            double part = a.T / Math.Max(.05, a.Wait);
+            return a.Step switch
+            {
+                Ascent.Stage.Leap => Snap(M.Lerp(RenderK, k, Math.Min(1, Math.Floor(part * 4) / 4))),
+                Ascent.Stage.Over => Snap(M.Lerp(k, RenderK, Math.Min(1, Math.Floor(part * 4) / 3))),
+                _ => k,
+            };
+        }
     }
 
     /// <summary>
@@ -150,6 +192,7 @@ public sealed class Cat
     /// </summary>
     public CatFrame Render(double deviceScale = 1)
     {
+        DrawnK = NowK;
         if (IsHidden && InBox is { } gift)
         {
             // Nothing to see but the present; clicking or stroking that finds the cat.
@@ -171,7 +214,7 @@ public sealed class Cat
             var (dx, dy) = anim.Offsets is { } off && i < off.Length ? off[i] : (0, 0);
             var px = skin.Frame(anim, i, out var bounds);
             Ras.Show(px, pack.CellW, pack.CellH + skin.Room, pack.AnchorX - dx, pack.AnchorY + skin.Room - dy, bounds);
-            Renderer.Compose(Ras, RenderK, Facing * pack.Faces, X, Y + Sunk, deviceScale, pack.Smooth, _frame);
+            Renderer.Compose(Ras, DrawnK, Facing * pack.Faces, X, Y + Sunk, deviceScale, pack.Smooth, _frame);
             World.Snow.Cover(this, _frame);
             KeepInside();
             Box = _frame.Box;

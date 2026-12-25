@@ -136,7 +136,8 @@ public sealed partial class CatWorld
     /// <summary>The longest leap from a platform to a wall beside it, and the longest climb straight up.</summary>
     const double WallGap = 64, Highest = 900;
 
-    static double ClimbUnit(Cat c) => c.RenderK / c.Skin!.Pack.Scale;
+    /// <summary>World units for a cell pixel of its climbing poses.</summary>
+    static double ClimbUnit(Cat c, bool back) => (back ? c.ClimbBackK : c.ClimbK) / c.Skin!.Pack.Scale;
 
     /// <summary>What a cat could climb from where it stands, each with how much it would like to.</summary>
     List<(Ascent A, double W)> ClimbPlaces(Cat c)
@@ -144,7 +145,7 @@ public sealed partial class CatWorld
         var list = new List<(Ascent, double)>();
         if ((_walls.Count == 0 && !ClimbsUp) || !CanClimb(c)) return list;
         var f = c.Skin!.Pack.Climbs;
-        double u = ClimbUnit(c), low = Low * u;
+        double u = ClimbUnit(c, false), low = Low * u;
         var s = SurfOf(c);
         if (f.Side)
             foreach (var w in _walls.Values)
@@ -165,6 +166,7 @@ public sealed partial class CatWorld
                 }
             }
         if (!ClimbsUp || !f.Back) return list;
+        u = ClimbUnit(c, true); low = Low * u;
         double x0 = s.X0 + 8, x1 = s.X1 - 8;
         if (KeepInView && s.IsGround) { x0 = Math.Max(x0, s.X0 + c.Side * .7); x1 = Math.Min(x1, s.X1 - c.Side * .7); }
         // Not half on the page beside the one in view.
@@ -222,7 +224,7 @@ public sealed partial class CatWorld
         }
         if (a.T < a.Wait) return false;
         // Off the floor in one leap, and hold on.
-        double u = ClimbUnit(c);
+        double u = ClimbUnit(c, a.Back);
         a.Foot = c.Y;
         a.First = Math.Max(a.To, c.Y - (Low + Range(14, 46)) * u);
         a.Step = Ascent.Stage.Leap; a.T = 0; a.FromX = c.X; a.FromY = c.Y;
@@ -232,7 +234,7 @@ public sealed partial class CatWorld
         return false;
     }
 
-    static double OnWallX(Cat c, Ascent a) => a.Back ? a.X : a.X - a.Dir * c.Skin!.Pack.Climbs.Wall * ClimbUnit(c);
+    static double OnWallX(Cat c, Ascent a) => a.Back ? a.X : a.X - a.Dir * c.Skin!.Pack.Climbs.Wall * ClimbUnit(c, false);
 
     /// <summary>A cat on a wall, per frame. It belongs to no surface here.</summary>
     void StepClimb(Cat c, Ascent a, double dt)
@@ -240,7 +242,7 @@ public sealed partial class CatWorld
         c.T += dt; a.T += dt; c.Moving = 0;
         if (c.Skin is null || !CanClimb(c)) { Slip(c); return; }
         var f = c.Skin.Pack.Climbs;
-        double u = ClimbUnit(c), top = Top + f.BackTop * u + 6;
+        double u = ClimbUnit(c, a.Back), top = Top + f.BackTop * u + 6;
         var ledge = Plat(a.Ledge);
         if (a.Wall is not null)
         {
@@ -284,7 +286,7 @@ public sealed partial class CatWorld
                     if (d < 0 && a.T > 1.2 && Rng.NextDouble() < dt * .3) Hold(a, Range(.7, 1.6));
                     return;
                 }
-                if (ledge is not null) { a.Step = Ascent.Stage.Over; a.T = 0; a.Wait = OverTime(c, a); OverEdge(c, a, f, ledge, u); return; }
+                if (ledge is not null) { a.Step = Ascent.Stage.Over; a.T = 0; a.Wait = OverTime(c, a); OverEdge(c, a, f, ledge); return; }
                 if (c.Y >= a.Foot - (Low + 2) * u) { Drop(c); return; }      // down again
                 Hold(a, Range(1.2, 3.2));
                 return;
@@ -299,7 +301,7 @@ public sealed partial class CatWorld
             default:
             {
                 if (ledge is null) { Slip(c); return; }
-                OverEdge(c, a, f, ledge, u);
+                OverEdge(c, a, f, ledge);
                 if (a.T < a.Wait) return;
                 c.Wall = null; c.PlatformId = ledge.Id;
                 c.X = M.Clamp(c.X, ledge.X0, ledge.X1); c.Y = ledge.At(c.X);
@@ -312,8 +314,9 @@ public sealed partial class CatWorld
     }
 
     /// <summary>Puts the cat where the pose that goes over the edge belongs: its anchor is beyond the wall already, and still below the edge.</summary>
-    static void OverEdge(Cat c, Ascent a, ClimbFit f, Span ledge, double u)
+    static void OverEdge(Cat c, Ascent a, ClimbFit f, Span ledge)
     {
+        double u = c.NowK / c.Skin!.Pack.Scale;
         c.X = a.Back ? a.X : a.X - a.Dir * f.UpWall * u;
         c.Y = ledge.At(M.Clamp(a.X, ledge.X0, ledge.X1)) + (a.Back ? f.BackLedge : f.UpLedge) * u;
     }
@@ -384,7 +387,7 @@ public sealed partial class CatWorld
     bool Cling(Cat c)
     {
         if (_walls.Count == 0 || c.Skin?.Pack.Climbs is not { Side: true } f) return false;
-        double u = ClimbUnit(c);
+        double u = ClimbUnit(c, false);
         foreach (var w in _walls.Values)
             foreach (int dir in new[] { -1, 1 })
             {
@@ -406,7 +409,7 @@ public sealed partial class CatWorld
     {
         var p = c.Skin!.Pack;
         var f = p.Climbs;
-        double u = ClimbUnit(c);
+        double u = ClimbUnit(c, a.Back);
         return a.Step switch
         {
             Ascent.Stage.Leap => ("jump", 0, .3),

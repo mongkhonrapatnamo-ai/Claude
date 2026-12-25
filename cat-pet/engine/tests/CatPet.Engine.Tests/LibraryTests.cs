@@ -43,6 +43,31 @@ public class LibraryTests
     }
 
     [Fact]
+    public void Shows_a_new_one_at_once_although_the_hours_choose()
+    {
+        for (int day = 0; day < 4; day++)
+            foreach (int hour in new[] { 2, 7, 12, 17, 22 })
+                for (int others = 1; others < 14; others++)
+                {
+                    var l = Of([.. Enumerable.Range(0, others).Select(i => "a" + i)]);
+                    l.Use("a0", Library.Where.Both, Now); l.Take(others > 1 ? PictureTurn.Times : PictureTurn.Never, Now);
+                    var was = l.Shots.ToArray();
+                    var at = Now.Date.AddDays(day).AddHours(hour);
+                    var shot = new Shot("new");
+                    l.Add(shot); l.Show(shot, Library.Where.Both, at);
+                    Assert.Equal(("new", "new"), (See(l, false, at), See(l, true, at)));
+                    // The others are all still there, in their order.
+                    Assert.Equal(was, l.Shots.Where(s => s != shot));
+                }
+        // For the lock screen alone it needs no turn.
+        var two = Of("a", "b", "c");
+        two.Use("a", Library.Where.Both, Now); two.Take(PictureTurn.Times, Now);
+        string home = See(two, false);
+        two.Show(two.Shots[2], Library.Where.Lock, Now);
+        Assert.Equal((home, "c"), (See(two, false), See(two, true)));
+    }
+
+    [Fact]
     public void Drops_one_wherever_it_was_used()
     {
         var l = Of("a", "b", "c");

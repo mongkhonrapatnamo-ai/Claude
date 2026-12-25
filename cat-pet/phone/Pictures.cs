@@ -162,7 +162,7 @@ static class Pictures
     {
         try
         {
-            if (OperatingSystem.IsAndroidVersionAtLeast(28)) return ImageDecoder.DecodeBitmap(ImageDecoder.CreateSource(c.ContentResolver!, from), fit);
+            if (OperatingSystem.IsAndroidVersionAtLeast(28)) return ImageDecoder.DecodeBitmap(Source(c, from), fit);
             var size = new BitmapFactory.Options { InJustDecodeBounds = true };
             using (var s = c.ContentResolver!.OpenInputStream(from)) BitmapFactory.DecodeStream(s, null, size);
             if (size.OutWidth < 1) return null;
@@ -185,11 +185,29 @@ static class Pictures
         catch (Exception e) when (e is Java.Lang.Throwable or System.IO.IOException) { Android.Util.Log.Warn("Mewander", e.Message); return null; }
     }
 
+    /// <summary>A picture that moves keeps its file open. One of the other app's must not make this app hang on that one meanwhile.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("android28.0")]
+    static ImageDecoder.Source Source(Context c, Uri from)
+    {
+        if (Family.Open(c, from) is not { } file) return ImageDecoder.CreateSource(c.ContentResolver!, from);
+        if (OperatingSystem.IsAndroidVersionAtLeast(31)) return ImageDecoder.CreateSource(new Opened(file));
+        using var s = new Android.OS.ParcelFileDescriptor.AutoCloseInputStream(file);
+        using var all = new Java.IO.ByteArrayOutputStream();
+        var part = new byte[1 << 16];
+        for (int n; (n = s.Read(part)) > 0; ) all.Write(part, 0, n);
+        return ImageDecoder.CreateSource(Java.Nio.ByteBuffer.Wrap(all.ToByteArray()!)!);
+    }
+
+    sealed class Opened(Android.OS.ParcelFileDescriptor file) : Java.Lang.Object, Java.Util.Concurrent.ICallable
+    {
+        public Java.Lang.Object? Call() => new Android.Content.Res.AssetFileDescriptor(file, 0, Android.Content.Res.AssetFileDescriptor.UnknownLength);
+    }
+
     /// <summary>A picture that moves, cut like <see cref="Cut(Context, Uri, Shot, int, int)"/>. Null = it does not.</summary>
     [System.Runtime.Versioning.SupportedOSPlatform("android28.0")]
     public static AnimatedImageDrawable? Moving(Context c, Uri from, Shot shot, int width, int height)
     {
-        try { return ImageDecoder.DecodeDrawable(ImageDecoder.CreateSource(c.ContentResolver!, from), new Fit(width, height, shot)) as AnimatedImageDrawable; }
+        try { return ImageDecoder.DecodeDrawable(Source(c, from), new Fit(width, height, shot)) as AnimatedImageDrawable; }
         catch (Java.Lang.Throwable e) { Android.Util.Log.Warn("Mewander", e.Message ?? ""); return null; }
     }
 }

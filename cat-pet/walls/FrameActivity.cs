@@ -115,7 +115,7 @@ public sealed class FrameActivity : Activity
             Add(to, Lang.T("Home screen", "หน้าหลัก"), false, () => Use(Library.Where.Home));
             Add(to, Lang.T("Lock screen", "หน้าล็อก"), false, () => Use(Library.Where.Lock));
             Add(to, Lang.T("Both", "ทั้งสองหน้า"), true, () => Use(Library.Where.Both));
-            Add(Row(), Lang.T("Only keep it in the app", "เก็บไว้ในแอปก่อน ยังไม่ใช้"), false, () => Use(null));
+            Add(Row(), _l.Turn == PictureTurn.Never ? Lang.T("Only keep it in the app", "เก็บไว้ในแอปก่อน ยังไม่ใช้") : Lang.T("Only keep it, its turn will come", "เก็บไว้ก่อน เดี๋ยวขึ้นเองตามรอบ"), false, () => Use(null));
         }
         else
         {
@@ -134,7 +134,7 @@ public sealed class FrameActivity : Activity
     /// <param name="where">Null = it is in use, or not, as before; only its place may have changed.</param>
     async void Use(Library.Where? where)
     {
-        if (where is { } to) _l.Use(_shot!.Id, to, DateTime.Now);
+        if (where is { } to) _l.Show(_shot!, to, DateTime.Now);
         Walls.Save(this);
         if (where is not null)
         {

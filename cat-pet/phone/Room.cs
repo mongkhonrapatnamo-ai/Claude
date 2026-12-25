@@ -37,11 +37,25 @@ static class Family
 
     public static Uri Chosen { get; } = Uri.Parse($"content://{WallsRoom}/chosen")!;
 
-    /// <summary>Asks the other app. Null = it is not there, or does not answer. May take a while.</summary>
+    /// <summary>
+    /// Asks the other app. Null = it is not there, or does not answer. May take a while. It is asked as one that may go at any time ("unstable"):
+    /// otherwise, when the phone ends or updates that app, it ends this one along with it, and with it the wallpaper.
+    /// </summary>
     public static Bundle? Call(Context c, string room, string what, string? more = null)
     {
-        try { return c.ContentResolver!.Call(Uri.Parse("content://" + room)!, what, more, null); }
+        ContentProviderClient? door = null;
+        try { door = c.ContentResolver!.AcquireUnstableContentProviderClient(room); return door?.Call(what, more, null); }
         catch (Java.Lang.Throwable) { return null; }
+        finally { door?.Close(); }
+    }
+
+    /// <summary>One of the files of the app for wallpapers, open without hanging on that app, for the same reason. Null = it is not one of those.</summary>
+    public static ParcelFileDescriptor? Open(Context c, Uri file)
+    {
+        if (file.Scheme != ContentResolver.SchemeContent || file.Authority != WallsRoom) return null;
+        var door = c.ContentResolver!.AcquireUnstableContentProviderClient(WallsRoom) ?? throw new Java.IO.FileNotFoundException(WallsRoom);
+        try { return door.OpenFile(file, "r"); }
+        finally { door.Close(); }
     }
 
     public static bool IsThere(Context c, string package)

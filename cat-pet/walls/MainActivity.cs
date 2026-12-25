@@ -317,7 +317,7 @@ public sealed class MainActivity : Activity
                 .SetMessage(Lang.T("Your home screen shows Mewander with another picture. Put yours behind the cats and the snow?", "ตอนนี้หน้าจอหลักเป็นวอลเปเปอร์ของ Mewander ที่ใช้ภาพอื่น เอารูปในนี้ไปไว้หลังแมวและหิมะไหม"))!
                 .SetPositiveButton(Lang.T("Behind the cats", "ไว้หลังแมวและหิมะ"), (_, _) => WithCats())!
                 .SetNegativeButton(Lang.T("Without cats", "แบบไม่มีแมว"), (_, _) => Papers.Offer(this, WallsPaper.Name))!.Show();
-        else Toast.MakeText(this, Lang.T("Changed", "เปลี่ยนแล้ว"), ToastLength.Short)!.Show();
+        else Toast.MakeText(this, _l.Turn == PictureTurn.Times && _l.Shots.Any(s => s.Id == id) ? Lang.T("Now say below what time it is for", "เลือกด้านล่างว่าใช้รูปนี้ตอนไหน") : Lang.T("Changed", "เปลี่ยนแล้ว"), ToastLength.Short)!.Show();
     }
 
     void Remove(Shot shot) => new AlertDialog.Builder(this)
@@ -382,7 +382,7 @@ public sealed class MainActivity : Activity
     /// </summary>
     void FromLink(string? text)
     {
-        var get = new Intent(Family.FromLink).SetPackage(Family.Saver)!;
+        var get = new Intent(Family.FromLink).SetPackage(Family.Saver)!.PutExtra("lang", Lang.Code)!;
         if (!string.IsNullOrWhiteSpace(text)) get.PutExtra(Intent.ExtraText, text);
         try { StartActivityForResult(get, AskLink); return; }
         catch (Java.Lang.Exception e) when (e is ActivityNotFoundException or Java.Lang.SecurityException) { }

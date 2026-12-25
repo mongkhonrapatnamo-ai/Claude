@@ -87,7 +87,8 @@ sealed class Clip : IDisposable
     {
         if (_closed) return;
         var player = _player = new MediaPlayer();
-        player.SetDataSource(_ctx, _from);
+        using (var file = Family.Open(_ctx, _from))
+            if (file is not null) player.SetDataSource(file.FileDescriptor!); else player.SetDataSource(_ctx, _from);
         player.SetVolume(0, 0);
         player.Looping = true;
         player.Error += (_, e) => { e.Handled = true; Fail($"{e.What} {e.Extra}"); };

@@ -86,6 +86,24 @@ public sealed class Library
         (Back, Since, Wakes) = (back, now, 0);
     }
 
+    /// <summary>
+    /// The user wants to see this one now, not only to choose it. When the hours of the day choose, it becomes one of this time of the day. Those of
+    /// the same time have a day each, by their order, so it also gets the place whose day it is.
+    /// </summary>
+    public void Show(Shot shot, Where where, DateTime now)
+    {
+        Use(shot.Id, where, now);
+        if (Turn != PictureTurn.Times || where == Where.Lock || Behind(false, now).Shot == shot) return;
+        shot.Time = Album.TimeOf(now);
+        Shots.Remove(shot);
+        for (int at = Shots.Count; at >= 0; at--)
+        {
+            Shots.Insert(at, shot);
+            if (at == 0 || Behind(false, now).Shot == shot) return;
+            Shots.RemoveAt(at);
+        }
+    }
+
     /// <summary>A new one, with the time of the day it is for until the user says otherwise.</summary>
     public void Add(Shot shot)
     {

@@ -208,6 +208,7 @@ public sealed class SnowWallpaper : WallpaperService
                 Diary.Note(action ?? "command", x / _density, y / _density);
                 // The home screen itself says that it was tapped where nothing stands.
                 if (action == WallpaperManager.CommandTap) Launcher.Nothing(x / (double)_density, y / (double)_density);
+                else if (action == WallpaperManager.CommandDrop) Launcher.Arranged = Launcher.Now;
             }
             return base.OnCommand(action, x, y, z, extras, resultRequested);
         }
@@ -364,6 +365,7 @@ public sealed class SnowWallpaper : WallpaperService
             if (!IsPreview && !_locked) { Launcher.Beat(now, _hertz); Launcher.Step(now); (busy, moving) = (Launcher.Busy, Launcher.Moving); }
             if (_scene is not null) _scene.Still = moving;
             if (!moving) Diary.Rest();
+            if (Launcher.Arranged > 0 && now - Launcher.Arranged > .9 && now - Launcher.Touched > .9 && Launcher.AtRest && !_locked && !IsPreview) Nudge.Offer(_ctx, _o);
             Arrange();
             if (Launcher.Cats is not null) _own = null;
             if (_own is null) { _ownAt = null; _ownReady = false; if (Launcher.Cats is null) Wake(); }

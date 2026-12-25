@@ -152,6 +152,27 @@ sealed class Options
     readonly HashSet<int> _boxes = [];
     public bool IsRough(int page) => _boxes.Contains(page) || page >= Pages.Count || Pages[page].Count == 0;
     public const int MaxPages = 9;
+    /// <summary>What was marked before the app found everything by itself. So nothing that was drawn by hand is lost.</summary>
+    (List<List<HomeMark>> Pages, List<HomeMark> Dock, double For)? _earlier;
+    public bool HasEarlier => _earlier is not null;
+
+    public void Remember()
+    {
+        if (Dock.Count > 0 || Pages.Any(p => p.Count > 0)) _earlier = ([.. Pages.Select(p => p.ToList())], [.. Dock], PagesFor);
+    }
+
+    /// <summary>Back to what was marked then; what there is now can be had back the same way.</summary>
+    public void TakeEarlier()
+    {
+        if (_earlier is not var (pages, dock, wide)) return;
+        Remember();
+        while (Pages.Count > pages.Count) DropPage();
+        while (Pages.Count < pages.Count) Pages.Add([]);
+        for (int p = 0; p < pages.Count; p++) Pages[p] = pages[p];
+        (Dock, PagesFor) = (dock, wide);
+        _boxes.Clear();
+    }
+
     /// <summary>Out of sight while an app fills the whole screen (games, films).</summary>
     public bool HideInFullScreen = true;
     /// <summary>Up on the keyboard while it is open, instead of behind it.</summary>
@@ -206,6 +227,8 @@ sealed class Options
             }
         }
         Dock = Marks(j["dock"]);
+        if (j["earlier"] is JsonObject before && before["pages"] is JsonArray { Count: > 0 } old)
+            _earlier = ([.. old.Take(MaxPages).Select(Marks)], Marks(before["dock"]), before["for"] is JsonValue f && f.TryGetValue(out double wide) && wide is >= 200 and <= 2000 ? wide : PagesFor);
         // Outlines that were found with a version before 0.6 may be jagged. They are made even once, so that nothing needs to be looked for again.
         if (!B("even", false))
         {
@@ -242,6 +265,7 @@ sealed class Options
         // A page that still has its old boxes keeps them as they were.
         ["pages"] = new JsonArray([.. Pages.Select((p, i) => _boxes.Contains(i) ? new JsonArray([.. p.Select(m => new JsonArray(Math.Round(m.X0, 1), Math.Round(m.Y0, 1), Math.Round(m.X1, 1), Math.Round(m.Y1, 1)))]) : Marks(p))]),
         ["dock"] = Marks(Dock), ["even"] = true,
+        ["earlier"] = _earlier is var (pages, dock, wide) ? new JsonObject { ["pages"] = new JsonArray([.. pages.Select(Marks)]), ["dock"] = Marks(dock), ["for"] = Math.Round(wide, 1) } : null,
         ["cats"] = new JsonArray([.. Cats.Select(p => new JsonObject { ["own"] = p.Own, ["look"] = JsonNode.Parse(p.Look.ToJson()) })]),
     };
 

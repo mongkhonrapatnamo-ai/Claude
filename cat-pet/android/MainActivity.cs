@@ -50,7 +50,7 @@ public sealed class MainActivity : Activity
         ShowState();
         ShowHome();                 // the wallpaper may have been set meanwhile, or the icons marked
         // Back from the system's settings with the permission: go on with what the user wanted.
-        if (_marking > 0 && Launcher.Now - _marking < 300) { _waiting = false; Mark(anew: false); }
+        if (_marking > 0 && Launcher.Now - _marking < 300) { _waiting = false; Mark(anew: false, _markAuto); }
         else if (_waiting && CatService.Allowed(this)) { _waiting = false; LetOut(); }
     }
 
@@ -418,7 +418,7 @@ public sealed class MainActivity : Activity
         s.RemoveAllViews();
         void Step(string n, string title, string about)
         {
-            s.AddView(_ui.Text($"{n}  {title}", 16, _ui.Ink, bold: true), _ui.Wide(14));
+            s.AddView(_ui.Text($"{n}  {title}".Trim(), 16, _ui.Ink, bold: true), _ui.Wide(14));
             s.AddView(_ui.Text(about, 13, _ui.Faint), _ui.Wide(2));
         }
 
@@ -427,7 +427,7 @@ public sealed class MainActivity : Activity
         // What is there already and what is missing, so that nobody has to wonder why no snow is to be seen.
         void Line(bool good, string yes, string no) => s.AddView(_ui.Text(good ? "✓  " + yes : "✗  " + no, 14, good ? _ui.Teal : _ui.Warn, bold: !good), _ui.Wide(6));
         Line(home, Lang.T("Snowy wallpaper on the home screen", "วอลเปเปอร์หิมะอยู่บนหน้าจอหลักแล้ว"), Lang.T("Snowy wallpaper not on the home screen yet: step 1", "ยังไม่ได้ตั้งวอลเปเปอร์หิมะบนหน้าจอหลัก ทำข้อ 1"));
-        Line(marked > 0, Lang.T($"Icons marked on {marked} of {_o.Pages.Count} pages", $"วาดตำแหน่งไอคอนแล้ว {marked} จาก {_o.Pages.Count} หน้า"), Lang.T("Icons not marked yet: step 2", "ยังไม่ได้วาดตำแหน่งไอคอน ทำข้อ 2"));
+        Line(marked > 0, Lang.T($"Icons known on {marked} of {_o.Pages.Count} pages", $"รู้ตำแหน่งไอคอนแล้ว {marked} จาก {_o.Pages.Count} หน้า"), Lang.T("The app does not know your icons yet: step 2", "แอปยังไม่รู้ตำแหน่งไอคอน ทำข้อ 2"));
         if (!_o.Snow) Line(false, "", Lang.T("Snow is switched off: button at the top of this page", "ปิดหิมะอยู่ เปิดได้ที่ปุ่มบนสุดของหน้านี้"));
         if (!_o.OnIcons) Line(false, "", Lang.T("Snow on icons is switched off, see below", "ปิดหิมะบนไอคอนอยู่ เปิดได้ข้างล่าง"));
         if (home) Line(locked, Lang.T("Snowy wallpaper on the lock screen", "วอลเปเปอร์หิมะอยู่บนหน้าล็อกแล้ว"), Lang.T("Not on the lock screen: set it again and choose both screens", "หน้าล็อกยังไม่มี ตั้งอีกครั้งแล้วเลือกทั้งสองหน้าจอ"));
@@ -440,10 +440,17 @@ public sealed class MainActivity : Activity
         _ui.Chip(back, Lang.T("My own picture", "รูปของฉันเอง"), _o.OwnPicture, () => Ask(AskPicture));
         s.AddView(_ui.Button(home ? Lang.T("Open the wallpaper page again", "เปิดหน้าตั้งวอลเปเปอร์อีกครั้ง") : Lang.T("Set as wallpaper", "ตั้งเป็นวอลเปเปอร์"), !home, () => OfferPaper()), _ui.Wide(10));
 
-        Step("2", Lang.T("Draw on your real home screen", "วาดบนหน้าจอหลักจริง"),
+        Step("2", Lang.T("Let the app find your icons", "ให้แอปหาไอคอนและตั้งหิมะให้เอง"),
+            Lang.T("Tap once, then only swipe through the pages of your home screen. On each page the app finds icons, folders and widgets by itself and lays the snow. Nothing to draw, nothing to save. The phone first asks whether to start recording or casting, its usual question: tap Start. The screen is read only while a page is looked at, and no picture is kept or sent.",
+                "กดครั้งเดียว แล้วแค่ปัดหน้าจอหลักไปทีละหน้า แอปจะหาไอคอน โฟลเดอร์ และวิดเจ็ตเอง แล้ววางหิมะให้ทันที ไม่ต้องวาด ไม่ต้องกดบันทึก ก่อนเริ่ม มือถือจะถามว่าจะบันทึกหรือแคสต์หน้าจอไหม เป็นคำถามปกติของเครื่อง ให้กดเริ่ม แอปอ่านหน้าจอเฉพาะตอนกำลังดูแต่ละหน้า ไม่เก็บและไม่ส่งภาพไปไหน"));
+        s.AddView(_ui.Button(Lang.T("Set up the snow for me", "ตั้งหิมะให้อัตโนมัติ"), true, () => Mark(anew: true, auto: true)), _ui.Wide(10));
+        _ui.Label(s, Lang.T("Moved some icons? Tap it again.", "ย้ายไอคอนแล้วหิมะไม่ตรง ให้กดปุ่มนี้อีกครั้ง"), 8);
+        if (_o.HasEarlier) _ui.Chip(_ui.Strip(s), Lang.T("Back to the marks from before", "กลับไปใช้ตำแหน่งก่อนหน้านี้"), false, () => { _o.TakeEarlier(); Save(); ShowHome(); ShowDecor(); });
+
+        Step("", Lang.T("Or draw by hand", "หรือวาดเอง"),
             Lang.T("Your home screen opens with a small bar. Swipe to a page and tap “Draw this page”: the app finds icons, folders and widgets of any shape. Then draw more, rub out or zoom in as you like. The phone first asks whether to start recording or casting, its usual question: tap Start. The screen is read only when you tap “Draw this page”, and no picture is kept or sent.",
                 "หน้าจอหลักจะเปิดขึ้นพร้อมแถบเล็ก ๆ ปัดไปหน้าที่ต้องการแล้วกด “วาดหน้านี้” แอปจะหาไอคอน โฟลเดอร์ และวิดเจ็ตให้ทุกรูปทรง จากนั้นวาดเพิ่ม ลบ หรือซูมได้ตามใจ ก่อนเริ่ม มือถือจะถามว่าจะบันทึกหรือแคสต์หน้าจอไหม เป็นคำถามปกติของเครื่อง ให้กดเริ่ม แอปอ่านหน้าจอเฉพาะตอนกด “วาดหน้านี้” ไม่เก็บและไม่ส่งภาพไปไหน"));
-        s.AddView(_ui.Button(Lang.T("Open the home screen and draw", "เปิดหน้าจอหลักแล้ววาด"), home || marked == 0, () => Mark(anew: true)), _ui.Wide(10));
+        s.AddView(_ui.Button(Lang.T("Open the home screen and draw", "เปิดหน้าจอหลักแล้ววาด"), false, () => Mark(anew: true, auto: false)), _ui.Wide(10));
         _ui.Label(s, Lang.T("Or use a screenshot of a page:", "หรือใช้ภาพแคปหน้าจอของแต่ละหน้าแทน:"), 14);
         var pages = _ui.Strip(s);
         for (int i = 0; i < _o.Pages.Count; i++)
@@ -494,8 +501,10 @@ public sealed class MainActivity : Activity
     /// Marking the real home screen: the wallpaper, the permission to show the bar over it, and the phone's own question come first, each
     /// only when it is missing. Coming back from one of them it goes on by itself.
     /// </summary>
-    void Mark(bool anew)
+    /// <param name="auto">The app finds everything by itself while the user turns the pages.</param>
+    void Mark(bool anew, bool auto)
     {
+        _markAuto = auto;
         bool paper = SnowWallpaper.IsSet(this).Home, over = CatService.Allowed(this);
         if (anew) _markPaper = _markOver = false;
         _marking = 0;
@@ -511,7 +520,7 @@ public sealed class MainActivity : Activity
         {
             if (_markOver) return;
             _markOver = true;
-            Toast.MakeText(this, Lang.T("Turn on Mewander here, to draw over the home screen", "เปิดสวิตช์ Mewander เพื่อให้วาดบนหน้าจอหลักได้"), ToastLength.Long)!.Show();
+            Toast.MakeText(this, Lang.T("Turn on Mewander here, to show its bar over the home screen", "เปิดสวิตช์ Mewander เพื่อให้แสดงแถบบนหน้าจอหลักได้"), ToastLength.Long)!.Show();
             _marking = Launcher.Now;
             AskForOverlay();
             return;
@@ -522,7 +531,7 @@ public sealed class MainActivity : Activity
     }
     /// <summary>When the user was sent to one of the phone's own pages on the way (0 = not).</summary>
     double _marking;
-    bool _markPaper, _markOver;
+    bool _markPaper, _markOver, _markAuto;
 
     void Ask(int what)
     {
@@ -540,7 +549,7 @@ public sealed class MainActivity : Activity
                 Toast.MakeText(this, Lang.T("Without that the app cannot see the page. A screenshot works too, see below.", "ถ้าไม่อนุญาต แอปจะมองไม่เห็นหน้าจอ ใช้ภาพแคปหน้าจอแทนได้ ดูปุ่มข้างล่าง"), ToastLength.Long)!.Show();
                 return;
             }
-            MarkService.Start(this, result, data);
+            MarkService.Start(this, result, data, _markAuto ? MarkService.Way.Tour : MarkService.Way.Draw);
             StartActivity(new Intent(Intent.ActionMain).AddCategory(Intent.CategoryHome)!.SetFlags(ActivityFlags.NewTask));
             return;
         }

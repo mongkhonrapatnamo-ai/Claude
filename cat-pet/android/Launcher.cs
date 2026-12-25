@@ -81,6 +81,19 @@ static class Launcher
     /// <summary>The user is marking: there may be more pages than are known, so all swipes count.</summary>
     public static bool Marking;
 
+    /// <summary>When a finger last touched the home screen, when one last moved its pages, and which way (1 = on to the next, -1 = back).</summary>
+    public static double Touched { get; private set; }
+    public static double Swiped { get; private set; }
+    public static int Way { get; private set; } = 1;
+
+    /// <summary>
+    /// When something was moved on the home screen by hand: held, drawn along and let go (0 = nothing since the snow was laid). What is known
+    /// of the page may no longer fit then.
+    /// </summary>
+    public static double Arranged;
+    /// <summary>The finger was held still before it moved, so it does not turn the page; and whether it was on something known.</summary>
+    static bool _held, _drawn, _heldOn;
+
     /// <summary>The user says which page is in front.</summary>
     public static void Set(int page) { _pages.Count = Math.Max(_pages.Count, page + 1); _pages.Set(page); _under = null; }
 
@@ -241,6 +254,7 @@ static class Launcher
         double X(int finger) => e.GetX(finger) / density;
         double Y(int finger) => e.GetY(finger) / density;
         double Span() { double dx = X(0) - X(1), dy = Y(0) - Y(1); return Math.Sqrt(dx * dx + dy * dy); }
+        Touched = Now;
         if (!_tells) _pages.Count = Marking ? Options.MaxPages : o.Pages.Count;
         _pages.Resize(width); _pages.Gap = Gap(o); _later = o.Later;
         if (e.ActionMasked != MotionEventActions.Move || Now - _wrote > .03) { _wrote = Now; Diary.Note(e.ActionMasked.ToString(), X(i), Y(i), e.PointerCount); }
@@ -248,6 +262,7 @@ static class Launcher
         {
             case MotionEventActions.Down:
                 (_x0, _y0, _x, _y, _t0, _pinched) = (X(0), Y(0), X(0), Y(0), t, false);
+                _held = _drawn = false;
                 _pages.Press(e.GetPointerId(0), _x0, _y0, t);
                 (_speed ??= VelocityTracker.Obtain())?.Clear();
                 _speed?.AddMovement(e); _heard = 0;
@@ -260,6 +275,17 @@ static class Launcher
                 return false;
             case MotionEventActions.Move:
                 if (!_pages.Down) return false;
+                if (!_drawn && Math.Abs(X(0) - _x0) + Math.Abs(Y(0) - _y0) > HomePages.Slop)
+                {
+                    _drawn = true;
+                    // Held first: now an icon goes along, not the page.
+                    if (t - _t0 > ViewConfiguration.LongPressTimeout / 1000.0 && !Covered)
+                    {
+                        (_held, _heldOn) = (true, On(o, Page, _x0, _y0));
+                        _pages.Cancel(t);
+                        return false;
+                    }
+                }
                 _speed?.AddMovement(e); _heard++;
                 if (e.PointerCount > 1 && !_pinched && Span() is var span && span < _span * .75 && _span - span > 40)
                 {
@@ -280,10 +306,19 @@ static class Launcher
                 }
                 return false;
             case MotionEventActions.Cancel:
+                // Some home screens hand an icon that is drawn along over to the system.
+                if ((_held || (!_drawn && t - _t0 > ViewConfiguration.LongPressTimeout / 1000.0)) && On(o, Page, _x0, _y0)) Arranged = Now;
+                _held = false;
                 _pages.Cancel(t);
                 return false;
             case MotionEventActions.Up:
             {
+                if (_held)
+                {
+                    _held = false;
+                    if (_heldOn && Math.Abs(X(0) - _x0) + Math.Abs(Y(0) - _y0) > 30) Arranged = Now;
+                    return false;
+                }
                 if (!_pages.Down) return false;
                 double x = X(0), y = Y(0), dy = y - _y0, pull = _pages.Pull, vx = 0;
                 bool over = Covered, moved = _pages.Dragged;
@@ -305,6 +340,7 @@ static class Launcher
                 Diary.Note("up", vx, by, Page);
                 if (moved)
                 {
+                    (Swiped, Way) = (Now, x < _x0 ? 1 : -1);
                     if (by != 0) _turned = (was, Now);
                     else if (was == 0 && !over && pull < 0 && (x - _x0 > width * .3 || vx > HomePages.Flick)) (_aside, _asideAt) = (true, Now);
                     return false;

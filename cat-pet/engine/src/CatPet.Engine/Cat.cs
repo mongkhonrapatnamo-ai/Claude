@@ -141,6 +141,8 @@ public sealed class Cat
     internal double GrassT = -60, SnowT = -90;
     /// <summary>Snow that has settled on it (0..1), how deep it has dived in (world units), and where it left its last paw print (<see cref="Odo"/>).</summary>
     internal double SnowOn, Sunk, PrintAt;
+    /// <summary>In the snow: how much out of breath it is (0..1), and seconds until one sees its breath again.</summary>
+    internal double Panting, BreathT;
     /// <summary>For so long the snow stays on it, whatever it does: a snowball has just hit it.</summary>
     internal double SnowStay;
     /// <summary>Out of sight in a present with the lid shut.</summary>

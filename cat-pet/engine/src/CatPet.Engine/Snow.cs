@@ -642,6 +642,16 @@ public sealed class SnowField
             if (Math.Abs(b.LineAt(x) - y) < 24 && x > b.X && x < b.X + b.Width) { Heap(b, x - r * 1.3, x + r * 1.3, r * .5, 6 * _w.Scale); return; }
     }
 
+    /// <summary>One sees its breath: now and then while it rests, quickly while it runs and for a while after.</summary>
+    void Breathe(Cat c, double dt)
+    {
+        c.Panting = Math.Clamp(c.Panting + (c.Moving > 120 || c.IsAirborne ? dt / 2.5 : -dt / 7), 0, 1);
+        if (Level < .3 || _w.ReducedMotion || (c.BreathT -= dt) > 0) return;
+        c.BreathT = (3.6 - 2.7 * c.Panting) * (.8 + .5 * Value((int)(_w.Time * 7), 77 + c.Id));
+        if (c.IsHidden || c.Wall is not null || c.Sunk > 0 || c.State is CatState.Eat or CatState.Groom or CatState.Held or CatState.Snow) return;
+        _w.Breath(c, c.State == CatState.Sleep ? .6 : 1);
+    }
+
     void StepCat(Cat c, double dt)
     {
         bool rests = !c.IsAirborne && c.Moving <= 0 && c.State is CatState.Sit or CatState.Loaf or CatState.Sleep or CatState.Idle or CatState.Knead;
@@ -657,6 +667,7 @@ public sealed class SnowField
             }
             c.SnowOn = 0;
         }
+        Breathe(c, dt);
         if (c.Sunk > 0) c.Sunk = Math.Max(0, c.Sunk - dt * 60);
         if (c.IsAirborne || c.Wall is not null || c.InBox is not null || c.State == CatState.Held || BankOf(c) is not { } b) return;
 

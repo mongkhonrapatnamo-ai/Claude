@@ -85,6 +85,8 @@ public enum ParticleKind
     Snow,
     /// <summary>A coloured twinkle (a present popping open, a glass ball back on the tree).</summary>
     Spark,
+    /// <summary>The breath of a cat in the cold.</summary>
+    Breath,
 }
 
 /// <summary>A short-lived effect (sleep Z, heart, music note, dust puff, snow, twinkle), in world units.</summary>

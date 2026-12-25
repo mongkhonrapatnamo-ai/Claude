@@ -589,6 +589,19 @@ public sealed partial class CatWorld
         });
     }
 
+    /// <summary>A small cloud before its mouth.</summary>
+    internal void Breath(Cat c, double much)
+    {
+        if (_parts.Count >= MaxParticles) return;
+        var b = c.BoxOrGuess;
+        double high = b.Y1 - b.Y0;
+        _parts.Add(new Particle
+        {
+            Kind = ParticleKind.Breath, Owner = c, X = c.Facing > 0 ? b.X1 + 1 : b.X0 - 1, Y = b.Y0 + high * (c.Moving > 0 ? .42 : .4),
+            Vx = c.Facing * (13 + c.Moving * .3), Vy = -9, MaxLife = 1.25, Size = much * Scale,
+        });
+    }
+
     void UpdatePurr()
     {
         bool any = _cats.Any(c => c.IsPurring);

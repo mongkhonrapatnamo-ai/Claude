@@ -466,6 +466,15 @@ public static class Sprites
                     p.FillPolygon([(-r * .75, -r * .75), (r * .75, -r * .75), (r * .75, r * .3), (-r * .75, r * .3)], SnowC, Math.Min(1, a * 1.6));
                 });
             }
+            case ParticleKind.Breath:
+            {
+                // Three small clouds that grow apart and get thin.
+                double r = (2.2 + 4.6 * q.Life) * q.Size, far = r * .8, face = q.Vx < 0 ? -1 : 1;
+                return Make(-far * 2 - r - 1, -r * 2 - 1, far * 2 + r + 1, r + 1, deviceScale, p =>
+                {
+                    p.FillCircle(0, 0, r, SnowC, .42 * a); p.FillCircle(face * far, -r * .5, r * .72, SnowC, .36 * a); p.FillCircle(face * far * 1.7, -r * .15, r * .45, SnowC, .3 * a);
+                });
+            }
             case ParticleKind.Spark:
             {
                 double r = 5.5 * q.Size, k = r * .26;

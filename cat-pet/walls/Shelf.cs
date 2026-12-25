@@ -24,17 +24,6 @@ static class Shelf
         catch (System.IO.IOException) { }
         return pic;
     }
-
-    /// <summary>The winter night, as much of it as fits.</summary>
-    public static Bitmap? Winter(Context c, int w, int h)
-    {
-        if (BitmapFactory.DecodeResource(c.Resources, Resource.Drawable.winter_night, new BitmapFactory.Options { InScaled = false }) is not { } night) return null;
-        var to = Pixels.New(w, h);
-        float k = Math.Max(w / (float)night.Width, h / (float)night.Height);
-        using (var canvas = new Canvas(to)) canvas.DrawBitmap(night, null, new RectF((w - night.Width * k) / 2, h - night.Height * k, (w + night.Width * k) / 2, h), new Paint(PaintFlags.FilterBitmap));
-        night.Recycle();
-        return to;
-    }
 }
 
 /// <summary>A small phone that shows what is on the home screen or on the lock screen.</summary>

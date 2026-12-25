@@ -480,18 +480,20 @@ public sealed class MainActivity : Activity
         void Take(string back) { _o.Back = back; Save(); ShowHome(); }
         var row = _ui.Strip(s);
         var town = _ui.Tile(row, Resource.Drawable.winter_night, Lang.T("Harbour town", "เมืองท่า"), _o.Back == Options.Town, () => Take(Options.Town));
-        _ui.Tile(row, Resource.Drawable.winter_night, Lang.T("Winter night", "คืนหิมะตก"), _o.Back == Options.Winter, () => Take(Options.Winter));
-        var own = _ui.Tile(row, 0, Lang.T("My picture", "รูปของฉัน"), _o.Back == Options.Own, () => Ask(AskPicture));
-        Town(town);
-        if (_o.Back == Options.Own && OwnPicture.Shot(this) is { } mine) Small(own, mine);
+        var night = _ui.Tile(row, Resource.Drawable.winter_night, Lang.T("Winter night", "คืนหิมะตก"), _o.Back == Options.Winter, () => Take(Options.Winter));
+        Town(town); Winter(night);
         // The app for wallpapers has room for many, and for clips. What is chosen there can be behind the cats.
-        if (Far.IsThere(this))
+        bool there = Far.IsThere(this);
+        if (there)
         {
-            var walls = _ui.Tile(row, Resource.Drawable.winter_night, "Mewander Walls", _o.Back == Options.Walls, () => { if (_o.Back != Options.Walls) { Take(Options.Walls); Far.Ask(this); } else OpenWalls(); });
-            if (Far.Library(this).Behind(false, DateTime.Now) is (var kind, var shot)) { if (shot is not null) Small(walls, shot); else if (kind == Library.Town) Town(walls); }
-            if (_o.Back == Options.Walls) { _ui.Chip(_ui.Strip(s), Lang.T("Choose in Mewander Walls", "เลือกรูปหรือคลิปใน Mewander Walls"), false, OpenWalls); return; }
+            var walls = _ui.Tile(row, Resource.Drawable.winter_night, Lang.T("Walls app", "แอป Walls"), _o.Back == Options.Walls, () => { if (_o.Back != Options.Walls) { Take(Options.Walls); Far.Ask(this); } else OpenWalls(); });
+            var (kind, shot) = Far.Library(this).Behind(false, DateTime.Now);
+            if (shot is not null) Small(walls, shot); else if (kind == Library.Town) Town(walls); else Winter(walls);
         }
-        else _ui.Label(s, Lang.T("For many pictures, GIFs and clips there is an app of its own: Mewander Walls. What is chosen there can be behind the cats and the snow.",
+        var own = _ui.Tile(row, 0, Lang.T("My picture", "รูปของฉัน"), _o.Back == Options.Own, () => Ask(AskPicture));
+        if (_o.Back == Options.Own && OwnPicture.Shot(this) is { } mine) Small(own, mine);
+        if (_o.Back == Options.Walls && there) { _ui.Chip(_ui.Strip(s), Lang.T("Choose in Mewander Walls", "เลือกรูปหรือคลิปใน Mewander Walls"), false, OpenWalls); return; }
+        if (!there) _ui.Label(s, Lang.T("For many pictures, GIFs and clips there is an app of its own: Mewander Walls. What is chosen there can be behind the cats and the snow.",
             "ถ้าอยากมีหลายรูป GIF หรือคลิปไว้เปลี่ยน มีแอปแยกชื่อ Mewander Walls รูปที่เลือกในนั้นอยู่หลังแมวและหิมะได้"), 8);
         if (_o.Back != Options.Town) return;
         _ui.Label(s, Lang.T("A harbour town by the sea. It is morning, day, evening and night there when it is here, and the moon is the real one. The weather:",
@@ -514,6 +516,13 @@ public sealed class MainActivity : Activity
         var (w, h) = (_ui.Dp(76), _ui.Dp(64));
         var from = new CatSights(this, _o).Find(shot, still: true);
         if (await Task.Run(() => Pictures.Cut(this, from, shot, w, h)) is not { } pic) return;
+        pic.Density = (int)Resources!.DisplayMetrics!.DensityDpi;
+        tile.Show(pic);
+    }
+
+    void Winter(Ui.Tiled tile)
+    {
+        if (Backdrop.Winter(this, _ui.Dp(76), _ui.Dp(64)) is not { } pic) return;
         pic.Density = (int)Resources!.DisplayMetrics!.DensityDpi;
         tile.Show(pic);
     }

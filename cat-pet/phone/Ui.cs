@@ -148,6 +148,7 @@ sealed partial class Ui(Context c, bool? dark = null)
         t.Background = Round(on ? Teal : Soft, 22, press: true);
         Choice(t, text, on, click);
         row.AddView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { RightMargin = Dp(8) });
+        if (on) Reveal(row, t);
     }
 
     /// <summary>A picture with a name under it.</summary>
@@ -157,7 +158,7 @@ sealed partial class Ui(Context c, bool? dark = null)
     /// <summary>A tile that is there already, to change what it shows.</summary>
     public sealed class Tiled(LinearLayout box, ImageView picture, TextView text)
     {
-        public void Show(Bitmap b) { picture.SetImageBitmap(b); picture.SetScaleType(ImageView.ScaleType.Center); }
+        public void Show(Bitmap b) { picture.ImageTintList = null; picture.SetImageBitmap(b); picture.SetScaleType(ImageView.ScaleType.Center); }
 
         public void Show(string name)
         {
@@ -187,7 +188,21 @@ sealed partial class Ui(Context c, bool? dark = null)
         box.AddView(t, new LinearLayout.LayoutParams(Dp(92), ViewGroup.LayoutParams.WrapContent) { TopMargin = Dp(4) });
         Choice(box, text, on, click);
         row.AddView(box, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { RightMargin = Dp(8) });
+        if (on) Reveal(row, box);
         return new Tiled(box, img, t);
+    }
+
+    /// <summary>Whatever is chosen in a strip is to be seen, and a bit of the next one, which shows that there is more.</summary>
+    void Reveal(LinearLayout row, View one)
+    {
+        void Once(object? o, View.LayoutChangeEventArgs e)
+        {
+            one.LayoutChange -= Once;
+            if (row.Parent is not HorizontalScrollView s) return;
+            int over = one.Right + Dp(28) - s.Width;
+            if (over > 0) s.ScrollTo(Math.Min(over, one.Left), 0);
+        }
+        one.LayoutChange += Once;
     }
 
     static void Choice(View v, string name, bool on, Action click)

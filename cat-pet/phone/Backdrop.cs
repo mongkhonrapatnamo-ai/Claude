@@ -69,4 +69,15 @@ static class Backdrop
         small.GetPixels(px, 0, N, 0, 0, N, N);
         return new(px.Average(p => p >> 16 & 255), px.Average(p => p >> 8 & 255), px.Average(p => p & 255));
     }
+
+    /// <summary>The winter night, as much of it as fits.</summary>
+    public static Bitmap? Winter(Context c, int w, int h)
+    {
+        if (BitmapFactory.DecodeResource(c.Resources, Resource.Drawable.winter_night, new BitmapFactory.Options { InScaled = false }) is not { } night) return null;
+        var to = Pixels.New(w, h);
+        float k = Math.Max(w / (float)night.Width, h / (float)night.Height);
+        using (var canvas = new Canvas(to)) canvas.DrawBitmap(night, null, new RectF((w - night.Width * k) / 2, h - night.Height * k, (w + night.Width * k) / 2, h), new Paint(PaintFlags.FilterBitmap));
+        night.Recycle();
+        return to;
+    }
 }

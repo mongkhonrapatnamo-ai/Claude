@@ -144,8 +144,8 @@ public sealed class MainActivity : Activity
                 break;
             case Walls.Shown.CatsOther:
                 Say(false, Lang.T("Your home screen shows Mewander with another picture. Put yours behind the cats and the snow?", "ตอนนี้หน้าจอหลักเป็นวอลเปเปอร์ของ Mewander ที่ใช้ภาพอื่น เอารูปในนี้ไปไว้หลังแมวและหิมะไหม"));
-                Offer(Lang.T("Yes, behind the cats and the snow", "เอา ไว้หลังแมวและหิมะ"), true, WithCats);
-                Offer(Lang.T("No, without cats and snow", "ไม่ ใช้แบบไม่มีแมวและหิมะ"), false, () => Papers.Offer(this, WallsPaper.Name));
+                Offer(Lang.T("Yes, behind the cats and the snow", "เอาไว้หลังแมวและหิมะ"), true, WithCats);
+                Offer(Lang.T("No, without cats and snow", "ไม่เอา ใช้แบบไม่มีแมวและหิมะ"), false, () => Papers.Offer(this, WallsPaper.Name));
                 break;
         }
         _card.AddView(c, _ui.Wide(12));
@@ -288,7 +288,7 @@ public sealed class MainActivity : Activity
         if (!_small.TryGetValue(key, out var pic))
         {
             await _two.WaitAsync();
-            try { if (!_small.TryGetValue(key, out pic)) pic = await Task.Run(() => shot is not null ? Shelf.Small(this, shot, w, h) : kind == Library.Town ? Harbour.Whole(w, h, now, air) : Shelf.Winter(this, w, h)); }
+            try { if (!_small.TryGetValue(key, out pic)) pic = await Task.Run(() => shot is not null ? Shelf.Small(this, shot, w, h) : kind == Library.Town ? Harbour.Whole(w, h, now, air) : Backdrop.Winter(this, w, h)); }
             finally { _two.Release(); }
             if (pic is null) return;
             _small[key] = pic;

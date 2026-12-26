@@ -15,6 +15,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -60,7 +61,7 @@ import kotlin.concurrent.thread
     Text(text, modifier, color, fontSize = fontSize, lineHeight = lineHeight, fontWeight = fontWeight, maxLines = maxLines, overflow = overflow)
 
 /** The colours of Mewander, light and dark. */
-private class Tones(dark: Boolean) {
+internal class Tones(dark: Boolean) {
     val back = if (dark) Color(23, 17, 14) else Color(255, 250, 242)
     val card = if (dark) Color(38, 29, 24) else Color.White
     val soft = if (dark) Color(56, 43, 36) else Color(247, 237, 224)
@@ -105,6 +106,19 @@ open class MainActivity : ComponentActivity() {
         super.onResume()
         hasWalls.value = packageManager.getLaunchIntentForPackage(WALLS) != null
     }
+
+    private val signIn = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val a = Account.all.find { it.name == r.data?.getStringExtra("account") }
+        if (r.resultCode == RESULT_OK && a != null) {
+            // Those that failed for want of it.
+            val again = app.queue.jobs.value.filter { waitsFor(it) == a }
+            again.forEach { app.queue.retry(it.id) }
+            say(w.signedInNow(a.name, again.isNotEmpty()))
+        }
+    }
+
+    /** The site where the user has to sign in before this one can work. */
+    private fun waitsFor(job: Job): Account? = if (job.stage == Stage.Failed && (job.problem == Problem.Login || job.problem == Problem.Expired)) Account.of(job.link) else null
 
     /** These links are on their way now. */
     protected open fun asked(links: List<String>) {}
@@ -232,6 +246,17 @@ open class MainActivity : ComponentActivity() {
                     if (!last) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = t.soft)
                 }
             }
+            item("accounts") {
+                val signedIn by app.signedIn.collectAsState()
+                Spacer(Modifier.height(24.dp))
+                Heading(w.accounts)
+                for (a in Account.all) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)) {
+                    val on = a.name in signedIn
+                    Say(w.account(a.name, on), Modifier.weight(1f), t.ink, 15.sp)
+                    Pill(if (on) w.signOut else w.signIn, false) { if (on) { app.leave(a); say(w.signedOut(a.name)) } else signIn.launch(SignIn.page(this@MainActivity, a)) }
+                }
+                Say(w.accountsAbout, Modifier.padding(start = 6.dp, top = 2.dp), t.faint, 13.sp)
+            }
             item("engine") {
                 val state by app.engineState.collectAsState()
                 val version by app.engineVersion.collectAsState()
@@ -266,11 +291,12 @@ open class MainActivity : ComponentActivity() {
                     Stage.Saving -> w.saving
                     Stage.Done -> w.done(job.saved.size)
                     Stage.Cancelled -> w.cancelled
-                    Stage.Failed -> w.problem(job.problem ?: Problem.Other)
+                    Stage.Failed -> Account.of(job.link)?.let { w.withAccount(job.problem, it.name) } ?: w.problem(job.problem ?: Problem.Other)
                 }
                 val about = if (job.stage == Stage.Failed) status else listOf(Links.site(job.link), job.detail, status).filter { it.isNotEmpty() }.joinToString("  ·  ")
                 Say(about, Modifier.padding(top = 2.dp), if (job.stage == Stage.Failed) t.warn else t.faint, 13.sp, lineHeight = 18.sp)
                 if (file != null && hasWalls.value && job.toSee.isNotEmpty()) Row(Modifier.offset(x = (-12).dp)) { Quiet(w.wallpaper) { hand(job.toSee) } }
+                waitsFor(job)?.let { a -> Row(Modifier.offset(x = (-12).dp)) { Quiet(w.signInTo(a.name)) { signIn.launch(SignIn.page(this@MainActivity, a)) } } }
                 if (!job.over && job.stage != Stage.Waiting) {
                     val bar = Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp).height(4.dp)
                     if (job.stage == Stage.Loading && job.total > 0) LinearProgressIndicator({ (job.got.toFloat() / job.total).coerceIn(0f, 1f) }, bar, t.teal, t.soft, gapSize = 0.dp, drawStopIndicator = {})

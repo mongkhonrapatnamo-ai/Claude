@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.IOException
 import kotlin.concurrent.thread
 
 enum class EngineState { Preparing, Ready, Updating, Broken }
@@ -33,6 +34,8 @@ class SaverApp : Application() {
     val engineVersion = MutableStateFlow("")
     val thai = MutableStateFlow(false)
     val anyApp = MutableStateFlow(false)
+    /** The names of the sites where the user is signed in. */
+    val signedIn = MutableStateFlow(emptySet<String>())
     private val prefs by lazy { getSharedPreferences("saver", MODE_PRIVATE) }
     private val workDir by lazy { File(noBackupFilesDir, "work") }
 
@@ -41,6 +44,7 @@ class SaverApp : Application() {
         thai.value = prefs.getBoolean("thai", false)
         anyApp.value = prefs.getBoolean("anyApp", false)
         engineVersion.value = engine.version
+        lookAtAccounts()
         // The queue waits until the engine is unpacked.
         thread(name = "prepare") {
             workDir.deleteRecursively()
@@ -69,6 +73,45 @@ class SaverApp : Application() {
     fun setThai(on: Boolean) { thai.value = on; prefs.edit().putBoolean("thai", on).apply() }
     fun setAnyApp(on: Boolean) { anyApp.value = on; prefs.edit().putBoolean("anyApp", on).apply() }
 
+    fun lookAtAccounts() { signedIn.value = Account.all.filter { it.signedIn(this) }.map { it.name }.toSet() }
+    fun leave(a: Account) { a.leave(this); lookAtAccounts() }
+
+    /** Tries as a stranger first, so that an account is used only for what needs it. */
+    private fun fetch(job: Job, key: String, folder: File, wish: Wish): List<File> {
+        val link = try { Links.opened(job.link, engine::next) } catch (e: IOException) { report.add(key, e.toString()); throw Trouble(Problem.Offline) }
+        if (link != job.link) report.add(key, "leads to $link")
+        if (Links.noPost(link)) throw Trouble(Problem.NoPost)
+        val account = Account.of(link)
+        var pass = if (job.shut) account?.pass(this) else null
+        var round = 1
+        while (true) {
+            try {
+                return engine.download(link, folder, wish, pass,
+                    started = { p -> queue.onCancel(job.id) { engine.stop(p) } },
+                    tell = { s -> queue.change(job.id) { it.copy(stage = s.stage, title = s.title ?: it.title, detail = s.detail ?: it.detail, got = s.got, total = s.total, speed = s.speed) } },
+                    note = { report.add(key, it) })
+            } catch (e: Trouble) {
+                if (queue.cancelled(job.id)) throw e
+                when (Then.after(e.problem, account != null, account?.signedIn(this) == true, pass != null, round++)) {
+                    Then.Stop -> throw e
+                    Then.AskToSignIn -> throw Trouble(Problem.Login)
+                    // Unless the user signed in anew in the meantime.
+                    Then.AskAgain -> { if (account?.pass(this)?.cookies == pass?.cookies) account?.let(::leave); throw Trouble(Problem.Expired) }
+                    Then.GiveUp -> {
+                        // Some sites do not take a phone's browser for this, so once more under the engine's own name.
+                        pass = Pass(pass?.takeIf { it.browser != null }?.cookies ?: throw Trouble(Problem.Kept), null)
+                        report.add(key, "once more, signed in, under the engine's own name")
+                    }
+                    Then.TrySignedIn -> { pass = account?.pass(this) ?: throw Trouble(Problem.Login); report.add(key, "once more, signed in to ${account.name}") }
+                    Then.TryAgain -> { report.add(key, "once more in a moment"); Thread.sleep(2500) }
+                }
+                if (queue.cancelled(job.id)) throw e
+                folder.listFiles()?.forEach { it.delete() }
+                queue.change(job.id) { it.copy(stage = Stage.Looking, detail = "", got = 0, total = 0, speed = 0) }
+            }
+        }
+    }
+
     private fun work(job: Job) {
         val key = "job ${job.id}"
         val wish = if (job.wallpaper) Wish.Wallpaper else if (anyApp.value) Wish.AnyApp else Wish.Best
@@ -76,11 +119,7 @@ class SaverApp : Application() {
         val folder = File(workDir, job.id.toString()).apply { mkdirs() }
         val from = System.currentTimeMillis()
         try {
-            val files = engine.download(job.link, folder, wish,
-                started = { p -> queue.onCancel(job.id) { engine.stop(p) } },
-                tell = { s -> queue.change(job.id) { it.copy(stage = s.stage, title = s.title ?: it.title, detail = s.detail ?: it.detail, got = s.got, total = s.total, speed = s.speed) } },
-                note = { report.add(key, it) })
-            for (f in files) {
+            for (f in fetch(job, key, folder, wish)) {
                 queue.change(job.id) { it.copy(stage = Stage.Saving) }
                 val uri = Gallery.save(this, f) { queue.cancelled(job.id) } ?: break
                 queue.change(job.id) { it.copy(saved = it.saved + uri.toString()) }

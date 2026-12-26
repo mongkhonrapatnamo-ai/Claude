@@ -24,6 +24,73 @@ class LinksTest {
     @Test fun nothing() { assertTrue(Links.find("สวัสดี http:// a.b netflix.com/ -v --exec").isEmpty()) }
 }
 
+class InstagramTest {
+    private val reel = "https://www.instagram.com/reel/Ab1Cd2Ef3Gh/"
+    private fun way(vararg stops: Pair<String, String?>): (String) -> String? = { at -> check(stops.any { it.first == at }) { "asked for $at" }; stops.first { it.first == at }.second }
+
+    @Test fun oneWayToWriteAPost() {
+        for (l in listOf("https://instagram.com/reel/Ab1Cd2Ef3Gh", "https://www.instagram.com/someone/reel/Ab1Cd2Ef3Gh/?hl=en", "https://m.instagram.com/reels/Ab1Cd2Ef3Gh/")) assertEquals(reel, Links.post(l))
+        assertEquals("https://www.instagram.com/p/Ab_c-1/", Links.post("http://www.instagram.com/p/Ab_c-1/embed/"))
+        for (l in listOf("https://www.instagram.com/share/reel/BAx1/", "https://www.instagram.com/share/AbCd", "https://www.instagram.com/someone/", "https://www.instagram.com/reels/audio/12/",
+            "https://notinstagram.com/p/abc/", "https://a.com/?u=https://www.instagram.com/p/abc/")) assertNull(l, Links.post(l))
+        assertEquals(1, Links.find("$reel https://www.instagram.com/p/Ab1Cd2Ef3Gh/ https://www.instagram.com/someone/reel/Ab1Cd2Ef3Gh/").size)
+    }
+
+    /** Seen on 26 December 2026: share, reel, and from there to the profile for whoever is not signed in. */
+    @Test fun shareLinksLeadToThePost() {
+        val share = "https://www.instagram.com/share/AbCdEfGhI"
+        assertEquals(reel, Links.opened(share, way(share to "https://www.instagram.com/reel/Ab1Cd2Ef3Gh/?x=1")))
+        assertEquals(reel, Links.opened(share, way(share to "/share/reel/BAx1/", "https://www.instagram.com/share/reel/BAx1/" to "/someone/reel/Ab1Cd2Ef3Gh/")))
+        assertEquals(reel, Links.opened(share, way(share to "https://www.instagram.com/accounts/login/?next=https%3A%2F%2Fwww.instagram.com%2Freel%2FAb1Cd2Ef3Gh%2F&is_from_rle")))
+    }
+
+    @Test fun otherLinksDoNot() {
+        val share = "https://www.instagram.com/share/AbCdEfGhI"; val someone = "https://www.instagram.com/someone/"
+        assertEquals(someone, Links.opened(share, way(share to someone, someone to null)))
+        assertEquals(share, Links.opened("http://" + share.drop(8), way(share to null)))
+        for (away in listOf(share, "https://evil.com/reel/abc/", "/accounts/login/?next=%2Fsomeone%2F")) assertEquals(share, Links.opened(share, way(share to away)))
+        for (l in listOf("https://youtu.be/abc", someone, reel)) assertEquals(l, Links.opened(l, way()))
+        assertTrue(Links.noPost(someone) && Links.noPost("https://www.instagram.com/") && Links.noPost("https://www.instagram.com/reels/audio/12/"))
+        // The engine may still find out where a shared link leads to.
+        for (l in listOf(reel, share, "https://www.instagram.com/stories/someone/123/", "https://x.com/someone")) assertFalse(l, Links.noPost(l))
+    }
+
+    @Test fun cookiesAsTheEngineReadsThem() {
+        val all = Account.pairs("""csrftoken=ab; sessionid=1%3Aa%3D%3D; rur="NHA\0541=2"; empty=; odd""")
+        assertEquals(listOf("csrftoken" to "ab", "sessionid" to "1%3Aa%3D%3D", "rur" to "\"NHA\\0541=2\"", "empty" to ""), all)
+        assertEquals("# Netscape HTTP Cookie File\n# as Mozilla/5.0 (x)\n.instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tx\n", Account.jar("instagram.com", true, listOf("sessionid" to "x"), "Mozilla/5.0 (x)"))
+        assertEquals("# Netscape HTTP Cookie File\n# as b\n10.0.2.2\tFALSE\t/\tFALSE\t0\ta\tb\n", Account.jar("10.0.2.2", false, listOf("a" to "b"), "b"))
+        assertTrue(Account.pairs(null).isEmpty())
+    }
+
+    @Test fun accountsOnlyWhereTheyBelong() {
+        assertEquals("Instagram", Account.of("https://www.instagram.com/share/a")?.name)
+        assertEquals("Instagram", Account.of("https://instagram.com/p/a/")?.name)
+        assertNull(Account.of("https://instagram.com.evil.com/p/a/")); assertNull(Account.of("https://notinstagram.com/p/a/")); assertNull(Account.of("https://youtu.be/a"))
+    }
+}
+
+class ThenTest {
+    @Test fun strangersFirst() {
+        assertEquals(Then.AskToSignIn, Then.after(Problem.Login, account = true, signedIn = false, known = false, round = 1))
+        assertEquals(Then.AskToSignIn, Then.after(Problem.Refused, account = true, signedIn = false, known = false, round = 1))
+        assertEquals(Then.TrySignedIn, Then.after(Problem.Login, account = true, signedIn = true, known = false, round = 1))
+        assertEquals(Then.TrySignedIn, Then.after(Problem.Gone, account = true, signedIn = true, known = false, round = 1))
+        assertEquals(Then.Stop, Then.after(Problem.Gone, account = true, signedIn = false, known = false, round = 1))
+        for (p in Problem.entries) assertEquals(p.name, when (p) {
+            Problem.Expired -> Then.AskAgain
+            Problem.Login, Problem.Refused, Problem.Robot, Problem.Other, Problem.Gone -> Then.GiveUp
+            else -> Then.Stop
+        }, Then.after(p, account = true, signedIn = true, known = true, round = 2))
+        for (p in listOf(Problem.Offline, Problem.Space, Problem.Drm, Problem.NoClip, Problem.NoPost, Problem.Unsupported)) assertEquals(Then.Stop, Then.after(p, account = true, signedIn = true, known = false, round = 1))
+    }
+
+    @Test fun robotsTryAgain() {
+        assertEquals(listOf(Then.TryAgain, Then.TryAgain, Then.Stop), (1..3).map { Then.after(Problem.Robot, account = false, signedIn = false, known = false, round = it) })
+        assertEquals(Then.Stop, Then.after(Problem.Login, account = false, signedIn = false, known = false, round = 1))
+    }
+}
+
 class QueueTest {
     private fun wait(what: () -> Boolean) { val end = System.nanoTime() + 5_000_000_000; while (!what()) { check(System.nanoTime() < end) { "took too long" }; Thread.sleep(5) } }
 
@@ -59,6 +126,8 @@ class QueueTest {
         assertEquals(Problem.Login, q.jobs.value[0].problem); assertEquals(Stage.Done, q.jobs.value[1].stage)
         q.retry(q.jobs.value[0].id)
         wait { q.jobs.value.all { it.stage == Stage.Done } }
+        // The next try need not knock as a stranger again.
+        assertEquals(listOf(true, false), q.jobs.value.map { it.shut })
     }
 
     @Test fun pauseHoldsNewJobs() {
@@ -93,6 +162,8 @@ class ReportTest {
     @Test fun tellsProblemsApart() {
         fun p(s: String) = Problem.of("[debug] x\nWARNING: 403\nERROR: $s")
         assertEquals(Problem.Login, p("[Instagram] a: Instagram sent an empty media response. Check if this post is accessible in your browser without being logged-in. Use --cookies"))
+        assertEquals(Problem.Login, p("[generic] Unable to download webpage: HTTP Error 401: Unauthorized"))
+        assertEquals(Problem.Expired, Problem.of("WARNING: [Instagram] The provided Instagram account cookies are no longer valid\nERROR: [Instagram] a: The webpage request was redirected to the login page. Use --cookies"))
         assertEquals(Problem.Robot, p("[youtube] a: Sign in to confirm you’re not a bot. Use --cookies"))
         assertEquals(Problem.NoClip, p("[twitter] 1: No video could be found in this tweet"))
         assertEquals(Problem.Refused, p("unable to download video data: HTTP Error 403: Forbidden"))

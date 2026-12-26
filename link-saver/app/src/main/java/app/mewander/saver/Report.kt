@@ -1,7 +1,7 @@
 package app.mewander.saver
 
 /** Why a link did not work, told apart from what the engine wrote. */
-enum class Problem { Login, NoClip, Unsupported, Offline, Robot, Refused, Gone, Drm, Space, Other;
+enum class Problem { Login, Expired, Kept, NoPost, NoClip, Unsupported, Offline, Robot, Refused, Gone, Drm, Space, Other;
     companion object {
         fun of(output: String): Problem {
             val all = output.lines()
@@ -11,8 +11,9 @@ enum class Problem { Login, NoClip, Unsupported, Offline, Robot, Refused, Gone, 
                 has("no space left", "errno 28") -> Space
                 has("drm protected", "drm-protected", "known to use drm") -> Drm
                 has("not a bot") -> Robot
+                all.any { "account cookies are no longer valid" in it } -> Expired
                 has("no video could be found", "there is no video in this post", "no video formats found", "no media found") -> NoClip
-                has("log in", "login required", "logged-in", "sign in", "empty media response", "--cookies", "private video", "rate-limit reached") -> Login
+                has("log in", "login required", "logged-in", "sign in", "empty media response", "--cookies", "private video", "rate-limit reached", "error 401") -> Login
                 has("unsupported url", "is not a valid url") -> Unsupported
                 has("unable to resolve", "name resolution", "no address associated", "network is unreachable", "timed out", "connection refused", "connection reset") -> Offline
                 has("403", "429", "requested format is not available", "unable to extract") -> Refused
@@ -24,7 +25,7 @@ enum class Problem { Login, NoClip, Unsupported, Offline, Robot, Refused, Gone, 
 }
 
 /** What the user can copy and send back. It must not hold anything that opens an account or names its owner. */
-class Report(private val perJob: Int = 80) {
+class Report(private val perJob: Int = 120) {
     private class Part(val head: String) { val first = ArrayList<String>(); val last = ArrayDeque<String>(); var skipped = 0 }
     private val parts = LinkedHashMap<String, Part>()
 
@@ -53,8 +54,8 @@ class Report(private val perJob: Int = 80) {
     }
 
     companion object {
-        /** Long and the same every time. */
-        private val noise = listOf("[debug] Command-line config", "[debug] Encodings", "[debug] Formats sorted by", "[debug] Plugin directories", "[debug] Loaded")
+        /** Long and the same every time. The last one would show a cookie. */
+        private val noise = listOf("[debug] Command-line config", "[debug] Encodings", "[debug] Formats sorted by", "[debug] Plugin directories", "[debug] Loaded", "WARNING: skipping cookie file entry")
         private val secret = Regex("""(?i)(set-cookie|cookies?|authorization|bearer|sessionid|csrftoken|auth_token|ct0|visitor_?data|po_?token|password)["']?\s*[:=]""")
         private val link = Regex("""(?i)\bhttps?://[^\s"'<>]+""")
         private val home = Regex("""/data/(?:user/\d+|data)/app\.mewander\.saver""")

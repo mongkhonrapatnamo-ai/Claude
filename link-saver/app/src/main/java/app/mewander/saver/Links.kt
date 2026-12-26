@@ -48,6 +48,39 @@ object Links {
         return s.substringBefore('?') + (if (kept.isEmpty()) "" else "?" + kept.joinToString("&")) + (if (hash.isEmpty()) "" else "#$hash")
     }
 
+    private val post = Regex("""^https?://(?:www\.|m\.)?instagram\.com/(?:(?!share/)[^/?#]+/)?(p|reels?(?!/audio/)|tv)/([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
+
+    /** The post of Instagram that a link shows, written in one way. */
+    fun post(link: String): String? = post.find(link)?.let { "https://www.instagram.com/${if (it.groupValues[1].startsWith("r", true)) "reel" else it.groupValues[1].lowercase()}/${it.groupValues[2]}/" }
+
+    private val shared = Regex("^https?://(?:www\\.|m\\.)?instagram\\.com/share/", RegexOption.IGNORE_CASE)
+
+    /** Pages of Instagram that hold no clip of their own: a profile, a tag, the start page. */
+    fun noPost(link: String): Boolean = plain(host(link)) == "instagram.com" && post(link) == null && !shared.containsMatchIn(link) &&
+        !link.substringAfter("://").substringAfter('/', "").startsWith("stories/")
+
+    /**
+     * What Instagram's Share button gives (instagram.com/share/...) does not name the post, but leads to it. Whoever is not signed in is sent on from
+     * the post to the profile, so every stop on the way is looked at. [next] says where a page leads to. Gives the post, or the last stop if there
+     * was none on the way; other links come back as they are.
+     */
+    fun opened(link: String, next: (String) -> String?): String {
+        post(link)?.let { return it }
+        if (!shared.containsMatchIn(link)) return link
+        var at = "https://" + link.substringAfter("://")
+        repeat(6) {
+            val to = next(at) ?: return at
+            val stop = if (to.startsWith("/")) "https://www.instagram.com$to" else to
+            if (plain(host(stop)) != "instagram.com") return link
+            post(stop)?.let { return it }
+            // The page for signing in says where it would have led.
+            val then = Regex("[?&]next=([^&#]+)").find(stop)?.let { java.net.URLDecoder.decode(it.groupValues[1], "UTF-8") }
+            if (then != null) return post(if (then.startsWith("/")) "https://www.instagram.com$then" else then) ?: link
+            at = stop
+        }
+        return link
+    }
+
     /** Two links with the same value here lead to the same clip. */
     fun same(link: String): String {
         val h = plain(host(link))
@@ -58,6 +91,7 @@ object Links {
             if (way == "watch") Regex("(?:^|[?&])v=([^&]+)").find(path)?.let { return "yt:" + it.groupValues[1] }
             for (kind in listOf("shorts/", "live/", "embed/")) if (way.startsWith(kind)) return "yt:" + way.removePrefix(kind)
         }
+        post(link)?.let { return "ig:" + it.trimEnd('/').substringAfterLast('/') }
         if (h == "x.com" || h == "twitter.com") Regex("status/(\\d+)").find(way)?.let { return "x:" + it.groupValues[1] }
         return h + "/" + if ('?' in path) way + "?" + path.substringAfter('?') else way
     }

@@ -76,9 +76,22 @@ class Engine(private val app: Context) {
         }.getOrDefault(false)
     }
 
-    /** Downloads one link into [folder] and returns the files. */
-    fun download(link: String, folder: File, wish: Wish, started: (Process) -> Unit, tell: (Step) -> Unit, note: (String) -> Unit): List<File> {
-        val p = python(listOf(program.path) + options(folder, wish) + listOf("--", link))
+    /** Where a page leads to, without going there. Null = nowhere else. */
+    fun next(link: String): String? = (URL(link).openConnection() as HttpURLConnection).run {
+        connectTimeout = 15000; readTimeout = 15000; instanceFollowRedirects = false
+        try {
+            when (responseCode) { in 300..399 -> getHeaderField("Location"); 404, 410 -> throw Trouble(Problem.Gone); else -> null }
+        } finally { disconnect() }
+    }
+
+    /** Downloads one link into [folder] and returns the files. [pass] = for a site that wants the user to be signed in. */
+    fun download(link: String, folder: File, wish: Wish, pass: Pass?, started: (Process) -> Unit, tell: (Step) -> Unit, note: (String) -> Unit): List<File> {
+        val jar = File(folder, "cookies.txt")
+        val signedIn = buildList {
+            if (pass != null) { jar.writeText(pass.cookies); addAll(listOf("--cookies", jar.path)) }
+            pass?.browser?.let { addAll(listOf("--add-headers", "User-Agent:$it")) }
+        }
+        val p = python(listOf(program.path) + options(folder, wish) + signedIn + listOf("--", link))
         started(p)
         val files = ArrayList<File>()
         val said = StringBuilder()
@@ -89,6 +102,7 @@ class Engine(private val app: Context) {
             if (!line.startsWith("@P ")) { note(line); said.appendLine(line) }
         }
         val code = p.waitFor()
+        jar.delete()
         note("exit $code, ${files.size} file(s)")
         // One picture among many clips makes the engine report an error, but the clips are there.
         if (files.isEmpty()) throw Trouble(if (code == 0) Problem.NoClip else Problem.of(said.toString()))

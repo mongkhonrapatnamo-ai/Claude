@@ -18,6 +18,8 @@ data class Job(
     val detail: String = "",
     val problem: Problem? = null,
     val wallpaper: Boolean = false,
+    /** The site turned a stranger away from this one before. */
+    val shut: Boolean = false,
     /** Where the finished files are in the gallery. */
     val saved: List<String> = emptyList(),
 ) {
@@ -42,6 +44,25 @@ data class Came(val files: List<String>, val all: Boolean) {
 }
 
 class Trouble(val problem: Problem) : Exception(problem.name)
+
+/** What to do when a link did not work. */
+enum class Then { Stop, TryAgain, TrySignedIn, AskToSignIn, AskAgain, GiveUp;
+    companion object {
+        /** How sites turn strangers away. */
+        private val shut = setOf(Problem.Login, Problem.Refused, Problem.Robot, Problem.Other)
+
+        /** [account]: one can sign in to that site here. [known]: this try was made signed in. [round] counts the tries from 1. */
+        fun after(p: Problem, account: Boolean, signedIn: Boolean, known: Boolean, round: Int): Then = when {
+            known -> when (p) { Problem.Expired -> AskAgain; Problem.Gone, in shut -> GiveUp; else -> Stop }
+            // A post for friends only looks to others as if it was gone.
+            signedIn && (p in shut || p == Problem.Gone) -> TrySignedIn
+            account && p in shut -> AskToSignIn
+            // YouTube asks this now and then, and lets the next try through.
+            p == Problem.Robot && round < 3 -> TryAgain
+            else -> Stop
+        }
+    }
+}
 
 /** Runs a few jobs at a time, in the order they came. [work] does one job and returns when it is finished. */
 class JobQueue(private val atOnce: Int, private val work: (Job) -> Unit) {
@@ -84,7 +105,7 @@ class JobQueue(private val atOnce: Int, private val work: (Job) -> Unit) {
     fun retry(id: Int) {
         synchronized(lock) {
             val old = get(id)?.takeIf { it.over } ?: return
-            list.update { all -> all.map { if (it.id == id) Job(next++, old.link, title = old.title, wallpaper = old.wallpaper) else it } }
+            list.update { all -> all.map { if (it.id == id) Job(next++, old.link, title = old.title, wallpaper = old.wallpaper, shut = old.problem in setOf(Problem.Login, Problem.Expired, Problem.Kept)) else it } }
         }
         start()
     }

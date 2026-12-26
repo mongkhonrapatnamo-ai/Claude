@@ -44,6 +44,19 @@ interface Words {
     fun useThese(n: Int): String
     fun working(n: Int): String
     fun problem(p: Problem): String
+    val accounts: String
+    val accountsAbout: String
+    fun account(name: String, on: Boolean): String
+    val signIn: String
+    fun signInTo(name: String): String
+    fun signInAbout(name: String): String
+    fun signedInNow(name: String, again: Boolean): String
+    val signOut: String
+    fun signedOut(name: String): String
+    val close: String
+    val pageFailed: String
+    /** For a site where one can sign in. Null = there is nothing special to say. */
+    fun withAccount(p: Problem?, name: String): String?
 }
 
 object English : Words {
@@ -97,7 +110,8 @@ object English : Words {
     override fun useThese(n: Int) = if (n > 1) "Use the $n files that came" else "Use the file that came"
     override fun working(n: Int) = if (n == 1) "Downloading 1 link" else "Downloading $n links"
     override fun problem(p: Problem) = when (p) {
-        Problem.Login -> "The site wants a login for this one. The app can't do that yet."
+        Problem.Login, Problem.Expired, Problem.Kept -> "The site shows this one only to those who are signed in. The app can't sign in there."
+        Problem.NoPost -> "That link doesn't lead to a clip. Open the clip in its app and copy its link."
         Problem.NoClip -> "No clip in this post. Pictures come in a later version."
         Problem.Unsupported -> "This site or page isn't supported"
         Problem.Offline -> "Can't reach the site. Check the internet and try again."
@@ -107,6 +121,23 @@ object English : Words {
         Problem.Drm -> "The clip is copy-protected. This app doesn't open those."
         Problem.Space -> "The phone is out of space"
         Problem.Other -> "It didn't work. Copy the log to see why."
+    }
+    override val accounts = "Accounts"
+    override val accountsAbout = "Used only for a clip that the site doesn't show to strangers. The sign-in stays on this phone. A site may limit an account that downloads a lot, so a spare account is safer."
+    override fun account(name: String, on: Boolean) = if (on) "$name: signed in" else "$name: not signed in"
+    override val signIn = "Sign in"
+    override fun signInTo(name: String) = "Sign in to $name"
+    override fun signInAbout(name: String) = "$name's own page. This app doesn't read or keep your password."
+    override fun signedInNow(name: String, again: Boolean) = if (again) "Signed in to $name. Trying again." else "Signed in to $name"
+    override val signOut = "Sign out"
+    override fun signedOut(name: String) = "$name's sign-in was removed from this app"
+    override val close = "Close"
+    override val pageFailed = "The page didn't open. Try again in a while, or on another network."
+    override fun withAccount(p: Problem?, name: String) = when (p) {
+        Problem.Login -> "$name shows this clip only to those who are signed in"
+        Problem.Expired -> "You were signed out of $name. Sign in again."
+        Problem.Kept -> "$name didn't give this clip although you are signed in. See if it plays in $name's own app. If it does, wait a while and try again."
+        else -> null
     }
 }
 
@@ -161,7 +192,8 @@ object Thai : Words {
     override fun useThese(n: Int) = if (n > 1) "ใช้ $n ไฟล์ที่ได้มา" else "ใช้ไฟล์ที่ได้มา"
     override fun working(n: Int) = "กำลังโหลด $n ลิงก์"
     override fun problem(p: Problem) = when (p) {
-        Problem.Login -> "เว็บนี้ให้ล็อกอินก่อน แอปยังทำไม่ได้ในรุ่นนี้"
+        Problem.Login, Problem.Expired, Problem.Kept -> "เว็บนี้ให้ดูเฉพาะคนที่ล็อกอิน แอปยังล็อกอินเว็บนี้ไม่ได้"
+        Problem.NoPost -> "ลิงก์นี้ไม่ได้พาไปที่คลิป เปิดคลิปในแอปนั้นแล้วคัดลอกลิงก์มาใหม่"
         Problem.NoClip -> "โพสต์นี้ไม่มีคลิป ส่วนรูปจะมาในรุ่นถัดไป"
         Problem.Unsupported -> "ยังไม่รองรับเว็บหรือหน้านี้"
         Problem.Offline -> "ต่อกับเว็บไม่ได้ ดูอินเทอร์เน็ตแล้วลองใหม่"
@@ -171,5 +203,22 @@ object Thai : Words {
         Problem.Drm -> "คลิปนี้มีการป้องกันการคัดลอก แอปนี้ไม่เปิดให้"
         Problem.Space -> "พื้นที่ในมือถือเต็ม"
         Problem.Other -> "ไม่สำเร็จ คัดลอกบันทึกเพื่อดูสาเหตุ"
+    }
+    override val accounts = "บัญชี"
+    override val accountsAbout = "ใช้เฉพาะคลิปที่เว็บไม่ให้คนนอกดู การล็อกอินเก็บอยู่ในมือถือเครื่องนี้เท่านั้น ถ้าโหลดเยอะ เว็บอาจจำกัดบัญชี ใช้บัญชีสำรองจะปลอดภัยกว่า"
+    override fun account(name: String, on: Boolean) = if (on) "$name: ล็อกอินแล้ว" else "$name: ยังไม่ได้ล็อกอิน"
+    override val signIn = "ล็อกอิน"
+    override fun signInTo(name: String) = "ล็อกอิน $name"
+    override fun signInAbout(name: String) = "หน้าเว็บของ $name เอง แอปนี้ไม่อ่านและไม่เก็บรหัสผ่าน"
+    override fun signedInNow(name: String, again: Boolean) = if (again) "ล็อกอิน $name แล้ว กำลังลองใหม่ให้" else "ล็อกอิน $name แล้ว"
+    override val signOut = "ออกจากระบบ"
+    override fun signedOut(name: String) = "ลบการล็อกอิน $name ออกจากแอปนี้แล้ว"
+    override val close = "ปิด"
+    override val pageFailed = "เปิดหน้านี้ไม่ได้ รอสักพักแล้วลองใหม่ หรือเปลี่ยนเน็ต"
+    override fun withAccount(p: Problem?, name: String) = when (p) {
+        Problem.Login -> "$name ให้ดูคลิปนี้เฉพาะคนที่ล็อกอิน"
+        Problem.Expired -> "การล็อกอิน $name หมดอายุแล้ว ล็อกอินใหม่อีกครั้ง"
+        Problem.Kept -> "ล็อกอินแล้ว แต่ $name ไม่ให้คลิปนี้ ลองเปิดดูในแอป $name ถ้าเล่นได้ ให้รอสักพักแล้วลองใหม่"
+        else -> null
     }
 }

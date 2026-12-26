@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -182,6 +183,7 @@ open class MainActivity : ComponentActivity() {
         val jobs by app.queue.jobs.collectAsState()
         var text by rememberSaveable { mutableStateOf("") }
         val links = remember(text) { Links.find(text) }
+        val keyboard = LocalFocusManager.current
 
         LazyColumn(
             Modifier.fillMaxSize().background(t.back).imePadding(),
@@ -207,7 +209,7 @@ open class MainActivity : ComponentActivity() {
                             val got = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString().orEmpty()
                             if (got.isBlank()) say(w.emptyClipboard) else if (!forWalls || !start(Links.find(got))) text = got.take(20000)
                         } else Pill(w.clear, false) { text = "" }
-                        if (text.isNotEmpty() || !forWalls) Pill(w.download(links.size), true, Modifier.weight(1f)) { if (start(links)) text = "" }
+                        if (text.isNotEmpty() || !forWalls) Pill(w.download(links.size), true, Modifier.weight(1f)) { if (start(links)) { text = ""; keyboard.clearFocus() } }
                     }
                 }
                 if (some.value.isNotEmpty()) {

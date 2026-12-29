@@ -73,7 +73,7 @@ class Meter(private val seconds: Int, private val period: Double, private val ea
 }
 
 /** Plays a project on a surface from its own thread: for measuring and for side by side. */
-class Runner(private val meter: Meter? = null, val perSecond: Int = 0) {
+class Runner(private val meter: Meter? = null, private var perSecond: Int = 0) {
     private val t = HandlerThread("draw", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
     val hand = Handler(t.looper)
     private var paper: Paper? = null; private var start = 0L; private var last = 0L; private var on = false
@@ -92,8 +92,8 @@ class Runner(private val meter: Meter? = null, val perSecond: Int = 0) {
     /** A window that came from another app is [own]: two of them for the same place would shut each other out, so the old one goes first. */
     private fun let(own: Surface?) { val old = mine; mine = own; if (old != null && old !== own) { paper?.surface(null, 0, 0); old.release() } }
 
-    fun show(s: Surface, w: Int, h: Int, dir: File, startAt: Long, own: Boolean = false) = hand.post {
-        let(if (own) s else null); val p = paper ?: Shell.engine.paper().also { paper = it }
+    fun show(s: Surface, w: Int, h: Int, dir: File, startAt: Long, own: Boolean = false, speed: Int = perSecond) = hand.post {
+        perSecond = speed; let(if (own) s else null); val p = paper ?: Shell.engine.paper().also { paper = it }
         runCatching { s.setFrameRate(if (perSecond > 0) perSecond.toFloat() else 120f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT) }
         val a = SystemClock.elapsedRealtime(); p.surface(s, w, h); p.load(dir); p.frame(0); openMs = SystemClock.elapsedRealtime() - a
         start = startAt; if (!on) { on = true; Choreographer.getInstance().postFrameCallback(tick) }
@@ -213,8 +213,8 @@ class SideService : Service() {
             @Suppress("DEPRECATION") val s: Surface? = m.data.getParcelable("surface")
             when (m.what) {
                 1 -> { val scene = m.data.getString("scene")!!; val w = m.arg1; val h = m.arg2; val at = m.data.getLong("at"); val to = m.replyTo
-                    val speed = if (scene == "paper") 30 else 0; runner?.takeIf { it.perSecond != speed }?.let { it.hide(); it.close(); runner = null }; val r = runner ?: Runner(null, speed).also { runner = it }
-                    thread { runCatching { Scenes.make(this@SideService, false) }; if (s?.isValid == true) { r.show(s, w, h, Scenes.project(scene), at, true); r.hand.post { runCatching { to?.send(Message.obtain(null, 1)) } } } } }
+                    val r = runner ?: Runner().also { runner = it }
+                    thread { runCatching { Scenes.make(this@SideService, false) }; if (s?.isValid == true) { r.show(s, w, h, Scenes.project(scene), at, true, if (scene == "paper") 30 else 0); r.hand.post { runCatching { to?.send(Message.obtain(null, 1)) } } } } }
                 2 -> { runner?.hide(); runner?.close(); runner = null; runCatching { m.replyTo?.send(Message.obtain(null, 2)) } }
             }
         }

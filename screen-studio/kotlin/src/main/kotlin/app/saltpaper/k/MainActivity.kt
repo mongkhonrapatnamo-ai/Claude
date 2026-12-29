@@ -46,6 +46,7 @@ import app.saltpaper.shell.Meter
 import app.saltpaper.shell.Scenes
 import app.saltpaper.shell.State
 import java.io.File
+import kotlin.math.min
 
 /** The one window of prototype K. */
 class MainActivity : ComponentActivity() {
@@ -76,7 +77,10 @@ fun scrollView(c: Context, pictures: List<File>, meter: Meter): View = ComposeVi
     val state = rememberLazyGridState(); val k = LocalDensity.current.density
     LaunchedEffect(Unit) { val main = Handler(Looper.getMainLooper()); var from = 0L; var was = 0f; while (!meter.over) withFrameNanos { now ->
         // everything Android does for this picture on the main thread happens before the next message
-        val a = System.nanoTime(); main.postAtFrontOfQueue { meter.picture(now, System.nanoTime() - a) }; if (from == 0L) from = now; val y = Scenes.scrolled((now - from) / 1_000_000) * k; state.dispatchRawDelta(y - was); was = y } }
+        val a = System.nanoTime(); main.postAtFrontOfQueue { meter.picture(now, System.nanoTime() - a) }; if (from == 0L) from = now; val y = Scenes.scrolled((now - from) / 1_000_000) * k; val by = y - was; was = y
+        // after a long stop it goes straight there, or everything in between would be built first
+        val row = state.layoutInfo.visibleItemsInfo.firstOrNull()?.size?.height ?: 0
+        if (row > 0 && by > state.layoutInfo.viewportSize.height) state.requestScrollToItem(min((y / row).toInt() * 3, pictures.size - 1), (y % row).toInt()) else state.dispatchRawDelta(by) } }
     LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize().background(Color.White).padding(horizontal = SIDE), state, horizontalArrangement = Arrangement.spacedBy(12.dp), userScrollEnabled = false) {
         items(pictures.size, key = { it }) { i -> val round = RoundedCornerShape(18.dp); Column { Box(Modifier.fillMaxWidth().aspectRatio(1 / 1.5f).background(BACK, round)) { Small("b$i", Modifier.fillMaxSize(), 18f, true) { pictures[i] }; Box(Modifier.fillMaxSize().border(1.dp, LINE, round)) }; Box(Modifier.fillMaxWidth().height(36.dp).padding(bottom = 4.dp), Alignment.Center) { One("Picture ${i + 1}", 13f, 500, INK) } } }
     }

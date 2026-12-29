@@ -22,9 +22,30 @@ class Engine(private val app: Context) {
     private val base = File(app.noBackupFilesDir, YoutubeDL.baseName)
     private val packages = File(base, "packages")
     val program = File(base, "yt-dlp/yt-dlp")
+    private val unpacked = File(base, "yt-dlp-unpacked")
     val version: String get() = prefs.getString("version", null) ?: BuildConfig.ENGINE
 
     @Volatile private var ready = false
+    /** The unpacked program does not start on this phone. */
+    @Volatile private var zipOnly = false
+
+    /**
+     * What to start. [program] is a zip file, and Python has to read and translate that anew every time. Unpacked, Python keeps what it did and starts
+     * about four times as fast, which counts when many links come at once. If that does not work here, it is the zip file itself.
+     */
+    val quick: String @Synchronized get() {
+        if (zipOnly) return program.path
+        val here = File(unpacked, "${program.length()}-${program.lastModified()}")
+        if (!here.isDirectory) try {
+            unpacked.deleteRecursively()
+            val fresh = File(unpacked, "new")
+            Zip.unpack(program, fresh)
+            check(fresh.renameTo(here)) { "could not put the unpacked engine in place" }
+        } catch (e: Exception) { giveUpUnpacked(); return program.path }
+        return here.path
+    }
+
+    private fun giveUpUnpacked() { zipOnly = true; unpacked.deleteRecursively() }
 
     /** The first time this takes a while: it unpacks about 150 MB. */
     @Synchronized fun prepare() {
@@ -92,7 +113,7 @@ class Engine(private val app: Context) {
             if (pass != null) { jar.writeText(pass.cookies); addAll(listOf("--cookies", jar.path)) }
             pass?.browser?.let { addAll(listOf("--add-headers", "User-Agent:$it")) }
         }
-        val p = python(listOf(program.path) + options(folder, wish) + signedIn + listOf("--", link))
+        val p = python(listOf(quick) + options(folder, wish) + signedIn + listOf("--", link))
         started(p)
         val files = ArrayList<File>()
         val said = StringBuilder()
@@ -120,13 +141,14 @@ class Engine(private val app: Context) {
     }
 
     fun askVersion(): String {
-        val v = versionOf(program)
+        val start = quick
+        val v = try { versionOf(start) } catch (e: IllegalStateException) { if (start == program.path) throw e; giveUpUnpacked(); versionOf(program.path) }
         prefs.edit().putString("version", v).apply()
         return v
     }
 
-    private fun versionOf(file: File): String {
-        val p = python(listOf(file.path, "--ignore-config", "--version"))
+    private fun versionOf(program: String): String {
+        val p = python(listOf(program, "--ignore-config", "--version"))
         val out = p.inputStream.bufferedReader().readText().trim()
         check(p.waitFor() == 0 && Regex("""\d{4}\.\d\d\.\d\d.*""").matches(out)) { "the engine does not start: ${out.takeLast(300)}" }
         return out
@@ -142,9 +164,9 @@ class Engine(private val app: Context) {
         try {
             open("$from/yt-dlp").use { i -> fresh.outputStream().use { i.copyTo(it) } }
             check(sha(fresh) == sum) { "the new engine did not arrive whole" }
-            val v = versionOf(fresh)
+            versionOf(fresh.path)
             check(fresh.renameTo(program)) { "could not put the new engine in place" }
-            prefs.edit().putString("version", v).apply()
+            askVersion()
             return true
         } finally { fresh.delete() }
     }

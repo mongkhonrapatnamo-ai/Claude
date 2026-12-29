@@ -25,7 +25,8 @@ For each link the app goes through these, until something comes (`SaverApp.fetch
 4. When neither knows the site, the app takes the main picture that the page itself names for link previews (`og:image`). For Threads that is all there is.
 
 Both engines are programs of their own and are started from the command line. "Update" fetches the newest of both, checks them against the published checksums, and keeps the old one if
-the new one does not start. A picture engine that lies unpacked starts three times as fast as one in a zip file, so the app unpacks it, and lets it run once after that.
+the new one does not start. Unpacked they start three to four times as fast as from a zip file, because Python then keeps what it has translated. So the app unpacks both, and lets
+them run once after that; where the unpacked yt-dlp does not start, its zip file is used (`Engine.quick`).
 
 ## Instagram
 
@@ -71,7 +72,7 @@ one that the app only starts. Have that looked at before the app is given to oth
 
 ## Tests on the emulator
 
-`PhoneTest` needs `python3 tools/pretend_server.py <folder>` on the computer. The folder holds `one.mp4` (H.264 and AAC in one file), `two.mpd` (picture and sound apart),
+`PhoneTest` needs `python3 tools/pretend_server.py <folder>` on the computer, and `adb reverse tcp:8000 tcp:8000`. The folder holds `one.mp4` (H.264 and AAC in one file), `two.mpd` (picture and sound apart),
 `slow.mp4` (about 40 MB of anything), and `rel`, `new`, `broken`, each with a `yt-dlp` and its `SHA2-256SUMS`: the library's old one, the one the app carries, and one cut short (with the checksum of `rel`).
 The same server has posts with pictures (`/@cat/1` to `/@cat/6`, see the file), for which debug builds know it as a Mastodon site.
 It also has a page for signing in (`/login`, any name, password `cat`) and gives `/private/<file>` only to those who did. Debug builds list it as the account "Pretend".

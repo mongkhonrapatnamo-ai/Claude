@@ -9,6 +9,8 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 
 /**
@@ -25,7 +27,7 @@ class Pictures(private val app: Context, private val engine: Engine) {
         if (home.isDirectory && !newer(BuildConfig.PICTURES, version)) return
         val fresh = File(home.path + ".new")
         fresh.deleteRecursively()
-        for (name in app.assets.list("pictures").orEmpty()) app.assets.open("pictures/$name").use { unpack(it, File(fresh, name.substringBefore('-'))) }
+        for (name in app.assets.list("pictures").orEmpty()) app.assets.open("pictures/$name").use { Zip.unpack(it, File(fresh, name.substringBefore('-'))) }
         check(tryOut(fresh) == BuildConfig.PICTURES) { "the picture engine does not start" }
         home.deleteRecursively()
         check(fresh.renameTo(home)) { "could not put the picture engine in place" }
@@ -81,7 +83,7 @@ class Pictures(private val app: Context, private val engine: Engine) {
             check(sha(file) == wheel.getJSONObject("digests").getString("sha256")) { "the new picture engine did not arrive whole" }
             fresh.deleteRecursively()
             for (part in home.listFiles().orEmpty()) if (part.name != ENGINE) part.copyRecursively(File(fresh, part.name))
-            file.inputStream().use { unpack(it, File(fresh, ENGINE)) }
+            file.inputStream().use { Zip.unpack(it, File(fresh, ENGINE)) }
             check(tryOut(fresh) == new) { "the new picture engine is not what it says" }
             home.deleteRecursively()
             check(fresh.renameTo(home)) { "could not put the new picture engine in place" }
@@ -122,8 +124,9 @@ class Pictures(private val app: Context, private val engine: Engine) {
                 "file-range" to "1-$MOST", "child-range" to "1-3", "file-filter" to "extension not in (${clips.joinToString { "'$it'" }})",
                 "videos" to false, "audio" to false, "previews" to false, "timeout" to 20, "retries" to 2, "sleep-429" to 10, "ratelimit" to "abort", "cookies-update" to false)
             if (pass != null && jar != null) { how.put("cookies", jar.path); pass.browser?.let { how.put("user-agent", it) } }
-            // tools/pretend_server.py
-            if (BuildConfig.DEBUG) how.put("mastodon", of("pretend" to of("root" to "http://10.0.2.2:8000", "pattern" to "10\\.0\\.2\\.2:8000", "access-token" to null)))
+            // tools/pretend_server.py: at one address with an account (Accounts.kt), at the other open to everyone.
+            if (BuildConfig.DEBUG) how.put("mastodon", of("pretend" to of("root" to "http://10.0.2.2:8000", "pattern" to "10\\.0\\.2\\.2:8000", "access-token" to null),
+                "open" to of("root" to "http://localhost:8000", "pattern" to "localhost:8000", "access-token" to null)))
             return of("extractor" to how, "downloader" to of("mtime" to false, "part" to false, "ytdl" to of("enabled" to false)),
                 "cache" to of("file" to null), "output" to of("mode" to "pipe", "progress" to false))
         }
@@ -134,18 +137,20 @@ class Pictures(private val app: Context, private val engine: Engine) {
             for (i in 0 until maxOf(x.size, y.size)) { val d = (x.getOrNull(i) ?: 0) - (y.getOrNull(i) ?: 0); if (d != 0) return d > 0 }
             return false
         }
+    }
+}
 
-        internal fun unpack(from: InputStream, to: File) {
-            val top = to.canonicalPath + File.separator
-            ZipInputStream(from).use { zip ->
-                while (true) {
-                    val e = zip.nextEntry ?: break
-                    val f = File(to, e.name)
-                    check(f.canonicalPath.startsWith(top)) { "a file that belongs elsewhere: ${e.name}" }
-                    if (e.isDirectory) f.mkdirs() else { f.parentFile!!.mkdirs(); f.outputStream().use { zip.copyTo(it) } }
-                }
-            }
-        }
+/** Unpacks zip files. Nothing may come to lie outside the folder that it is given. */
+internal object Zip {
+    fun unpack(from: InputStream, to: File) = ZipInputStream(from).use { z -> while (true) place(z.nextEntry ?: break, z, to) }
+
+    /** Also takes a file with a line for a computer's shell in front, as yt-dlp has. */
+    fun unpack(from: File, to: File) = ZipFile(from).use { z -> for (e in z.entries()) z.getInputStream(e).use { place(e, it, to) } }
+
+    private fun place(e: ZipEntry, from: InputStream, to: File) {
+        val f = File(to, e.name)
+        check(f.canonicalPath.startsWith(to.canonicalPath + File.separator)) { "a file that belongs elsewhere: ${e.name}" }
+        if (e.isDirectory) f.mkdirs() else { f.parentFile!!.mkdirs(); f.outputStream().use { from.copyTo(it) } }
     }
 }
 

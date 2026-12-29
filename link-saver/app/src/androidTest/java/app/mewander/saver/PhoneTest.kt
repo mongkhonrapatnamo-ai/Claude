@@ -18,7 +18,10 @@ import java.io.File
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class PhoneTest {
     private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as SaverApp
+    /** For [Account] this is a site where one signs in. */
     private val site = "http://10.0.2.2:8000"
+    /** The same without that (adb reverse tcp:8000 tcp:8000). */
+    private val open = "http://localhost:8000"
     /** PyPI has the picture engine that is here already. */
     private val same = "$site/pypi/${BuildConfig.PICTURES}"
 
@@ -28,7 +31,7 @@ class PhoneTest {
         while (!what()) { check(System.currentTimeMillis() < end) { "took too long\n" + app.reportText() }; Thread.sleep(200) }
     }
 
-    @Before fun engineIsReady() { wait { app.engineState.value != EngineState.Preparing }; assertEquals(app.reportText(), EngineState.Ready, app.engineState.value) }
+    @Before fun engineIsReady() { Account.all.forEach(app::leave); wait { app.engineState.value != EngineState.Preparing }; assertEquals(app.reportText(), EngineState.Ready, app.engineState.value) }
 
     private fun tracks(uri: String): List<String> = MediaExtractor().run {
         setDataSource(app, Uri.parse(uri), null)
@@ -65,7 +68,7 @@ class P(QuickJSJCP):
     def __del__(self): pass
 print('SOLVER', P()._run_js_runtime(P()._construct_stdin('(function(){var a=1;}).call(this);', False, [])).strip()[:200])
 """
-        val p = app.engine.python(listOf("-c", code, app.engine.program.path, app.applicationInfo.nativeLibraryDir + "/libqjs.so"))
+        val p = app.engine.python(listOf("-c", code, app.engine.quick, app.applicationInfo.nativeLibraryDir + "/libqjs.so"))
         val out = p.inputStream.bufferedReader().readText(); p.waitFor()
         println(out); android.util.Log.i("PhoneTest", out)
         assertTrue(out, "FOUND 2025" in out && "True" in out && "WARN" !in out)
@@ -115,43 +118,61 @@ print('SOLVER', P()._run_js_runtime(P()._construct_stdin('(function(){var a=1;})
     /** The bytes of a saved file, and what the gallery says it is. */
     private fun kind(uri: String) = app.contentResolver.getType(Uri.parse(uri)) to app.contentResolver.openInputStream(Uri.parse(uri))!!.use { it.readBytes() }
 
-    @Test fun e_picturesFromLinks() {
+    /** Loads all these links in one go; each must end as it says beside it. */
+    private fun load(vararg links: Pair<String, String>, look: () -> Unit = {}) {
         app.queue.clearFinished()
-        val links = listOf("@cat/1", "m/5.png", "page", "@cat/2", "@cat/4", "@cat/5", "empty", "private/m/7.png", "m?9").map { "$site/$it" }
-        assertEquals(links.size, app.queue.add(links))
-        val seen = HashSet<Pair<Long, Long>>()
-        wait(15) { app.queue.jobs.value.first().let { if (it.stage == Stage.Pictures) seen += it.got to it.total }; app.queue.jobs.value.all { it.over } }
+        assertEquals(links.size, app.queue.add(links.map { it.first }))
+        wait(15) { look(); app.queue.jobs.value.all { it.over } }
         android.util.Log.i("PhoneTest", app.reportText())
-        val jobs = app.queue.jobs.value
-        assertEquals(app.reportText(), listOf("Done 3", "Done 1", "Done 1", "NoClip", "Login", "Gone", "Unsupported", "Login", "Done 1"),
-            jobs.map { if (it.stage == Stage.Done) "Done ${it.saved.size}" else "${it.problem}" })
-        assertEquals("แมวสามสี & ลูกบอล", jobs[0].title)
+        assertEquals(app.reportText(), links.map { it.second }, app.queue.jobs.value.map { if (it.stage == Stage.Done) "Done ${it.saved.size}" else "${it.problem}" })
+        assertTrue(File(app.noBackupFilesDir, "work").list()!!.isEmpty())
+    }
+
+    /** Each saved picture is the site's own file, byte for byte. */
+    private fun untouched(job: Int, vararg paths: String) = app.queue.jobs.value[job].saved.zip(paths).forEach { (uri, path) ->
+        kind(uri).let { (type, bytes) -> assertEquals("image/png", type); assertArrayEquals(path, java.net.URL("$open/$path").readBytes(), bytes) }
+    }
+
+    @Test fun e_picturesFromLinks() {
+        val seen = HashSet<Pair<Long, Long>>()
+        load("$open/@cat/1" to "Done 3", "$open/m/5.png" to "Done 1", "$open/page" to "Done 1") { app.queue.jobs.value.first().let { if (it.stage == Stage.Pictures) seen += it.got to it.total } }
+        assertEquals("แมวสามสี & ลูกบอล", app.queue.jobs.value[0].title)
         // The post says four, one of them is a clip.
         assertTrue("$seen", seen.any { it.second == 4L })
-        // Each is the site's own file, byte for byte.
-        fun there(path: String) = java.net.URL("$site/$path").readBytes()
-        for ((uri, path) in jobs[0].saved.zip(listOf("m/11.png", "m/12.png", "m/14.png")) + (jobs[1].saved[0] to "m/5.png") + (jobs[2].saved[0] to "m/5.png") + (jobs[8].saved[0] to "m?9")) kind(uri).let { (type, bytes) ->
-            assertEquals("image/png", type); assertArrayEquals(path, there(path), bytes)
-        }
-        assertTrue(File(app.noBackupFilesDir, "work").list()!!.isEmpty())
+        untouched(0, "m/11.png", "m/12.png", "m/14.png"); untouched(1, "m/5.png"); untouched(2, "m/5.png?a=1&b=2")
+    }
+
+    @Test fun e_postsWithoutPictures() = load("$open/@cat/2" to "NoClip", "$open/@cat/4" to "Login", "$open/@cat/5" to "Gone")
+
+    @Test fun e_picturesElsewhere() {
+        load("$open/empty" to "Unsupported", "$open/private/m/7.png" to "Login", "$open/m?9" to "Done 1")
+        untouched(2, "m?9")
     }
 
     @Test fun f_manyPicturesStopSomewhere() {
         app.queue.clearFinished()
-        app.queue.add(listOf("$site/@cat/3"))
+        app.queue.add(listOf("$open/@cat/3"))
         wait(15) { app.queue.jobs.value.single().over }
         assertEquals(app.reportText(), Pictures.MOST, app.queue.jobs.value.single().saved.size)
     }
 
     @Test fun g_cancelStopsThePictures() {
         app.queue.clearFinished()
-        app.queue.add(listOf("$site/@cat/6"))
+        app.queue.add(listOf("$open/@cat/6"))
         wait { app.queue.jobs.value.single().let { it.stage == Stage.Pictures && it.got > 0 || it.over } }
         assertEquals(app.reportText(), Stage.Pictures, app.queue.jobs.value.single().stage)
         app.queue.cancel(app.queue.jobs.value.single().id)
         wait(1) { children().isEmpty() }
         wait(1) { File(app.noBackupFilesDir, "work").list()!!.isEmpty() }
         assertEquals(Stage.Cancelled to 0, app.queue.jobs.value.single().let { it.stage to it.saved.size })
+    }
+
+    /** Where pictures are only for those who are signed in, a stranger does not even ask for them. */
+    @Test fun h_picturesOnlySignedIn() {
+        load("$site/@cat/1" to "Login", "$site/private/m/7.png" to "Login")
+        assertTrue(Account.of(site)!!.keep(app, "sessionid=yes", "A phone's browser"))
+        load("$site/@cat/1" to "Done 3", "$site/private/m/7.png" to "Done 1", "$site/@cat/5" to "Kept")
+        untouched(1, "m/7.png")
     }
 
     @Test fun h_thePictureEngineIsUpdatedToo() {

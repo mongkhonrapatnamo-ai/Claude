@@ -173,11 +173,15 @@ class PicturesTest {
     @Test fun unpacksOnlyWhereItShould() {
         val to = Files.createTempDirectory("wheel").toFile()
         try {
-            Pictures.unpack(zip("a/__init__.py" to "1", "a/b/" to "", "a/b/c.py" to "2"), File(to, "x"))
+            Zip.unpack(zip("a/__init__.py" to "1", "a/b/" to "", "a/b/c.py" to "2"), File(to, "x"))
             assertEquals("2", File(to, "x/a/b/c.py").readText())
-            assertThrows(IllegalStateException::class.java) { Pictures.unpack(zip("../evil.py" to "1"), File(to, "y")) }
-            assertThrows(IllegalStateException::class.java) { Pictures.unpack(zip("../yy/evil.py" to "1"), File(to, "y")) }
+            assertThrows(IllegalStateException::class.java) { Zip.unpack(zip("../evil.py" to "1"), File(to, "y")) }
+            assertThrows(IllegalStateException::class.java) { Zip.unpack(zip("../yy/evil.py" to "1"), File(to, "y")) }
             assertFalse(File(to, "evil.py").exists() || File(to, "yy").exists())
+            // As yt-dlp comes: a line for the shell, then the zip file.
+            val program = File(to, "program").apply { writeBytes("#!/usr/bin/env python3\n".toByteArray() + zip("__main__.py" to "3", "yt_dlp/version.py" to "4").readBytes()) }
+            Zip.unpack(program, File(to, "z"))
+            assertEquals(listOf("3", "4"), listOf("__main__.py", "yt_dlp/version.py").map { File(to, "z/$it").readText() })
         } finally { to.deleteRecursively() }
     }
 

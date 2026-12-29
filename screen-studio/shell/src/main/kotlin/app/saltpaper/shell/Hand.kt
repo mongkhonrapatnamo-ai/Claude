@@ -2,6 +2,7 @@ package app.saltpaper.shell
 
 import android.app.Activity
 import android.app.WallpaperManager
+import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -50,7 +51,12 @@ class Hand(private val a: Activity, private val open: (String) -> Unit, private 
         m.wallpaperInfo?.packageName == a.packageName && (m.getWallpaperId(WallpaperManager.FLAG_LOCK) < 0 || Build.VERSION.SDK_INT >= 34 && m.getWallpaperInfo(WallpaperManager.FLAG_LOCK)?.packageName == a.packageName)
     }.getOrDefault(false)
 
-    fun pin(kind: String, project: String) { if (!Widgets.pin(a, kind, project)) say(Words["no_pin"]) }
+    /** An icon first asks which app it should open. */
+    fun pin(kind: String, project: String) {
+        if (!AppWidgetManager.getInstance(a).isRequestPinAppWidgetSupported) say(Words["no_pin"])
+        else if (kind == "icon") a.startActivity(Intent(a, WidgetSetup::class.java).putExtra("kind", kind).putExtra("project", project))
+        else if (!Widgets.pin(a, kind, project)) say(Words["no_pin"])
+    }
     fun notices() = a.startActivity(Intent(a, NoticesActivity::class.java))
 
     /** A project was changed: widgets and wallpaper that show it follow. */

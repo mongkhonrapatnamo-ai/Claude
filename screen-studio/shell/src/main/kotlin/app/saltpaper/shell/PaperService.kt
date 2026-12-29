@@ -20,6 +20,7 @@ import android.view.SurfaceHolder
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.max
 
 /** The live wallpaper. It draws at most 30 pictures a second, one single picture when nothing moves, and nothing when it can't be seen. */
 class PaperService : WallpaperService() {
@@ -64,8 +65,11 @@ class PaperService : WallpaperService() {
         private fun step(now: Long) {
             val p = paper ?: return
             if (!ready || !visible) return
+            val t = System.nanoTime()
             if (now - last >= 1_000_000_000L / 30 - 3_000_000L) { last = now; p.frame(SystemClock.uptimeMillis() - start) }
-            if (p.moves && !waiting) { waiting = true; Choreographer.getInstance().postFrameCallbackDelayed(tick, ((last + 1_000_000_000L / 30 - 6_000_000L - System.nanoTime()) / 1_000_000).coerceAtLeast(0)) }
+            // a heavy design gets fewer pictures a second, so that it never takes all of the phone's time
+            val end = System.nanoTime()
+            if (p.moves && !waiting) { waiting = true; Choreographer.getInstance().postFrameCallbackDelayed(tick, max(last + 1_000_000_000L / 30 - 6_000_000L - end, (end - t) / 2) / 1_000_000) }
         }
 
         override fun onSurfaceChanged(h: SurfaceHolder, format: Int, w: Int, hh: Int) {

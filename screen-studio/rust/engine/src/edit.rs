@@ -175,7 +175,7 @@ impl Editor {
         self.canvas(ui, app, cv); let mut leave = false; let y = top.center().y; let k = &app.kit;
         if k.tap(ui, pos2(24.0, y), "back", 24.0, INK, "Back") { leave = true; }
         let name = Rect::from_min_max(pos2(50.0, top.min.y), pos2(top.max.x - 142.0, top.max.y)); let a = ui.interact(name, id("name"), Sense::click()); ui.painter().with_clip_rect(name).text(pos2(name.min.x, y), Align2::LEFT_CENTER, &self.doc.name, font(17.0, 600), INK);
-        let faint = egui::Color32::from_rgb(0xb9, 0xc2, 0xcc); if k.tap(ui, pos2(top.max.x - 118.0, y), "undo", 23.0, if self.undo.is_empty() && self.doc.text() == self.saved { faint } else { INK }, "Undo") { self.step(true); } if k.tap(ui, pos2(top.max.x - 74.0, y), "redo", 23.0, if self.redo.is_empty() { faint } else { INK }, "Redo") { self.step(false); }
+        let faint = egui::Color32::from_rgb(0xb9, 0xc2, 0xcc); if k.tap(ui, pos2(top.max.x - 118.0, y), "undo", 23.0, if self.undo.is_empty() { faint } else { INK }, "Undo") { self.step(true); } if k.tap(ui, pos2(top.max.x - 74.0, y), "redo", 23.0, if self.redo.is_empty() { faint } else { INK }, "Redo") { self.step(false); }
         let done = k.tap(ui, pos2(top.max.x - 26.0, y), "check", 25.0, SEA, k.w("use")); if a.clicked() { self.typing = Some(None); let n = self.doc.name.clone(); app.cmd(json!({"do": "type", "text": n, "one": true})); }
         if done { let paper = self.doc.kind == "paper"; let id = self.id.clone(); let kind = if self.doc.kind == "icon" { "icon" } else if self.doc.moves() { "move" } else { "clock" }; if paper { app.use_paper(&id); } else { app.after = Some(json!({"do": "pin", "kind": kind, "project": id})); } leave = true; }
 

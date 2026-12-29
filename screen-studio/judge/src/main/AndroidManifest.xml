@@ -1,1 +1,12 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application/></manifest>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The same words as in the two prototypes: only an app signed with the same key may ask them to measure. -->
+    <permission android:name="app.saltpaper.JUDGE" android:protectionLevel="signature" />
+    <uses-permission android:name="app.saltpaper.JUDGE" />
+    <queries><package android:name="app.saltpaper.k" /><package android:name="app.saltpaper.r" /></queries>
+    <application android:label="Saltpaper Referee" android:icon="@mipmap/ic_launcher" android:theme="@style/App" android:allowBackup="false" android:supportsRtl="false">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|keyboard|keyboardHidden|navigation|fontScale|locale|layoutDirection">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -114,5 +114,5 @@ fn shows_layers_and_zooms() {
 #[test]
 fn sheets_and_questions() {
     let mut p = Phone::new("sheets", false); p.settle(); p.tap(110.0, 200.0); p.settle(); p.shot("q-1.png"); p.tap(60.0, H as f32 / D - 48.0 - 120.0); p.settle(); let s = p.said(); assert!(s.iter().any(|v| v["do"] == "state" && v["home"].is_string()), "{s:?}");
-    let t = tab(1); p.tap(t.0, t.1); p.settle(); p.tap(80.0, 240.0); p.settle(); p.shot("q-2.png"); p.tap(100.0, H as f32 / D - 48.0 - 40.0); p.settle(); p.shot("q-3.png"); let n = p.a.items.len(); p.tap(300.0, H as f32 / D - 48.0 - 60.0); p.settle(); assert_eq!(p.a.items.len(), n - 1); p.shot("q-4.png");
+    let t = tab(1); p.tap(t.0, t.1); p.settle(); p.tap(80.0, 240.0); p.settle(); p.shot("q-2.png"); p.tap(100.0, H as f32 / D - 48.0 - 40.0); p.settle(); p.shot("q-3.png"); let n = p.a.items.len(); p.tap(300.0, H as f32 / D - 48.0 - 92.0); p.settle(); assert_eq!(p.a.items.len(), n - 1); p.shot("q-4.png");
 }

@@ -62,7 +62,7 @@ class Meter(private val seconds: Int, private val period: Double, private val ea
     @Synchronized fun result(): JSONObject {
         val wall = (System.nanoTime() - wall0) / 1e9; val c = cost.copyOf(n).also { it.sort() }
         fun p(q: Double) = if (n == 0) 0.0 else c[((n - 1) * q).toInt()] / 1e6
-        return JSONObject().put("pictures", n).put("missed", missed).put("perSecond", n / wall).put("p50", p(0.5)).put("p95", p(0.95)).put("period", period / 1e6)
+        return JSONObject().put("pictures", n).put("missed", missed).put("perSecond", n / wall).put("p50", p(0.5)).put("p95", p(0.95)).put("p99", p(0.99)).put("period", period / 1e6)
             .put("cpu", (Process.getElapsedCpuTime() - cpu0) / 10.0 / wall)                    // % of one core
             .put("mA", if (amps.isEmpty()) JSONObject.NULL else amps.map { kotlin.math.abs(it.first) }.average() / (if (amps.any { kotlin.math.abs(it.first) > 20_000 }) 1000.0 else 1.0)).put("mV", if (amps.isEmpty()) 0 else amps.map { it.second }.average())
             .put("discharging", amps.count { it.first < 0 } * 2 > amps.size)
@@ -70,7 +70,7 @@ class Meter(private val seconds: Int, private val period: Double, private val ea
 }
 
 /** Plays a project on a surface from its own thread: for measuring and for side by side. */
-class Runner(private val meter: Meter? = null, private val perSecond: Int = 0) {
+class Runner(private val meter: Meter? = null, val perSecond: Int = 0) {
     private val t = HandlerThread("draw", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
     val hand = Handler(t.looper)
     private var paper: Paper? = null; private var start = 0L; private var last = 0L; private var on = false
@@ -158,7 +158,7 @@ class BenchActivity : Activity() {
         val scene = intent.getStringExtra("scene") ?: return finish(); val seconds = intent.getIntExtra("seconds", 27)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); window.setDecorFitsSystemWindows(false)
         val best = display!!.supportedModes.filter { it.physicalWidth == display!!.mode.physicalWidth }.maxBy { it.refreshRate }
-        window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
+        window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId; screenBrightness = 0.5f }
         val period = 1e9 / best.refreshRate
         if (scene == "prepare") { thread { val r = runCatching { Scenes.make(this) }; main.post { back(JSONObject().put("ok", r.isSuccess).put("why", r.exceptionOrNull()?.toString() ?: "")) } }; return }
         val slow = scene == "paper"; meter = Meter(seconds, period, if (slow) 1e9 / 30 else period, intent.getIntExtra("warm", 3))
@@ -195,7 +195,7 @@ class SideService : Service() {
             @Suppress("DEPRECATION") val s: Surface? = m.data.getParcelable("surface")
             when (m.what) {
                 1 -> { val scene = m.data.getString("scene")!!; val w = m.arg1; val h = m.arg2; val at = m.data.getLong("at"); val to = m.replyTo
-                    val r = runner ?: Runner(null, if (scene == "paper") 30 else 0).also { runner = it }
+                    val speed = if (scene == "paper") 30 else 0; runner?.takeIf { it.perSecond != speed }?.let { it.hide(); it.close(); runner = null }; val r = runner ?: Runner(null, speed).also { runner = it }
                     thread { runCatching { Scenes.make(this@SideService) }; if (s?.isValid == true) { r.show(s, w, h, Scenes.project(scene), at); r.hand.post { runCatching { to?.send(Message.obtain(null, 1)) } } } } }
                 2 -> { runner?.hide(); runner?.close(); runner = null; runCatching { m.replyTo?.send(Message.obtain(null, 2)) } }
             }

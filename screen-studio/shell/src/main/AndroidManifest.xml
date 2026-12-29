@@ -37,9 +37,10 @@
                 <data android:mimeType="image/*" /><data android:mimeType="model/*" /><data android:mimeType="application/octet-stream" /><data android:mimeType="application/zip" />
             </intent-filter>
         </activity>
-        <activity android:name="app.saltpaper.shell.BenchActivity" android:exported="true" android:permission="app.saltpaper.JUDGE" android:theme="@style/App" android:screenOrientation="portrait" android:excludeFromRecents="true"
+        <!-- Measuring has a process of its own: it is closed after every run, and wallpaper and widgets must not notice. -->
+        <activity android:name="app.saltpaper.shell.BenchActivity" android:process=":bench" android:exported="true" android:permission="app.saltpaper.JUDGE" android:theme="@style/App" android:screenOrientation="portrait" android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|keyboardHidden" />
         <activity android:name="app.saltpaper.shell.NoticesActivity" android:exported="false" android:theme="@style/App" />
-        <service android:name="app.saltpaper.shell.SideService" android:exported="true" android:permission="app.saltpaper.JUDGE" />
+        <service android:name="app.saltpaper.shell.SideService" android:process=":side" android:exported="true" android:permission="app.saltpaper.JUDGE" />
     </application>
 </manifest>

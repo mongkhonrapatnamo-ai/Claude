@@ -188,7 +188,7 @@ class BenchActivity : Activity() {
             val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)); meter.battery(bat.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW), i?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0, (i?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0)
             if (!meter.over && SystemClock.elapsedRealtime() - from < (seconds + 25) * 1000L) { main.postDelayed(this, 500); return }
             val m = Debug.MemoryInfo(); Debug.getMemoryInfo(m)
-            back(meter.result().put("scene", scene).put("language", Shell.engine.language).put("hz", display?.refreshRate ?: 0f).put("ram", m.totalPss / 1024.0).put("graphics", (m.getMemoryStat("summary.graphics")?.toDoubleOrNull() ?: 0.0) / 1024)
+            back(meter.result().put("scene", scene).put("language", Shell.engine.language).put("way", Shell.engine.way).put("hz", display?.refreshRate ?: 0f).put("ram", m.totalPss / 1024.0).put("graphics", (m.getMemoryStat("summary.graphics")?.toDoubleOrNull() ?: 0.0) / 1024)
                 .put("openMs", runner?.openMs ?: -1).put("startMs", meter.firstPicture - Process.getStartElapsedRealtime()).put("heat0", heat0.takeIf { it.isFinite() } ?: JSONObject.NULL).put("heat1", power.getThermalHeadroom(0).takeIf { it.isFinite() } ?: JSONObject.NULL))
         } }, 500)
     }

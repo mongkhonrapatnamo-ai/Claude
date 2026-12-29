@@ -1,6 +1,5 @@
 package app.saltpaper.k
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
 import android.graphics.PixelFormat
@@ -15,6 +14,7 @@ import android.os.Process
 import android.util.Log
 import app.saltpaper.shell.Layer
 import app.saltpaper.shell.Shell
+import app.saltpaper.shell.Trial
 import com.google.android.filament.Camera
 import com.google.android.filament.ColorGrading
 import com.google.android.filament.Colors
@@ -132,10 +132,8 @@ object Solid {
     fun drawn() = hand.post { works?.invoke(); works = null }
 
     fun open() {
-        if (open) return; open = true; Gltfio.init(); val p = Shell.app.getSharedPreferences("graphics", Context.MODE_PRIVATE)
-        // if the phone's graphics driver took the app down last time, the other way of drawing is used from then on
-        val vulkan = p.getBoolean("vulkan", false) != p.getBoolean("trying", false); p.edit().putBoolean("vulkan", vulkan).putBoolean("trying", true).commit(); works = { p.edit().putBoolean("trying", false).apply() }
-        engine = Engine.create(if (vulkan) Engine.Backend.VULKAN else Engine.Backend.DEFAULT); loader = AssetLoader(engine, UbershaderProvider(engine), EntityManager.get()); files = ResourceLoader(engine, true); name = "Filament, ${engine.backend}"
+        if (open) return; open = true; Gltfio.init(); val trial = Trial(Shell.app, "vulkan"); works = trial::works
+        engine = Engine.create(if (trial.second) Engine.Backend.VULKAN else Engine.Backend.DEFAULT); loader = AssetLoader(engine, UbershaderProvider(engine), EntityManager.get()); files = ResourceLoader(engine, true); name = "Filament, ${engine.backend}"
         tone = ColorGrading.Builder().toneMapper(ToneMapper.PBRNeutral()).build(engine)
         // the same soft studio light the other prototype uses
         val b = Shell.app.assets.open("models/light.bin").readBytes(); val d = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN); val size = d.getInt(4); val levels = d.getInt(8); for (i in 0 until 27) soft[i] = d.getFloat(12 + i * 4)

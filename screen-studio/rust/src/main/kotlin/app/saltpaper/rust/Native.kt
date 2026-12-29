@@ -9,8 +9,10 @@ import app.saltpaper.shell.Engine
 import app.saltpaper.shell.Meter
 import app.saltpaper.shell.Paper
 import app.saltpaper.shell.Shell
+import app.saltpaper.shell.Trial
 import java.io.File
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicInteger
 
 /** The Rust side: libsalt.so. Pages and papers are numbers that Rust gave us. */
 object Native {
@@ -31,12 +33,11 @@ object Native {
     external fun paperEnd(p: Long)
     external fun picture(dir: String, doc: String, w: Int, h: Int, ms: Long, now: IntArray, out: ByteBuffer): Boolean
 
+    private var trial: Trial? = null; private val left = AtomicInteger(3)
     /** Loads the library once. If the phone's Vulkan driver took the app down last time, OpenGL is used from then on. */
-    private val open: Boolean by lazy {
-        System.loadLibrary("salt"); val p = Shell.app.getSharedPreferences("graphics", Context.MODE_PRIVATE); val gl = p.getBoolean("trying", false) || p.getBoolean("gl", false)
-        if (gl) p.edit().putBoolean("gl", true).putBoolean("trying", false).commit() else p.edit().putBoolean("trying", true).commit()
-        start(gl).also { p.edit().putBoolean("trying", false).apply() }
-    }
+    private val open: Boolean by lazy { System.loadLibrary("salt"); val t = Trial(Shell.app, "gl"); trial = t; start(t.second) }
+    /** So many pictures have come out well. */
+    fun drawn(n: Int = 1) { if (left.get() > 0 && left.addAndGet(-n) <= 0) trial?.works() }
     fun ready() = open
 }
 
@@ -44,10 +45,11 @@ class SaltApp : Application() { override fun onCreate() { super.onCreate(); Shel
 
 object RustEngine : Engine {
     override val language = "Rust"
+    override val way get() = if (Native.ready()) Native.name() ?: "" else ""
     override fun picture(dir: File, doc: String, w: Int, h: Int, ms: Long, now: IntArray): Bitmap? {
         if (!Native.ready() || w < 1 || h < 1) return null
         val b = ByteBuffer.allocateDirect(w * h * 4); if (!Native.picture(dir.path, doc, w, h, ms, now, b)) return null
-        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(b) }
+        Native.drawn(3); return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(b) }
     }
     override fun paper(): Paper = RustPaper()
     override fun scrollPage(c: Context, pictures: List<File>, meter: Meter): View = SaltView(c, meter = meter, pictures = pictures)
@@ -61,7 +63,7 @@ class RustPaper : Paper {
     override fun load(dir: File) { this.dir = dir; if (p != 0L) moves = Native.paperLoad(p, dir.path) }
     override fun frame(ms: Long): Boolean {
         if (p == 0L) return false
-        val r = Native.paperFrame(p, ms, Shell.now()); if (r >= 0) return r > 0
+        val r = Native.paperFrame(p, ms, Shell.now()); if (r >= 0) { Native.drawn(); return r > 0 }
         Native.paperSurface(p, s, w, h); dir?.let { load(it) }; return Native.paperFrame(p, ms, Shell.now()) > 0         // the graphics card was away: make everything again
     }
     override fun close() { if (p != 0L) Native.paperEnd(p) }

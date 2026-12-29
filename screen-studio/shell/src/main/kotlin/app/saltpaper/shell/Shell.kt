@@ -1,6 +1,8 @@
 package app.saltpaper.shell
 
+import android.app.ActivityManager
 import android.app.Application
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.graphics.Bitmap
 import android.view.Surface
@@ -15,12 +17,34 @@ import java.util.Locale
 interface Engine {
     /** "Kotlin" or "Rust", for the referee's page. */
     val language: String
+    /** What draws on this phone, for the notes beside the numbers. */
+    val way: String
     /** One still picture of a project ([doc] as text, its files in [dir]), or null when it can't be drawn. May be slow: never call it on the main thread. */
     fun picture(dir: File, doc: String, w: Int, h: Int, ms: Long = 0, now: IntArray = Shell.now()): Bitmap?
     /** A project playing on a surface: wallpaper, measuring, side by side. */
     fun paper(): Paper
     /** The library page with 500 pictures that scrolls by itself, for measuring. */
     fun scrollPage(c: Context, pictures: List<File>, meter: Meter): View
+}
+
+/**
+ * Which of two ways of drawing this phone gets along with. When the graphics driver takes the app down while a way is still new, the [other] way is used from then on.
+ * Being closed by the user or by Android doesn't count.
+ */
+class Trial(c: Context, other: String) {
+    private val p = c.getSharedPreferences("graphics", Context.MODE_PRIVATE)
+    val second: Boolean
+    init {
+        val since = p.getLong("since", 0); var fell = false
+        if (since != 0L) {
+            val last = runCatching { c.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(c.packageName, 0, 1).firstOrNull() }.getOrNull()
+            fell = last == null || last.timestamp < since || last.reason in BAD                 // nothing written down: the whole phone went down
+        }
+        second = p.getBoolean(other, false) != fell; p.edit().putBoolean(other, second).putLong("since", System.currentTimeMillis()).commit()
+    }
+    /** The first pictures have come out well. */
+    fun works() = p.edit().putLong("since", 0).apply()
+    private companion object { val BAD = setOf(ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_ANR, ApplicationExitInfo.REASON_INITIALIZATION_FAILURE) }
 }
 
 /** All calls come from one thread, in any order that makes sense: surface, load, then frames. */

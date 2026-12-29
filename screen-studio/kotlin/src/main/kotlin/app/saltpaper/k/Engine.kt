@@ -17,6 +17,7 @@ class SaltApp : Application() { override fun onCreate() { super.onCreate(); Shel
 
 object KotlinEngine : Engine {
     override val language = "Kotlin"
+    override val way get() = "Canvas" + if (Solid.name.isEmpty()) "" else ", ${Solid.name}"
     override fun picture(dir: File, doc: String, w: Int, h: Int, ms: Long, now: IntArray): Bitmap? {
         if (w < 1 || h < 1) return null
         val d = Doc.parse(doc); val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val s = Stage(dir, soft = true)

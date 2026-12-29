@@ -48,7 +48,7 @@ class SaltView(c: Context, private val said: ((JSONObject) -> Unit)? = null, pri
     private fun draw(now: Long) {
         val a = System.nanoTime(); if (start == 0L) start = now
         if (meter != null) Native.appScroll(app, "", Scenes.scrolled((now - start) / 1_000_000))
-        val next = if (app == 0L) 1.0 else Native.appFrame(app, now / 1e9); meter?.picture(now, System.nanoTime() - a)
+        val next = if (app == 0L) 1.0 else Native.appFrame(app, now / 1e9); if (next >= 0) Native.drawn(); meter?.picture(now, System.nanoTime() - a)
         val told = ArrayList<JSONObject>(); if (app != 0L) while (true) told += JSONObject(Native.appSay(app) ?: break)
         post {
             busy = false; for (j in told) said?.invoke(j)

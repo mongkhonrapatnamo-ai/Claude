@@ -169,7 +169,7 @@ class Shot(private val file: File, val w: Int, val h: Int, private val later: ((
         val sig = listOf(secs, m.clip, v.contentHashCode(), looks, off, moved.keys.toList(), moved.values.map { it.contentHashCode() }).hashCode().let { if (it == 0) 1 else it }
         if (sig != asked) { asked = sig; next = Ask(sig, at, ms, m.clip, secs, v, looks, off, moved); Solid.hand.post { draw() } }
         // a moving scene takes the newest picture there is; a still one waits for its own
-        if (later == null) { val moving = l.keys.isNotEmpty() || m.clip >= 0 && m.speed != 0f; val end = System.nanoTime() + 6_000_000_000L; while (wrong == null && (done == null || (!moving || still) && done!!.sig != sig) && System.nanoTime() < end) synchronized(lock) { lock.wait(50) } }
+        if (later == null) { val moving = l.keys.isNotEmpty() || m.clip >= 0 && m.speed != 0f; val end = System.nanoTime() + (if (still) 20 else 6) * 1_000_000_000L; while (wrong == null && (done == null || (!moving || still) && done!!.sig != sig) && System.nanoTime() < end) synchronized(lock) { lock.wait(50) } }
         val d = done ?: return null; if (!still) return d.b
         return (soft?.takeIf { it.first == d.sig } ?: (d.sig to d.b.copy(Bitmap.Config.ARGB_8888, false)).also { soft = it }).second
     }

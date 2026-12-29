@@ -44,9 +44,9 @@ class SaltApp : Application() { override fun onCreate() { super.onCreate(); Shel
 
 object RustEngine : Engine {
     override val language = "Rust"
-    override fun picture(dir: File, doc: String, w: Int, h: Int, ms: Long): Bitmap? {
+    override fun picture(dir: File, doc: String, w: Int, h: Int, ms: Long, now: IntArray): Bitmap? {
         if (!Native.ready() || w < 1 || h < 1) return null
-        val b = ByteBuffer.allocateDirect(w * h * 4); if (!Native.picture(dir.path, doc, w, h, ms, Shell.now(), b)) return null
+        val b = ByteBuffer.allocateDirect(w * h * 4); if (!Native.picture(dir.path, doc, w, h, ms, now, b)) return null
         return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(b) }
     }
     override fun paper(): Paper = RustPaper()

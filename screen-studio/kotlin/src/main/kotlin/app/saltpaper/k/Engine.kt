@@ -17,11 +17,11 @@ class SaltApp : Application() { override fun onCreate() { super.onCreate(); Shel
 
 object KotlinEngine : Engine {
     override val language = "Kotlin"
-    override fun picture(dir: File, doc: String, w: Int, h: Int, ms: Long): Bitmap? {
+    override fun picture(dir: File, doc: String, w: Int, h: Int, ms: Long, now: IntArray): Bitmap? {
         if (w < 1 || h < 1) return null
         val d = Doc.parse(doc); val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val s = Stage(dir, soft = true)
-        try { s.draw(Canvas(b), d, ms, d.wrap(ms), Eye.cover(d, w.toFloat(), h.toFloat()), Shell.now()) } finally { s.forget() }
-        return b
+        try { s.draw(Canvas(b), d, ms, d.wrap(ms), Eye.cover(d, w.toFloat(), h.toFloat()), now) } finally { s.forget() }
+        return b.takeIf { s.whole }
     }
     override fun paper(): Paper = KotlinPaper()
     override fun scrollPage(c: Context, pictures: List<File>, meter: Meter): View = scrollView(c, pictures, meter)

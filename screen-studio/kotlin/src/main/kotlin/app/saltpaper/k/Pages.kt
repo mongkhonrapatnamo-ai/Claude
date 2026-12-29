@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
@@ -147,22 +148,25 @@ private fun fits(i: Store.Item, slot: String) = when (slot) { "home", "lock" -> 
 
 // ------------------------------------------------------------------------------------------------ screen
 
+/** The time of day, new every minute. */
+@Composable private fun clock(): IntArray = produceState(Shell.now()) { while (true) { delay(60_000 - System.currentTimeMillis() % 60_000 + 20); value = Shell.now() } }.value
+
 /** A project that plays in a small window of its own. */
-@Composable private fun Live(id: String, changed: Long, m: Modifier) {
+@Composable private fun Live(id: String, changed: Long, now: IntArray, m: Modifier) {
     var ms by remember { mutableLongStateOf(0L) }; var fresh by remember { mutableIntStateOf(0) }; val main = remember { Handler(Looper.getMainLooper()) }
     val doc = remember(id, changed) { runCatching { Store.load(id) }.getOrNull() } ?: return; val stage = remember(id, changed) { Stage(Store.dir(id), later = { main.post { fresh++ } }) }
     DisposableEffect(stage) { onDispose { stage.forget() } }
     if (doc.moves()) LaunchedEffect(stage) { val from = withFrameMillis { it }; while (true) withFrameMillis { ms = it - from } }
-    Canvas(m) { fresh; val t = ms; drawIntoCanvas { stage.draw(it.nativeCanvas, doc, t, doc.wrap(t), Eye.cover(doc, size.width, size.height), Shell.now()) } }
+    Canvas(m) { fresh; val t = ms; drawIntoCanvas { stage.draw(it.nativeCanvas, doc, t, doc.wrap(t), Eye.cover(doc, size.width, size.height), now) } }
 }
 
 @Composable private fun Screen(s: Salt) = Scrolled {
-    Title("your_screen"); val win = LocalWindowInfo.current.containerSize
+    Title("your_screen"); val win = LocalWindowInfo.current.containerSize; val n = clock()
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { for (k in listOf("home", "lock")) Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
         val id = if (k == "home") s.home else s.lock; val round = RoundedCornerShape(26.dp)
         BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(win.width / win.height.toFloat()).clip(round).background(BACK).border(1.dp, LINE, round).hit(w(k)) { s.sheet = Sheet.Pick(k) }) {
-            val bw = maxWidth; val bh = maxHeight; s.item(id)?.let { Live(id, it.changed, Modifier.fillMaxSize()) }; Box(Modifier.fillMaxSize().border(1.dp, LINE, round))
-            if (k == "lock") { val n = Shell.now(); Box(Modifier.fillMaxWidth().offset(y = bh * 0.155f - 30.dp).height(60.dp), Alignment.Center) { One("%02d:%02d".format(Locale.ROOT, n[4], n[5]), bw.value * 0.24f, 500, INK.copy(alpha = 200 / 255f)) } }
+            val bw = maxWidth; val bh = maxHeight; s.item(id)?.let { Live(id, it.changed, n, Modifier.fillMaxSize()) }; Box(Modifier.fillMaxSize().border(1.dp, LINE, round))
+            if (k == "lock") { Box(Modifier.fillMaxWidth().offset(y = bh * 0.155f - 30.dp).height(60.dp), Alignment.Center) { One("%02d:%02d".format(Locale.ROOT, n[4], n[5]), bw.value * 0.24f, 500, INK.copy(alpha = 200 / 255f)) } }
             else for (j in 0..3) { val q = bw * 0.155f; Box(Modifier.offset(bw * (0.16f + 0.227f * j) - q / 2, bh - bw * 0.2f - q / 2).size(q).background(Color.White.copy(alpha = 150 / 255f), RoundedCornerShape(q * 0.3f))) }
         }
         Gap(8f); Box(Modifier.height(22.dp), Alignment.Center) { One(w(k), 13.5f, 500, SOFT) } } }
@@ -193,7 +197,7 @@ private fun fits(i: Store.Item, slot: String) = when (slot) { "home", "lock" -> 
 }
 
 @Composable private fun Library(s: Salt) = Column(Modifier.fillMaxSize()) {
-    Column(Modifier.padding(horizontal = SIDE)) { Box { Column { Title("library") }; Tap("bring", 24f, INK, w("bring_in"), Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = 12.dp)) { s.hand.pick("") } }
+    Column(Modifier.padding(horizontal = SIDE)) { Box(Modifier.fillMaxWidth()) { Column { Title("library") }; Tap("bring", 24f, INK, w("bring_in"), Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = 12.dp)) { s.hand.pick("") } }
         Chips(listOf("all" to w("all"), "paper" to w("papers"), "widget" to w("widgets"), "solid" to w("three")), s.filter) { s.filter = it }; Gap(14f) }
     val list = s.items.filter { when (s.filter) { "all" -> true; "solid" -> it.solid; "widget" -> it.kind != "paper"; else -> it.kind == s.filter } }
     if (list.isEmpty()) Column(Modifier.padding(horizontal = SIDE)) { Gap(40f); Say(w("empty"), 15f, 500, SOFT) } else Grid(s, list) { s.sheet = Sheet.Item(it) }

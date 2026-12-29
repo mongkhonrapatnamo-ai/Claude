@@ -16,7 +16,7 @@ interface Engine {
     /** "Kotlin" or "Rust", for the referee's page. */
     val language: String
     /** One still picture of a project ([doc] as text, its files in [dir]), or null when it can't be drawn. May be slow: never call it on the main thread. */
-    fun picture(dir: File, doc: String, w: Int, h: Int, ms: Long = 0): Bitmap?
+    fun picture(dir: File, doc: String, w: Int, h: Int, ms: Long = 0, now: IntArray = Shell.now()): Bitmap?
     /** A project playing on a surface: wallpaper, measuring, side by side. */
     fun paper(): Paper
     /** The library page with 500 pictures that scrolls by itself, for measuring. */

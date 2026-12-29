@@ -124,28 +124,28 @@ class MainActivity : Activity() {
     // -------------------------------------------------------------------------------------------- before measuring
 
     private fun checks(): List<Pair<String, Boolean>> {
-        val b = registerReceiver(null as BroadcastReceiver?, IntentFilter(Intent.ACTION_BATTERY_CHANGED)); val p = getSystemService(PowerManager::class.java); val heat = p.getThermalHeadroom(0); val best = display!!.supportedModes.maxOf { it.refreshRate }
-        return listOf("c_apps" to (version(K) != null && version(K) == version(R)), "c_plug" to (b?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) == 0), "c_level" to ((b?.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) ?: 0) > 50), "c_save" to !p.isPowerSaveMode,
-            "c_heat" to (p.currentThermalStatus == PowerManager.THERMAL_STATUS_NONE && (!heat.isFinite() || heat < 0.75f))) + if (best > 61) listOf("c_hz" to (display!!.refreshRate > 61 || full)) else emptyList()
+        val b = registerReceiver(null as BroadcastReceiver?, IntentFilter(Intent.ACTION_BATTERY_CHANGED)); val p = getSystemService(PowerManager::class.java); val warm = (b?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10
+        return listOf(Words["c_apps"] to (version(K) != null && version(K) == version(R)), Words["c_plug"] to (b?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) == 0), Words["c_level"] to ((b?.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) ?: 0) > 50), Words["c_save"] to !p.isPowerSaveMode,
+            Words["c_heat"].format(warm) to (p.currentThermalStatus == PowerManager.THERMAL_STATUS_NONE && warm < 38))
     }
     private var full = true
 
-    private fun measure() { page = ::measure; val list = look.column(); val go = look.pill(Words["go"], true) {}; val why = look.say("", 13.5, 500, RED).apply { gravity = Gravity.CENTER }; val any = look.say(Words["anyway"], 14, 500, SEA).apply { gravity = Gravity.CENTER; setPadding(0, look.dp(12), 0, look.dp(12)); setOnClickListener { begin(true) } }; var was: Any? = null
+    private fun measure() { page = ::measure; val list = look.column(); val go = look.pill(Words["go"], true) {}; val why = look.say("", 13.5, 500, RED).apply { gravity = Gravity.CENTER }; var was: Any? = null
         show(Words["measure"], tick = { val all = checks(); val fine = all.all { it.second }; if (all != was) { was = all; list.removeAllViews()
-            for ((k, ok) in all) list.put(look.row().apply { put(Mark(this@MainActivity, look.d, ok), 0, look.dp(22), look.dp(22)); put(look.say(Words[k], 15, 500, if (ok) INK else RED), 0, WRAP_CONTENT, 0, 1f, look.dp(12)) }, look.dp(12))
-            go.alpha = if (fine) 1f else 0.35f; go.setOnClickListener { if (fine) begin(false) }; why.text = if (fine) "" else Words["not_yet"]; any.visibility = if (fine) View.GONE else View.VISIBLE } }) {
+            for ((k, ok) in all) list.put(look.row().apply { put(Mark(this@MainActivity, look.d, ok), 0, look.dp(22), look.dp(22)); put(look.say(k, 15, 500, if (ok) INK else RED), 0, WRAP_CONTENT, 0, 1f, look.dp(12)) }, look.dp(12))
+            go.alpha = if (fine) 1f else 0.35f; go.setOnClickListener { if (fine) begin() }; why.text = if (fine) "" else Words["not_yet"] } }) {
             put(look.say(Words["before"], 18, 600, INK), look.dp(18)); put(list, look.dp(2)); put(look.say(Words["c_note"], 13.5, 400, SOFT), look.dp(16)); val pick = look.row(); put(pick, look.dp(22))
             fun fill() { pick.removeAllViews(); for (f in listOf(false, true)) pick.put(look.column().apply { background = look.box(if (full == f) FOAM else -1, 18, if (full == f) SEA else LINE); setPadding(look.dp(14), look.dp(14), look.dp(14), look.dp(14)); minimumHeight = look.dp(92); setOnClickListener { full = f; fill() }; put(look.say(Words[if (f) "full" else "short"], 16, 600, INK)); put(look.say(Words[if (f) "full_t" else "short_t"], 13, 400, SOFT), look.dp(6)) }, 0, WRAP_CONTENT, 0, 1f, if (f) look.dp(12) else 0) }; fill()
-            put(go, look.dp(20), look.dp(48)); put(why, look.dp(10)); put(any, look.dp(2)) } }
+            if (note.isNotEmpty()) put(look.say(note, 14, 500, RED).apply { background = look.box(0xFFFFF1ED.toInt(), 14); setPadding(look.dp(14), look.dp(12), look.dp(14), look.dp(12)) }, look.dp(20)); put(go, look.dp(20), look.dp(48)); put(why, look.dp(10)) } }
 
     // -------------------------------------------------------------------------------------------- measuring
 
-    private class Work(val plan: List<Pair<String, String>>, val full: Boolean, val tried: Boolean) { var i = 0; val runs = JSONArray(); val from = System.currentTimeMillis() }
+    private class Work(val plan: List<Pair<String, String>>, val full: Boolean) { var i = 0; val runs = JSONArray(); val from = System.currentTimeMillis() }
     private var work: Work? = null
 
-    private fun begin(tried: Boolean) {
+    private fun begin() {
         val turn = if (full) listOf(K, R, R, K, K, R, R, K) else listOf(K, R)
-        work = Work(listOf(K to "prepare", R to "prepare") + Verdict.ALL.flatMap { s -> turn.map { it to s } }, full, tried); window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); next()
+        note = ""; work = Work(listOf(K to "prepare", R to "prepare") + Verdict.ALL.flatMap { s -> turn.map { it to s } }, full); window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); next()
     }
     /** Shows how far it is, lets the phone breathe for a moment and starts the next run. */
     private fun next() { val w = work ?: return; if (w.i >= w.plan.size) return done(); val (app, scene) = w.plan[w.i]; val n = w.plan.size - 2
@@ -155,18 +155,21 @@ class MainActivity : Activity() {
         main.postDelayed({ if (work === w) { val i = Intent().setClassName(app, "app.saltpaper.shell.BenchActivity").putExtra("scene", scene).putExtra("seconds", if (w.full) 27 else 12).putExtra("warm", if (w.full) 3 else 2)
             @Suppress("DEPRECATION") runCatching { startActivityForResult(i, 7) }.onFailure { broken(app, it.toString()) } } }, if (w.full) 3000 else 1200)
     }
-    private fun stop() { work = null; Toast.makeText(this, Words["stopped"], Toast.LENGTH_LONG).show(); measure() }
-    private fun broken(app: String, why: String) { Log.w("Saltpaper", "referee: $app $why"); work = null; Toast.makeText(this, Words["failed"].format(name(app), why), Toast.LENGTH_LONG).show(); measure() }
+    private fun end(why: String) { Log.w("Saltpaper", "referee: $why"); work = null; note = why; measure() }
+    private fun stop() = end(Words["stopped"])
+    private fun broken(app: String, why: String) = end(Words["failed"].format(name(app), why))
+    /** Why the last try ended, shown above the button until the next one. */
+    private var note = ""
 
     @Deprecated("fits a plain window") override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(code, result, data); val w = work ?: return; val (app, scene) = w.plan[w.i]; val j = data?.getStringExtra("json")?.let { JSONObject(it) }
         if (result != RESULT_OK || j == null) return if (result == RESULT_CANCELED && j == null) stop() else broken(app, "?")
-        if (scene == "prepare") { if (!j.optBoolean("ok")) return broken(app, j.optString("why")) } else { w.runs.put(j); Log.i("Saltpaper", "referee: $j") }
+        if (scene == "prepare") { if (!j.optBoolean("ok")) return broken(app, j.optString("why")); if (j.optDouble("hz") < j.optDouble("best") * 0.85) return end(Words["slow"].format(j.optDouble("hz").toInt(), j.optDouble("best").toInt())) } else { w.runs.put(j); Log.i("Saltpaper", "referee: $j") }
         w.i++; next()
     }
     private fun megabytes(app: String) = File(packageManager.getApplicationInfo(app, 0).sourceDir).length() / 1048576.0
     private fun done() { val w = work ?: return; work = null
-        val o = JSONObject().put("at", w.from).put("full", w.full).put("tried", w.tried).put("phone", "${Build.MODEL}, Android ${Build.VERSION.RELEASE}").put("version", version(K)).put("sizeK", megabytes(K)).put("sizeR", megabytes(R)).put("runs", w.runs)
+        val o = JSONObject().put("at", w.from).put("full", w.full).put("phone", "${Build.MODEL}, Android ${Build.VERSION.RELEASE}").put("version", version(K)).put("sizeK", megabytes(K)).put("sizeR", megabytes(R)).put("runs", w.runs)
         File(folder, "${w.from}.json").writeText(o.toString()); result(o) }
 
     // -------------------------------------------------------------------------------------------- result

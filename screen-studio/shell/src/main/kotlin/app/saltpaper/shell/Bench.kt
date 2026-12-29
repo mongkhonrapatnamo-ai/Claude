@@ -26,6 +26,7 @@ import android.view.Choreographer
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -160,7 +161,14 @@ class BenchActivity : Activity() {
         val best = display!!.supportedModes.filter { it.physicalWidth == display!!.mode.physicalWidth }.maxBy { it.refreshRate }
         window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId; screenBrightness = 0.5f }
         val period = 1e9 / best.refreshRate
-        if (scene == "prepare") { thread { val r = runCatching { Scenes.make(this) }; main.post { back(JSONObject().put("ok", r.isSuccess).put("why", r.exceptionOrNull()?.toString() ?: "")) } }; return }
+        if (scene == "prepare") {
+            val v = View(this); setContentView(v)
+            // when the scenes are there: how many pictures a second does the screen really show now?
+            thread { val r = runCatching { Scenes.make(this) }; main.post { var n = -20; var from = 0L
+                Choreographer.getInstance().postFrameCallback(object : Choreographer.FrameCallback { override fun doFrame(t: Long) {
+                    if (n == 0) from = t; if (n < 60) { n++; v.invalidate(); Choreographer.getInstance().postFrameCallback(this) } else back(JSONObject().put("ok", r.isSuccess).put("why", r.exceptionOrNull()?.toString() ?: "").put("hz", 60 * 1e9 / (t - from)).put("best", best.refreshRate)) } }) } }
+            return
+        }
         val slow = scene == "paper"; meter = Meter(seconds, period, if (slow) 1e9 / 30 else period, intent.getIntExtra("warm", 3))
         val page = if (scene == "scroll") Shell.engine.scrollPage(this, Scenes.pictures(), meter) else SurfaceView(this).also { v ->
             val r = Runner(meter, if (slow) 30 else 0); runner = r

@@ -205,6 +205,8 @@ impl App {
     // -------------------------------------------------------------------------------------------- screen
 
     fn screen(&mut self, ui: &mut Ui) { self.scrolled(ui, |a, ui| {
+        // the clock on both pictures goes on even when nothing moves
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs(60 - std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) % 60));
         a.kit.title(ui, "your_screen"); let w = (ui.available_width() - 16.0) / 2.0; let h = w * a.size.1 as f32 / a.size.0 as f32; let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
         for (i, k) in ["home", "lock"].into_iter().enumerate() {
             let q = Rect::from_min_size(r.min + vec2((w + 16.0) * i as f32, 0.0), vec2(w, h)); let hit = ui.interact(q, id(("show", i)), Sense::click()); let which = if i == 0 { a.chosen.home.clone() } else { a.chosen.lock.clone() };

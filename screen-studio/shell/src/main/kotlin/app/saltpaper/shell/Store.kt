@@ -23,7 +23,7 @@ object Store {
         root = File(c.filesDir, "library")
         if (root.isDirectory) return
         root.mkdirs()
-        val list = c.assets.list("samples").orEmpty().sorted()
+        val list = c.assets.list("samples").orEmpty().map { it.substringBefore('/') }.distinct().sorted()
         list.forEachIndexed { i, id ->                            // the first launch brings a few designs to play with
             val d = dir(id); File(d, "assets").mkdirs()
             for (f in c.assets.list("samples/$id").orEmpty()) c.assets.open("samples/$id/$f").use { s -> File(if (f == "project.json") d else File(d, "assets"), f).outputStream().use { s.copyTo(it) } }
@@ -89,13 +89,15 @@ object Store {
         } catch (e: Exception) { d.deleteRecursively(); throw e }
     }
 
+    /** A clock on a small picture always shows 17:36. */
+    private val THUMB = intArrayOf(2026, 12, 29, 2, 17, 36)
     /** Small pictures for the library. Draw them away from the main thread. */
     fun thumb(id: String): File? {
         val f = File(dir(id), "thumb.png"); val src = File(dir(id), "project.json")
         if (f.lastModified() >= src.lastModified() && f.length() > 0) return f
         val doc = runCatching { load(id) }.getOrNull() ?: return null
         val k = minOf(360f / doc.w, 780f / doc.h)
-        val b = Shell.engine.picture(dir(id), doc.text(), (doc.w * k).toInt().coerceAtLeast(1), (doc.h * k).toInt().coerceAtLeast(1), doc.dur / 5L) ?: return null
+        val b = Shell.engine.picture(dir(id), doc.text(), (doc.w * k).toInt().coerceAtLeast(1), (doc.h * k).toInt().coerceAtLeast(1), doc.dur / 5L, THUMB) ?: return null
         val t = File(dir(id), "thumb.tmp"); t.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }; t.renameTo(f)
         f.setLastModified(maxOf(System.currentTimeMillis(), src.lastModified())); return f
     }

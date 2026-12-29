@@ -68,7 +68,7 @@ class ResultView(c: Context, private val look: Look, private val o: JSONObject) 
     /** Draws the page on [c], or only finds out how high it gets. */
     private fun page(c: Canvas?, w: Float): Float {
         y = dp(4); val full = w - side * 2; val top = y; y += dp(20)
-        fun head(cc: Canvas?) { words(cc, Words["v_${v.answer}"], side + dp(18), full - dp(36), 24, 700, INK); y += dp(6); words(cc, Words["w_${v.answer}"], side + dp(18), full - dp(36), 14, 400, SOFT); if (o.optBoolean("tried")) { y += dp(6); words(cc, Words["tried"], side + dp(18), full - dp(36), 14, 600, RED) } }
+        fun head(cc: Canvas?) { words(cc, Words["v_${v.answer}"], side + dp(18), full - dp(36), 24, 700, INK); y += dp(6); words(cc, Words["w_${v.answer}"], side + dp(18), full - dp(36), 14, 400, SOFT) }
         val from = y; head(null); y += dp(18); box(c, side, top, full, y - top, 20, FOAM); val end = y; y = from; head(c); y = end + dp(12)
         pair(c, w, Words["power"], Words["power_u"], v.power(), 20.0, true); pair(c, w, Words["late"], Words["late_u"], v.late(), 1.0, true); pair(c, w, Words["ram"], Words["ram_u"], v.ram(), 5.0, true)
 

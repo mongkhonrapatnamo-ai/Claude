@@ -122,8 +122,11 @@ class Stage(private val dir: File, private val soft: Boolean = false, private va
 
     private fun ink(c: Int, o: Float) = c and 0xFFFFFF or (((c ushr 24) * o + 0.5f).toInt() shl 24)
 
+    /** The last picture had everything in it. A model that is still being read is left out. */
+    var whole = true; private set
+
     fun draw(c: Canvas, d: Doc, ms: Long, at: Int, eye: Eye, now: IntArray) {
-        val s = eye.scale; c.save(); c.translate(eye.x, eye.y); c.scale(s, s)
+        whole = true; val s = eye.scale; c.save(); c.translate(eye.x, eye.y); c.scale(s, s)
         val a = d.bg.firstOrNull() ?: 0
         if (a ushr 24 > 0) {
             val b = d.bg.getOrElse(1) { a }; val key = Triple(a, b, d.h)
@@ -162,7 +165,7 @@ class Stage(private val dir: File, private val soft: Boolean = false, private va
             "model" -> {
                 val m = l.model ?: return; val k = min(step(biggest(l) * s), 2048f / max(l.w, l.h)); val w = (l.w * k + 0.5f).toInt().coerceAtLeast(1); val h = (l.h * k + 0.5f).toInt().coerceAtLeast(1); val old = kept[l.id] as? Body
                 val shot = if (old != null && old.src == m.src && old.shot.w == w && old.shot.h == h) old.shot else { old?.free(); Shot(file(m.src), w, h, later).also { kept[l.id] = Body(m.src, it) } }
-                shot.picture(l, at, ms, soft)?.let { box.set(0f, 0f, l.w, l.h); pic.alpha = (o * 255 + 0.5f).toInt(); c.drawBitmap(it, null, box, pic) }
+                val b = shot.picture(l, at, ms, soft); if (b == null) { if (shot.wrong == null) whole = false; return }; box.set(0f, 0f, l.w, l.h); pic.alpha = (o * 255 + 0.5f).toInt(); c.drawBitmap(b, null, box, pic)
             }
         }
     }

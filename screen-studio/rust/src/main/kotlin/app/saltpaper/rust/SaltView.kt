@@ -33,6 +33,7 @@ class SaltView(c: Context, private val said: ((JSONObject) -> Unit)? = null, pri
     private val tick = Choreographer.FrameCallback { now -> due = false; if (on) { if (busy) again = true else { busy = true; hand.post { draw(now) } } } }
 
     init {
+        setBackgroundColor(-1)                                               // an empty window would be black: white lies in front until the first picture is there
         holder.addCallback(this)
         hand.post {
             if (!Native.ready()) return@post
@@ -51,6 +52,7 @@ class SaltView(c: Context, private val said: ((JSONObject) -> Unit)? = null, pri
         val next = if (app == 0L) 1.0 else Native.appFrame(app, now / 1e9); if (next >= 0) Native.drawn(); meter?.picture(now, System.nanoTime() - a)
         val told = ArrayList<JSONObject>(); if (app != 0L) while (true) told += JSONObject(Native.appSay(app) ?: break)
         post {
+            if (next >= 0 && background != null) postDelayed({ background = null }, 60)
             busy = false; for (j in told) said?.invoke(j)
             when { next < 0 -> { fit(); said?.invoke(JSONObject().put("do", "again")) } again || next < 0.004 -> { again = false; ask() } next.isFinite() -> { removeCallbacks(wake); postDelayed(wake, (next * 1000).toLong()) } }
         }

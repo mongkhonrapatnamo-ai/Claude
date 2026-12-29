@@ -165,7 +165,7 @@ class MainActivity : Activity() {
 
     @Deprecated("fits a plain window") override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(code, result, data); val w = work ?: return; val (app, scene) = w.plan[w.i]; val j = data?.getStringExtra("json")?.let { JSONObject(it) }
-        if (result != RESULT_OK || j == null) return if (result == RESULT_CANCELED && j == null) stop() else broken(app, "?")
+        if (result != RESULT_OK || j == null) return if (data != null) stop() else broken(app, Words["fell"].format(Words["${scene}_long"]))
         if (scene == "prepare") { if (!j.optBoolean("ok")) return broken(app, j.optString("why")); if (j.optDouble("hz") < j.optDouble("best") * 0.85) return end(Words["slow"].format(j.optDouble("hz").toInt(), j.optDouble("best").toInt())) } else { w.runs.put(j); Log.i("Saltpaper", "referee: $j") }
         w.i++; next()
     }

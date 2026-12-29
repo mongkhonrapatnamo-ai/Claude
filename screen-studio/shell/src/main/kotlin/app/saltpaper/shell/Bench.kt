@@ -164,6 +164,7 @@ class BenchActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         val scene = intent.getStringExtra("scene") ?: return finish(); val seconds = intent.getIntExtra("seconds", 27)
+        setResult(RESULT_CANCELED, Intent())                                // going back by hand answers with this, an app that fell over answers with nothing
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); window.setDecorFitsSystemWindows(false)
         val best = display!!.supportedModes.filter { it.physicalWidth == display!!.mode.physicalWidth }.maxBy { it.refreshRate }
         window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId; screenBrightness = 0.5f }
@@ -186,6 +187,8 @@ class BenchActivity : Activity() {
             })
         }
         setContentView(page)
+        // an empty window would be black: white lies in front until the first picture is there
+        if (runner != null) { page.setBackgroundColor(-1); main.postDelayed(object : Runnable { override fun run() { if (meter.firstPicture != 0L) page.background = null else main.postDelayed(this, 60) } }, 60) }
         window.insetsController?.run { hide(WindowInsets.Type.systemBars()); systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE }
         val bat = getSystemService(BatteryManager::class.java); val power = getSystemService(PowerManager::class.java); val heat0 = power.getThermalHeadroom(0); val from = SystemClock.elapsedRealtime()
         main.postDelayed(object : Runnable { override fun run() {

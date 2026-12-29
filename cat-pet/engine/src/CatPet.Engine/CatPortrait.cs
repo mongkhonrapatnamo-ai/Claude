@@ -28,7 +28,7 @@ public static class CatPortrait
     }
 
     /// <summary>The mean colour of a part of a premultiplied picture.</summary>
-    static uint Mean(uint[] px, int stride, double x0, double y0, double x1, double y1)
+    internal static uint Mean(uint[] px, int stride, double x0, double y0, double x1, double y1)
     {
         double a = 0, r = 0, g = 0, b = 0, all = 0;
         for (int y = (int)y0; y < y1 - 1e-9 && y * stride < px.Length; y++)

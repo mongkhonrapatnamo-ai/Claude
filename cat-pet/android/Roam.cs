@@ -30,6 +30,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
     /// <summary>An unseen strip over the snow on the ground of the home screen: it takes the touches that play with the snow.</summary>
     readonly Strip _strip;
     readonly WindowManagerLayoutParams _stripAt;
+    readonly BatteryCat _battery;
     readonly KeyguardManager? _guard;
     readonly ActivityManager? _tasks;
     /// <summary>The phone is locked; its home screen is in front.</summary>
@@ -69,6 +70,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         _stripAt.Title = "Mewander snow";
         _barAt = OnTop.Params(1, 1, WindowManagerFlags.NotFocusable | WindowManagerFlags.NotTouchModal);
         _barAt.Title = "Mewander toys";
+        _battery = new BatteryCat(_ctx, _wm, o);
         _guard = c.GetSystemService(Context.KeyguardService).JavaCast<KeyguardManager>();
         _tasks = c.GetSystemService(Context.ActivityService).JavaCast<ActivityManager>();
         Launcher.Cats = this;
@@ -334,6 +336,8 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
             return;
         }
         _hid = false;
+        // Where the bar is hidden there is no battery sign, whether or not the other cats stay.
+        _battery.Show(!_fullScreen && _screenH > _screenW, _screenW, _back.Lights0, _density);
         _report?.Begin();
         bool busy = _home && Launcher.Busy;
         _back.Still = _home && Launcher.Moving;
@@ -589,6 +593,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         }
         foreach (var s in _sprites.Values) s.Paint(c);
         _mat?.Draw(c);
+        _battery.Paint(c);
         if (_bar is { Width: > 0 }) { c.Save(); c.Translate(_barAt.X, _barAt.Y); _bar.Draw(c); c.Restore(); }
     }
 
@@ -598,6 +603,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         foreach (var s in _sprites.Values) s.Hide();
         _back.Visibility = ViewStates.Gone;
         if (!_strip.Held) _strip.Visibility = ViewStates.Gone;
+        _battery.Hide();
         _voice.Quiet();
     }
 
@@ -612,6 +618,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         if (_backOn) _wm.RemoveViewImmediate(_back);
         if (_stripOn) _wm.RemoveViewImmediate(_strip);
         if (_probe.IsAttachedToWindow) _wm.RemoveViewImmediate(_probe);
+        _battery.Close();
         _back.Close();
         _voice.Close();
     }

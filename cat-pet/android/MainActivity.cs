@@ -27,6 +27,8 @@ public sealed class MainActivity : Activity
     Voice _voice = null!;
     Stage _stage = null!;
     LinearLayout _page = null!, _cats = null!, _help = null!;
+    /// <summary>Tells that the cat at the battery is only there while the cats are out.</summary>
+    LinearLayout? _batteryHome;
     Button _go = null!, _snow = null!;
     Switch? _snowToo;
     ScrollView _scroll = null!;
@@ -157,6 +159,7 @@ public sealed class MainActivity : Activity
 
         _help = _ui.Column();
         _page.AddView(_help, _ui.Wide());
+        Battery();
         // In the season (or with the theme on) its switch comes first, where one finds it.
         bool first = _o.Christmas || Options.InSeason;
         _stage.Page = _decorPage;
@@ -189,6 +192,7 @@ public sealed class MainActivity : Activity
         _snow.ContentDescription = _o.Snow ? Lang.T("It is snowing. Turn all snow off", "หิมะเปิดอยู่ แตะเพื่อปิดหิมะทั้งหมด") : Lang.T("All snow is off. Turn it on", "หิมะปิดอยู่ แตะเพื่อเปิด");
         _ui.Fill(_snow, _o.Snow, Resource.Drawable.ic_snow);
         if (_snowToo is { } too && too.Checked != _o.Snow) too.Checked = _o.Snow;
+        if (_batteryHome is not null) _batteryHome.Visibility = Home.IsOut ? ViewStates.Gone : ViewStates.Visible;
         _help.RemoveAllViews();
         var card = _ui.Column();
         card.Background = _ui.Round(_ui.Soft, 20);
@@ -634,6 +638,40 @@ public sealed class MainActivity : Activity
         if (!ok) { Toast.MakeText(this, Lang.T("This picture cannot be opened", "เปิดรูปนี้ไม่ได้"), ToastLength.Long)!.Show(); return; }
         _o.Back = Options.Own;
         Save(); ShowHome();
+    }
+
+    /// <summary>The still cat behind the phone's battery sign: its switch, and where it sits. It can be seen at the top of this very page.</summary>
+    void Battery()
+    {
+        var s = _ui.Section(_page, Lang.T("Cat at the battery", "แมวเฝ้าแบต"));
+        var more = _ui.Column();
+        void Show()
+        {
+            more.RemoveAllViews();
+            _batteryHome = null;
+            if (!_o.Battery) return;
+            _batteryHome = _ui.Column();
+            _ui.Label(_batteryHome, Lang.T("The cats are in the app now, and so is this one. Let them out and it comes up.", "ตอนนี้แมวอยู่ในแอป แมวเฝ้าแบตจึงยังไม่ขึ้น ปล่อยแมวออกมาก่อนแล้วมันจะโผล่มาเอง"), 4);
+            _batteryHome.AddView(_ui.Button(Lang.T("Let the cats out", "ปล่อยแมวออกมาเดินเล่น"), false, LetOut), _ui.Wide(8));
+            _batteryHome.Visibility = Home.IsOut ? ViewStates.Gone : ViewStates.Visible;
+            more.AddView(_batteryHome, _ui.Wide());
+            _ui.Label(more, Lang.T("Look at the top right of the screen while you move it: the hole in the cat belongs exactly under the battery.", "ขยับแล้วดูผลได้เลยที่มุมขวาบนของจอ ให้ช่องว่างในตัวแมวตรงกับแบตพอดี"), 8);
+            // One step is one pixel of this screen.
+            float density = Resources!.DisplayMetrics!.Density;
+            int side = (int)(BatterySeat.MostSide * density), up = (int)(BatterySeat.MostUp * density);
+            static string At(int v, string less, string more) => v == 0 ? "0" : v < 0 ? $"{less} {-v}" : $"{more} {v}";
+            var x = _ui.Fine(more, Lang.T("Left and right", "ซ้ายขวา"), ("←", Lang.T("A little to the left", "ไปทางซ้ายทีละนิด")), ("→", Lang.T("A little to the right", "ไปทางขวาทีละนิด")), -side, side,
+                (int)Math.Round(_o.BatteryRight * density), v => At(v, Lang.T("left", "ซ้าย"), Lang.T("right", "ขวา")), v => _o.BatteryRight = v / (double)density, Save);
+            var y = _ui.Fine(more, Lang.T("Up and down", "ขึ้นลง"), ("↑", Lang.T("A little up", "ขึ้นทีละนิด")), ("↓", Lang.T("A little down", "ลงทีละนิด")), -up, up,
+                (int)Math.Round(_o.BatteryDown * density), v => At(v, Lang.T("up", "ขึ้น"), Lang.T("down", "ลง")), v => _o.BatteryDown = v / (double)density, Save);
+            var size = _ui.Fine(more, Lang.T("Size", "ขนาด"), ("−", Lang.T("A little smaller", "เล็กลงทีละนิด")), ("+", Lang.T("A little bigger", "ใหญ่ขึ้นทีละนิด")), (int)Math.Round(BatterySeat.Smallest * 100), (int)Math.Round(BatterySeat.Biggest * 100),
+                (int)Math.Round(_o.BatterySize * 100), v => v + "%", v => _o.BatterySize = v / 100.0, Save);
+            more.AddView(_ui.Button(Lang.T("Back to the usual place", "กลับไปตำแหน่งเริ่มต้น"), false, () => { x(0); y(0); size(100); Save(); }), _ui.Wide(12));
+        }
+        _ui.Toggle(s, Lang.T("Behind the battery sign", "นั่งหลังไอคอนแบต"), Lang.T("Saimai sits in the bar at the top of the phone. It hides in full-screen apps, on the lock screen, with the phone on its side, and when the cats are put away.",
+            "สายไหมนั่งอยู่บนแถบบนของมือถือ ซ่อนเองตอนแอปเต็มจอ ตอนล็อกจอ ตอนหมุนจอแนวนอน และตอนเก็บแมว"), _o.Battery, v => { _o.Battery = v; Save(); Show(); });
+        s.AddView(more, _ui.Wide());
+        Show();
     }
 
     void Settings()

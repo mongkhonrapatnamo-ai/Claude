@@ -44,6 +44,40 @@ sealed partial class Ui
         return b;
     }
 
+    /// <summary>
+    /// A slider that is followed while it moves, with a button at each end for one step at a time. What comes back sets it from outside.
+    /// </summary>
+    /// <param name="moved">With every step.</param>
+    /// <param name="done">Once the finger is off it.</param>
+    public Action<int> Fine(LinearLayout to, string label, (string Sign, string Name) less, (string Sign, string Name) more, int min, int max, int value, Func<int, string> show, Action<int> moved, Action done)
+    {
+        var head = new LinearLayout(c);
+        head.AddView(Text(label, 16, Ink), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
+        var now = Text(show(value), 15, Teal, bold: true);
+        head.AddView(now);
+        to.AddView(head, Wide(12));
+        var row = new LinearLayout(c);
+        row.SetGravity(GravityFlags.CenterVertical);
+        var bar = new SeekBar(c) { Max = max - min, Progress = Math.Clamp(value, min, max) - min, ContentDescription = label };
+        bar.ProgressTintList = bar.ThumbTintList = Android.Content.Res.ColorStateList.ValueOf(Teal);
+        bar.SetMinimumHeight(Dp(48));
+        bar.ProgressChanged += (_, e) => { now.Text = show(e.Progress + min); moved(e.Progress + min); };
+        bar.StopTrackingTouch += (_, _) => done();
+        TextView Step(string sign, string name, int by)
+        {
+            var t = Text(sign, 20, Teal, bold: true);
+            t.Gravity = GravityFlags.Center;
+            t.Background = Round(Soft, 24, press: true);
+            Choice(t, name, false, () => { bar.Progress += by; done(); });
+            return t;
+        }
+        row.AddView(Step(less.Sign, less.Name, -1), new LinearLayout.LayoutParams(Dp(48), Dp(48)));
+        row.AddView(bar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
+        row.AddView(Step(more.Sign, more.Name, 1), new LinearLayout.LayoutParams(Dp(48), Dp(48)));
+        to.AddView(row, Wide(2));
+        return v => bar.Progress = Math.Clamp(v, min, max) - min;
+    }
+
     /// <summary>A round sample of a coat: its main colour, and the second one in the corner.</summary>
     public void Swatch(LinearLayout row, string name, Color a, Color b, bool on, Action click)
     {

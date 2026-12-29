@@ -59,9 +59,13 @@ class WidgetSetup : Activity() {
         page(Words["choose"], list.map { p -> Cell(p.name, p.id) { Store.thumb(p.id)?.let { android.graphics.drawable.BitmapDrawable(resources, BitmapFactory.decodeFile(it.path)) } } }, 2, 130) { project = it.key; if (kind == "icon") apps() else done("", "") }
     }
 
+    /** Reading the names of a hundred apps takes a moment, so the title comes first. */
     private fun apps() {
-        val list = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).map { it to it.loadLabel(packageManager).toString() }.sortedBy { it.second.lowercase() }
-        page(if (Shell.thai) "ไอคอนนี้เปิดแอปไหน" else "Which app should it open?", list.map { (r, n) -> Cell(n, r.activityInfo.packageName) { r.loadIcon(packageManager) } }, 4, 72) { done(it.key, it.name) }
+        val title = if (Shell.thai) "ไอคอนนี้เปิดแอปไหน" else "Which app should it open?"; page(title, emptyList(), 4, 72) {}
+        thread {
+            val list = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).map { it to it.loadLabel(packageManager).toString() }.sortedBy { it.second.lowercase() }
+            runOnUiThread { page(title, list.map { (r, n) -> Cell(n, r.activityInfo.packageName) { r.loadIcon(packageManager) } }, 4, 72) { done(it.key, it.name) } }
+        }
     }
 
     private fun done(app: String, label: String) {

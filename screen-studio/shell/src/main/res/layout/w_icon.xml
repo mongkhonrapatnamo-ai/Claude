@@ -1,4 +1,4 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center">
-    <ImageView android:id="@+id/pic" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:scaleType="fitCenter" />
-    <TextView android:id="@+id/label" android:layout_width="match_parent" android:layout_height="20dp" android:gravity="center" android:singleLine="true" android:ellipsize="end" android:textSize="12sp" android:textColor="#FFFFFFFF" android:shadowColor="#80000000" android:shadowRadius="3" android:shadowDy="1" />
+    <ImageView android:id="@+id/pic" android:layout_width="match_parent" android:layout_height="wrap_content" android:scaleType="fitCenter" />
+    <TextView android:id="@+id/label" android:layout_width="match_parent" android:layout_height="20dp" android:layout_marginTop="2dp" android:gravity="center" android:singleLine="true" android:ellipsize="end" android:textSize="12sp" android:textColor="#FFFFFFFF" android:shadowColor="#80000000" android:shadowRadius="3" android:shadowDy="1" />
 </LinearLayout>

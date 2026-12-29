@@ -104,7 +104,10 @@ object Widgets {
 
     private fun icon(c: Context, id: Int, w: State.Widget, doc: Doc, dir: File, s: SizeF, most: Float): RemoteViews {
         val r = RemoteViews(c.packageName, R.layout.w_icon); val label = w.label.isNotEmpty()
-        val room = s.height - if (label) 20f else 0f; shot(c, doc, dir, min(s.width / doc.w, room / doc.h), most)?.let { r.setImageViewBitmap(R.id.pic, it) }
+        // in one cell it is as big as the icons beside it; a widget pulled larger shows a larger picture
+        val side = if (s.width < 110f && s.height < 130f) 56f else 9999f; val room = s.height - if (label) 22f else 0f
+        val k = min(min(s.width / doc.w, room / doc.h), side / max(doc.w, doc.h)); r.setViewLayoutHeight(R.id.pic, doc.h * k, TypedValue.COMPLEX_UNIT_DIP)
+        shot(c, doc, dir, k, most)?.let { r.setImageViewBitmap(R.id.pic, it) }
         r.setTextViewText(R.id.label, w.label); r.setViewVisibility(R.id.label, if (label) View.VISIBLE else View.GONE); r.setContentDescription(R.id.pic, w.label)
         val go = c.packageManager.getLaunchIntentForPackage(w.app) ?: Intent(c, WidgetSetup::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
         r.setOnClickPendingIntent(R.id.root, PendingIntent.getActivity(c, id, go.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)); return r

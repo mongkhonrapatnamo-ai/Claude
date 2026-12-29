@@ -177,11 +177,16 @@ print('SOLVER', P()._run_js_runtime(P()._construct_stdin('(function(){var a=1;})
 
     @Test fun h_thePictureEngineIsUpdatedToo() {
         wait(1) { app.queue.pause { 1 } == 1 }
-        assertEquals(BuildConfig.PICTURES, app.picturesVersion.value)
-        assertEquals(UpdateResult.Failed, app.update("$site/new", "$site/pypi/9.9.9"))
-        assertEquals(BuildConfig.PICTURES, app.picturesVersion.value)
-        app.getSharedPreferences("engine", 0).edit().putString("pictures", "1.0.0").commit()
-        assertEquals(app.reportText(), UpdateResult.Updated, app.update("$site/new", same))
-        assertEquals(BuildConfig.PICTURES, app.picturesVersion.value)
+        fun update(from: String, result: UpdateResult, version: String) {
+            assertEquals(app.reportText(), result, app.update("$site/new", from))
+            assertEquals(version, app.picturesVersion.value)
+        }
+        // An older one gives way to the one that the app brought.
+        fun old() = app.getSharedPreferences("engine", 0).edit().putString("pictures", "1.0.0").commit()
+        old(); update(same, UpdateResult.Newest, BuildConfig.PICTURES)
+        update("$site/pypi/9.9.9", UpdateResult.Failed, BuildConfig.PICTURES)
+        update("$site/pypi/99.0", UpdateResult.Updated, "99.0")
+        load("$open/@cat/1" to "Done 3")
+        old(); update(same, UpdateResult.Newest, BuildConfig.PICTURES)
     }
 }

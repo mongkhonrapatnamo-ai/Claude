@@ -2,8 +2,8 @@
 /private/<file> is only for those who signed in at /login, with any name and the password "cat"; /private/picky/<file> turns a phone's browser away even then.
 For the picture engine it speaks like Mastodon, which the debug app knows: /@cat/1 = three pictures and a clip, /@cat/2 = words only, /@cat/3 = 70 pictures,
 /@cat/4 = only for those signed in, /@cat/5 = gone, /@cat/6 = five pictures that come slowly. /m/<number>.png and /m?<number> are pictures, /page a page with a main picture, /empty one without.
-/pypi/<version> is the picture engine's page on PyPI with the file gallery_dl.whl of the folder; /pypi/9.9.9 names a wrong checksum."""
-import hashlib, json, os, struct, sys, time, zlib
+/pypi/<version> is the picture engine's page on PyPI; its file is gallery_dl.whl of the folder, made to say that it is that version. /pypi/9.9.9 names a wrong checksum."""
+import functools, hashlib, io, json, os, re, struct, sys, time, zipfile, zlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 os.chdir(sys.argv[1])
@@ -14,6 +14,15 @@ def png(n):
     row = lambda y: b"\0" + b"".join(bytes(((n * 53 + x) % 256, (n * 97 + y) % 256, 120 + (x // 30 + y // 30) % 2 * 90)) for x in range(w))
     chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(map(row, range(h))))) + chunk(b"IEND", b"")
+
+@functools.lru_cache
+def engine(version):
+    out = io.BytesIO()
+    with zipfile.ZipFile("gallery_dl.whl") as old, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as new:
+        for name in old.namelist():
+            data = old.read(name)
+            new.writestr(name, re.sub(rb'(__version__ = ")[^"]+', rb"\g<1>" + version.encode(), data) if name == "gallery_dl/version.py" else data)
+    return out.getvalue()
 
 class H(SimpleHTTPRequestHandler):
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".mpd": "application/dash+xml", ".mp4": "video/mp4"}
@@ -65,11 +74,12 @@ class H(SimpleHTTPRequestHandler):
             return self.page(200, b"<html><head><title>A page</title></head><body>No clip here</body></html>")
         if path.startswith("/pypi/"):
             version, root = path.split("/")[2], "http://" + self.headers["Host"]
-            with open("gallery_dl.whl", "rb") as f:
-                right = hashlib.sha256(f.read()).hexdigest()
+            if path.endswith(".whl"):
+                return self.page(200, engine(version), "application/zip")
+            right = hashlib.sha256(engine(version)).hexdigest()
             return self.page(200, json.dumps({"info": {"version": version}, "urls": [
                 {"filename": f"gallery_dl-{version}.tar.gz", "url": root + "/empty", "digests": {"sha256": "1" * 64}},
-                {"filename": f"gallery_dl-{version}-py3-none-any.whl", "url": root + "/gallery_dl.whl", "digests": {"sha256": "0" * 64 if version == "9.9.9" else right}}]}).encode())
+                {"filename": f"gallery_dl-{version}-py3-none-any.whl", "url": f"{root}/pypi/{version}/gallery_dl.whl", "digests": {"sha256": "0" * 64 if version == "9.9.9" else right}}]}).encode())
         super().do_GET()
 
     def do_POST(self):

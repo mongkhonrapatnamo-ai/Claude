@@ -1,0 +1,126 @@
+screen	Screen	หน้าจอ
+library	Library	คลัง
+studio	Studio	สตูดิโอ
+connect	Connect	เชื่อมต่อ
+your_screen	Your screen	หน้าจอของคุณ
+home	Home screen	หน้าโฮม
+lock	Lock screen	หน้าล็อก
+set_paper	Set as wallpaper	ตั้งเป็นวอลเปเปอร์
+paper_note	Tap a picture to change it. Your phone then shows its own page: press Set there.	แตะรูปเพื่อเปลี่ยน กดตั้งแล้วมือถือจะเปิดหน้าของระบบ ให้กดตั้งค่าในหน้านั้น
+widgets	Widgets	วิดเจ็ต
+w_clock	Clock	นาฬิกา
+w_icon	App icon	ไอคอนแอป
+w_move	Moving picture	ภาพขยับ
+put	Put on home screen	วางบนหน้าโฮม
+draw_new	Draw new	วาดใหม่
+bring_in	Bring in a file	นำไฟล์เข้า
+all	All	ทั้งหมด
+papers	Wallpapers	วอลเปเปอร์
+three	3D	3D
+edit	Edit	แก้ไข
+copy	Make a copy	ทำสำเนา
+send	Send project file	ส่งไฟล์งาน
+save_pic	Save as picture	บันทึกเป็นรูป
+delete	Delete	ลบ
+del_ask	Delete this for good?	ลบถาวรเลยไหม
+cancel	Cancel	ยกเลิก
+done	Done	เสร็จ
+use	Use	ใช้เลย
+choose	Choose from your library	เลือกจากคลัง
+start_new	Start something new	เริ่มงานใหม่
+go_on	Continue	ทำต่อ
+n_paper	Wallpaper	วอลเปเปอร์
+n_wide	Wide widget	วิดเจ็ตแบบกว้าง
+n_small	Small widget	วิดเจ็ตแบบเล็ก
+n_icon	App icon	ไอคอนแอป
+n_three	3D scene	ฉาก 3D
+move	Move	ย้าย
+brush	Brush	พู่กัน
+rub	Eraser	ยางลบ
+shape	Shape	รูปทรง
+text	Text	ตัวหนังสือ
+picture	Picture	รูป
+design	Design	ออกแบบ
+animate	Animate	ทำให้ขยับ
+layers	Layers	เลเยอร์
+place	Place	ตำแหน่ง
+size	Size	ขนาด
+turn	Turn	หมุน
+fade	Solid	ความทึบ
+colour	Colour	สี
+outline	Outline	เส้นขอบ
+corner	Corners	มุมโค้ง
+weight	Weight	ความหนา
+background	Background	พื้นหลัง
+one_colour	One colour	สีเดียว
+two_colours	Two colours	สองสี
+clear	See-through	โปร่งใส
+light	Light	แสง
+pose	Pose	ท่า
+camera	Camera	กล้อง
+parts	Parts	ชิ้นส่วน
+side	Side	ทิศ
+height	Height	ความสูง
+power	Power	ความแรง
+soft	Soft light	แสงนุ่ม
+shine	Shine	ความมัน
+metal	Metal	โลหะ
+still	Still	นิ่ง
+speed	Speed	ความเร็ว
+tilt	Tilt	ก้มเงย
+near	Distance	ระยะ
+lens	Lens	เลนส์
+reset	Reset	คืนค่าเดิม
+play	Play	เล่น
+pause	Pause	หยุด
+length	Length	ความยาว
+key_add	Add keyframe	เพิ่มคีย์เฟรม
+key_del	Remove keyframe	ลบคีย์เฟรม
+smooth	Smooth	นุ่ม
+even	Even	เท่ากัน
+jump	Jump	กระโดด
+loop	Loop	วน
+swing	Back and forth	ไปกลับ
+once	Once	ครั้งเดียว
+match	End like the start	จบให้เหมือนตอนเริ่ม
+anim_hint	Move the line, then move the thing. A keyframe is made by itself.	เลื่อนเส้น แล้วขยับของ คีย์เฟรมจะเกิดเอง
+move_hint	Tap something on the page to choose it.	แตะของบนหน้าเพื่อเลือก
+up	Forward	ขึ้นหน้า
+down	Back	ลงหลัง
+hide	Hide	ซ่อน
+show	Show	แสดง
+replace	Replace file	แทนไฟล์เดิม
+live	Show the time	แสดงเวลา
+write_here	Write here	พิมพ์ตรงนี้
+name	Name	ชื่อ
+sheet	Ask for a drawing sheet	ขอแผ่นวาด
+sheet_note	A see-through PNG of the right size with guide lines. Draw on it in any app, then share it back here.	PNG โปร่งใสขนาดพอดีพร้อมเส้นบอกที่ วาดทับในแอปไหนก็ได้ แล้วแชร์กลับมาที่นี่
+ibis	From ibisPaint	จาก ibisPaint
+ibis_1	Open the sheet and draw on a new layer.	เปิดแผ่นวาด แล้ววาดบนเลเยอร์ใหม่
+ibis_2	Hide the sheet, then save as transparent PNG.	ซ่อนแผ่นวาด แล้วบันทึกเป็น PNG โปร่งใส
+ibis_3	Press Share and choose this app.	กดแชร์ แล้วเลือกแอปนี้
+blender	From Blender	จาก Blender
+blender_1	File, Export, glTF 2.0. Format: glTF Binary (.glb).	File, Export, glTF 2.0 เลือก Format เป็น glTF Binary (.glb)
+blender_2	Send the .glb to your phone and open it with this app.	ส่งไฟล์ .glb เข้ามือถือ แล้วเปิดด้วยแอปนี้
+blender_3	Poses from the Action editor come along.	ท่าจาก Action editor ติดมาด้วย
+block	From Blockbench	จาก Blockbench
+block_1	File, Export, Export glTF Model. Keep Embed Textures on.	File, Export, Export glTF Model เปิด Embed Textures ไว้
+block_2	Share the file to this app.	แชร์ไฟล์เข้าแอปนี้
+language	Language	ภาษา
+about	About this prototype	เกี่ยวกับต้นแบบนี้
+about_k	Written in Kotlin with Compose, Canvas and Filament.	เขียนด้วย Kotlin ใช้ Compose, Canvas และ Filament
+about_r	Written in Rust with egui, wgpu and tiny-skia.	เขียนด้วย Rust ใช้ egui, wgpu และ tiny-skia
+about_all	No ads, no account, no internet. Everything stays on this phone.	ไม่มีโฆษณา ไม่ต้องสมัคร ไม่ใช้เน็ต ทุกอย่างอยู่ในเครื่องนี้
+notices	Open-source notices	สัญญาอนุญาตของส่วนที่นำมาใช้
+added	Added to your library	เก็บในคลังแล้ว
+saved_pic	Saved in Pictures/Saltpaper	บันทึกใน Pictures/Saltpaper แล้ว
+bad_file	This file can't be opened.	เปิดไฟล์นี้ไม่ได้
+empty	Nothing here yet	ยังไม่มีอะไรในนี้
+in_use	In use	ใช้อยู่
+add_layer	Add	เพิ่ม
+nothing	Nothing is chosen	ยังไม่ได้เลือกอะไร
+rect	Box	กล่อง
+oval	Circle	วงกลม
+star	Star	ดาว
+line	Line	เส้น
+sync	Showing the same scene	กำลังแสดงฉากเดียวกัน

@@ -1,0 +1,7 @@
+local.properties
+.gradle/
+build/
+.kotlin/
+rust/engine/target/
+**/src/main/jniLibs/
+*.keystore

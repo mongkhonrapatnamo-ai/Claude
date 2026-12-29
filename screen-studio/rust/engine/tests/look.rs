@@ -35,3 +35,15 @@ fn draws_flat_layers() {
     let at = |x: usize, y: usize| p.px[(y * 1080 + x) * 4..][..3].to_vec();
     assert_eq!(at(800, 260), [255, 118, 87]); assert_eq!(at(5, 1075)[2] > 240, true); assert_eq!(at(200, 240), [255, 210, 74]);
 }
+
+#[test]
+fn draws_the_samples() {
+    let g = gpu(); let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../shell/src/main/assets")); let mut n = 0;
+    for f in std::fs::read_dir(root.join("samples")).unwrap() {
+        let f = f.unwrap(); let name = f.file_name().into_string().unwrap(); let d = Doc::parse(&std::fs::read_to_string(f.path().join("project.json")).unwrap()).unwrap();
+        let dir = std::env::temp_dir().join("salt-look").join(&name); std::fs::create_dir_all(dir.join("assets")).unwrap(); std::fs::copy(root.join("models/shark.glb"), dir.join("assets/shark.glb")).unwrap();
+        let k = (720.0 / d.h).min(500.0 / d.w); let p = page::picture(&g, &dir, &d, (d.w * k) as u32, (d.h * k) as u32, 1600, &[2026, 12, 29, 2, 17, 36]).unwrap();
+        assert!(p.px.iter().skip(3).step_by(4).any(|a| *a > 0), "{name} is empty"); save(&p, &format!("s-{name}.png")); n += 1;
+    }
+    assert!(n >= 8);
+}

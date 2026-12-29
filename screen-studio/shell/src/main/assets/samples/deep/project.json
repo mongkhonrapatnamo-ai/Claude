@@ -1,0 +1,1 @@
+{"v":1,"name":"Deep","kind":"icon","w":250,"h":275,"dur":8000,"loop":"loop","bg":["#00000000"],"layers":[{"id":1,"name":"Tile","type":"shape","x":125,"y":137.5,"w":196,"h":196,"shape":"rect","fill":"#FFFFFF","round":58},{"id":2,"name":"Star","type":"shape","x":125,"y":134,"w":118,"h":118,"shape":"star","fill":"#0068B0"}]}

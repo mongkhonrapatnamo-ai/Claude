@@ -110,14 +110,19 @@ impl Stage {
         }
     }
 
-    /// Lets the brush paint straight onto the kept picture of a drawing layer.
-    pub fn paint_on(&mut self, id: u32, f: impl FnOnce(&Tex, f32, u32)) { if let Some(Kept::Still { scale, tex, .. }) = self.kept.get(&id) { f(tex, *scale, 2); } }
+    /// Gets a drawing layer ready for the brush: its picture as it is now, how big it is drawn and the clear edge.
+    pub fn begin(&mut self, gpu: &Gpu, l: &Layer, scale: f32) -> Option<(raster::Pic, f32, u32)> {
+        self.brush = None; self.prepare(gpu, l, &l.text, scale); self.brush = Some(l.id);
+        let Some(Kept::Still { scale, .. }) = self.kept.get(&l.id) else { return None }; let k = *scale; raster::layer(l, &l.text, k).map(|(p, pad)| (p, k, pad))
+    }
+    /// Lets the brush paint straight onto the kept picture.
+    pub fn patch(&self, gpu: &Gpu, id: u32, p: &raster::Pic, x: u32, y: u32) { if let Some(Kept::Still { tex, .. }) = self.kept.get(&id) { gpu.patch(tex, p, x, y); } }
     /// The brush line is part of the layer now: its picture is already right.
-    pub fn settle(&mut self, l: &Layer) { if let Some(Kept::Still { sig: s, .. }) = self.kept.get_mut(&l.id) { *s = sig(l, &l.text); } }
+    pub fn settle(&mut self, l: &Layer) { self.brush = None; if let Some(Kept::Still { sig: s, .. }) = self.kept.get_mut(&l.id) { *s = sig(l, &l.text); } }
 
     /// Draws everything. `ms` is how long the project has been playing, `now` the local time for clock texts.
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, format: wgpu::TextureFormat, size: (u32, u32), d: &Doc, ms: i64, at: i32, eye: Eye, now: &[i32; 6], clear: Ink) {
+    pub fn draw(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, format: wgpu::TextureFormat, size: (u32, u32), d: &Doc, ms: i64, at: i32, eye: Eye, now: &[i32; 6], clear: Ink, clip: Option<[u32; 4]>) {
         let (tw, th) = (size.0 as f32, size.1 as f32);
         let mut quads: Vec<Quad> = Vec::with_capacity(d.layers.len() + 1);
         let mut order: Vec<Option<(u32, usize)>> = Vec::with_capacity(d.layers.len() + 1);
@@ -154,6 +159,7 @@ impl Stage {
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("page"), color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, depth_slice: None, resolve_target: None,
             ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: c[0] as f64, g: c[1] as f64, b: c[2] as f64, a: c[3] as f64 }), store: wgpu::StoreOp::Store } })], ..Default::default() });
         if quads.is_empty() { return; }
+        if let Some([x, y, w, h]) = clip { if w == 0 || h == 0 { return; } pass.set_scissor_rect(x, y, w, h); }
         pass.set_pipeline(gpu.quad_pipe(format)); pass.set_vertex_buffer(0, self.quads.as_ref().unwrap().slice(..));
         for (i, o) in order.iter().enumerate() {
             let tex = match o.and_then(|(id, n)| self.kept.get(&id).map(|k| (k, n))) {
@@ -172,7 +178,7 @@ impl Stage {
 pub fn picture(gpu: &Gpu, dir: &Path, d: &Doc, w: u32, h: u32, ms: i64, now: &[i32; 6]) -> Result<raster::Pic, String> {
     let mut s = Stage::new(dir); let t = gpu.canvas(w, h);
     let mut e = gpu.device.create_command_encoder(&Default::default());
-    s.draw(gpu, &mut e, &t.v, crate::gpu::FORMAT, (w, h), d, ms, d.wrap(ms), Eye::cover(d, w as f32, h as f32), now, Ink(0, 0, 0, 0));
+    s.draw(gpu, &mut e, &t.v, crate::gpu::FORMAT, (w, h), d, ms, d.wrap(ms), Eye::cover(d, w as f32, h as f32), now, Ink(0, 0, 0, 0), None);
     gpu.queue.submit([e.finish()]);
     gpu.read(&t)
 }

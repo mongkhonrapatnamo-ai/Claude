@@ -13,6 +13,8 @@ pub struct Gpu {
     pub smooth: wgpu::Sampler,
     pub white: Tex,
     pub three: std::sync::OnceLock<crate::model::Pipes>,
+    /// set when the phone took the graphics card away: everything has to be made again
+    pub lost: std::sync::Arc<std::sync::atomic::AtomicBool>,
     quad: [std::sync::OnceLock<wgpu::RenderPipeline>; 2],
     quad_layout: wgpu::BindGroupLayout,
 }
@@ -59,14 +61,15 @@ impl Gpu {
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: None, required_limits: lim, memory_hints: wgpu::MemoryHints::MemoryUsage, ..Default::default() })).map_err(|e| e.to_string())?;
         device.on_uncaptured_error(std::sync::Arc::new(|e| log_error(&e.to_string())));
-        device.set_device_lost_callback(|r, m| if r != wgpu::DeviceLostReason::Destroyed { log_error(&format!("lost: {r:?} {m}")) });
+        let lost = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)); let l = lost.clone();
+        device.set_device_lost_callback(move |r, m| if r != wgpu::DeviceLostReason::Destroyed { l.store(true, std::sync::atomic::Ordering::Relaxed); log_error(&format!("lost: {r:?} {m}")) });
         let smooth = device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
         let quad_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[
             wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, count: None,
                 ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false } },
             wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, count: None, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering) }] });
         let white = make(&device, &queue, &quad_layout, &smooth, 1, 1, Some(&[255; 4]), wgpu::TextureUsages::empty());
-        Ok(Gpu { instance, adapter, device, queue, smooth, white, three: Default::default(), quad: Default::default(), quad_layout })
+        Ok(Gpu { instance, adapter, device, queue, smooth, white, lost, three: Default::default(), quad: Default::default(), quad_layout })
     }
 
     pub fn name(&self) -> String { let i = self.adapter.get_info(); format!("{} ({:?})", i.name, i.backend) }
@@ -78,10 +81,11 @@ impl Gpu {
         make(&self.device, &self.queue, &self.quad_layout, &self.smooth, w.max(1), h.max(1), None, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC)
     }
 
-    pub fn patch(&self, t: &Tex, p: &Pic, x: u32, y: u32, w: u32, h: u32) {
-        if w == 0 || h == 0 { return; }
+    /// Puts a small picture into a bigger one.
+    pub fn patch(&self, t: &Tex, p: &Pic, x: u32, y: u32) {
+        if p.w == 0 || p.h == 0 || x + p.w > t.w || y + p.h > t.h { return; }
         self.queue.write_texture(wgpu::TexelCopyTextureInfo { texture: &t.t, mip_level: 0, origin: wgpu::Origin3d { x, y, z: 0 }, aspect: wgpu::TextureAspect::All },
-            &p.px, wgpu::TexelCopyBufferLayout { offset: ((y * p.w + x) * 4) as u64, bytes_per_row: Some(p.w * 4), rows_per_image: None }, wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 });
+            &p.px, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(p.w * 4), rows_per_image: None }, wgpu::Extent3d { width: p.w, height: p.h, depth_or_array_layers: 1 });
     }
 
     pub fn quad_pipe(&self, format: wgpu::TextureFormat) -> &wgpu::RenderPipeline {

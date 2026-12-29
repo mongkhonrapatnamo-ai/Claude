@@ -1,0 +1,10 @@
+<resources>
+    <string name="w_clock">นาฬิกา</string>
+    <string name="w_icon">ไอคอนแอป</string>
+    <string name="w_move">ภาพขยับ</string>
+    <string name="d_clock">นาฬิกาบนรูปที่วาดเอง</string>
+    <string name="d_icon">รูปของคุณที่กดแล้วเปิดแอป</string>
+    <string name="d_move">งานของคุณที่ขยับได้</string>
+    <string name="d_paper">วอลเปเปอร์ของคุณเอง หยุดเองเมื่อมองไม่เห็น</string>
+    <string name="setup">เลือกแบบ</string>
+</resources>

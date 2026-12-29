@@ -1,0 +1,32 @@
+<resources>
+    <string name="w_clock">Clock</string>
+    <string name="w_icon">App icon</string>
+    <string name="w_move">Moving picture</string>
+    <string name="d_clock">A clock on your own drawing</string>
+    <string name="d_icon">Your own picture that opens an app</string>
+    <string name="d_move">Your own design that moves</string>
+    <string name="d_paper">Your own wallpaper. It stops when you can\'t see it.</string>
+    <string name="setup">Choose a design</string>
+    <style name="Ticking">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_gravity">top|left</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textFontWeight">600</item>
+        <item name="android:visibility">gone</item>
+    </style>
+    <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:colorAccent">#0068B0</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+    <style name="Quiet" parent="android:Theme.Translucent.NoTitleBar" />
+</resources>

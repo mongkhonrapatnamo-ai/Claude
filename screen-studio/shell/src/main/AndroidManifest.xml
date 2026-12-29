@@ -1,1 +1,45 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application/></manifest>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Only the referee app, signed with the same key, may start measuring. -->
+    <permission android:name="app.saltpaper.JUDGE" android:protectionLevel="signature" />
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <queries>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
+    </queries>
+    <application>
+        <service android:name="app.saltpaper.shell.PaperService" android:exported="true" android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter><action android:name="android.service.wallpaper.WallpaperService" /></intent-filter>
+            <meta-data android:name="android.service.wallpaper" android:resource="@xml/paper" />
+        </service>
+        <receiver android:name="app.saltpaper.shell.ClockWidget" android:exported="false" android:label="@string/w_clock">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_clock" />
+        </receiver>
+        <receiver android:name="app.saltpaper.shell.IconWidget" android:exported="false" android:label="@string/w_icon">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_icon" />
+        </receiver>
+        <receiver android:name="app.saltpaper.shell.MoveWidget" android:exported="false" android:label="@string/w_move">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_move" />
+        </receiver>
+        <receiver android:name="app.saltpaper.shell.PinnedReceiver" android:exported="false" />
+        <activity android:name="app.saltpaper.shell.WidgetSetup" android:exported="true" android:theme="@style/App" android:label="@string/setup" android:excludeFromRecents="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
+        </activity>
+        <activity android:name="app.saltpaper.shell.ShareActivity" android:exported="true" android:theme="@style/Quiet" android:excludeFromRecents="true" android:noHistory="false">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" /><data android:mimeType="model/*" /><data android:mimeType="application/octet-stream" /><data android:mimeType="application/zip" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="image/*" /><data android:mimeType="model/*" /><data android:mimeType="application/octet-stream" /><data android:mimeType="application/zip" />
+            </intent-filter>
+        </activity>
+        <activity android:name="app.saltpaper.shell.BenchActivity" android:exported="true" android:permission="app.saltpaper.JUDGE" android:theme="@style/App" android:screenOrientation="portrait" android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|keyboardHidden" />
+        <activity android:name="app.saltpaper.shell.NoticesActivity" android:exported="false" android:theme="@style/App" />
+        <service android:name="app.saltpaper.shell.SideService" android:exported="true" android:permission="app.saltpaper.JUDGE" />
+    </application>
+</manifest>

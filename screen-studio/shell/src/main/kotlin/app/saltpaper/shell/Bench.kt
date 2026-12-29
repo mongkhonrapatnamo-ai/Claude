@@ -22,6 +22,7 @@ import android.os.Messenger
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
+import android.util.Log
 import android.view.Choreographer
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -45,7 +46,7 @@ class Meter(private val seconds: Int, private val period: Double, private val ea
     private var first = 0L; private var last = 0L; private var missed = 0L; private var cpu0 = 0L; private var wall0 = 0L
     @Volatile var firstPicture = 0L; private set
     @Volatile var over = false; private set
-    private val amps = ArrayList<Pair<Long, Int>>()
+    private val amps = ArrayList<Pair<Long, Int>>(); private var plugged = false
 
     /** A new picture: [at] is the time Android gave it, [took] what drawing it cost our own thread. */
     @Synchronized fun picture(at: Long, took: Long) {
@@ -58,7 +59,8 @@ class Meter(private val seconds: Int, private val period: Double, private val ea
         if (n < cost.size) { gap[n] = at - last; cost[n++] = took }; last = at
         if (System.nanoTime() - wall0 > seconds * 1_000_000_000L) over = true
     }
-    @Synchronized fun battery(microAmps: Int, milliVolt: Int) { if (wall0 != 0L && !over && microAmps != Int.MIN_VALUE) amps += microAmps.toLong() to milliVolt }
+    /** Some phones count what leaves the battery below zero and some above, so the plug says whether it is being charged. */
+    @Synchronized fun battery(microAmps: Int, milliVolt: Int, plug: Boolean) { if (wall0 != 0L && !over && microAmps != Int.MIN_VALUE) { amps += microAmps.toLong() to milliVolt; plugged = plugged || plug } }
 
     @Synchronized fun result(): JSONObject {
         val wall = (System.nanoTime() - wall0) / 1e9; val c = cost.copyOf(n).also { it.sort() }; val g = gap.copyOf(n).also { it.sort() }
@@ -66,7 +68,7 @@ class Meter(private val seconds: Int, private val period: Double, private val ea
         return JSONObject().put("pictures", n).put("missed", missed).put("perSecond", n / wall).put("p50", p(0.5)).put("p95", p(0.95)).put("p99", p(0.99)).put("gap50", p(0.5, g)).put("gap99", p(0.99, g)).put("period", period / 1e6)
             .put("cpu", (Process.getElapsedCpuTime() - cpu0) / 10.0 / wall)                    // % of one core
             .put("mA", if (amps.isEmpty()) JSONObject.NULL else amps.map { kotlin.math.abs(it.first) }.average() / (if (amps.any { kotlin.math.abs(it.first) > 20_000 }) 1000.0 else 1.0)).put("mV", if (amps.isEmpty()) 0 else amps.map { it.second }.average())
-            .put("discharging", amps.count { it.first < 0 } * 2 > amps.size)
+            .put("discharging", amps.isNotEmpty() && !plugged)
     }
 }
 
@@ -104,18 +106,19 @@ object Scenes {
     /** How far the measured page has scrolled, in dp: the same steady finger-flick speed for both. */
     fun scrolled(ms: Long) = 1.1f * ms
 
-    /** 500 pictures and three projects. Takes a few seconds, once; when it was interrupted, it goes on where it stopped. */
-    @Synchronized fun make(c: Context) {
-        if (ready()) return
+    /** Three projects, and with [all] the 500 pictures too. Takes a few seconds, once; when it was interrupted, it goes on where it stopped. */
+    @Synchronized fun make(c: Context, all: Boolean = true) {
+        val some = File(dir, "done0"); if (ready() || !all && some.exists()) return
         File(dir, "pics").mkdirs()
         val b = Bitmap.createBitmap(360, 640, Bitmap.Config.ARGB_8888); val cv = Canvas(b); val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        pictures().forEachIndexed { i, f ->
-            if (f.exists()) return@forEachIndexed; val r = java.util.Random(i * 31L + 7); val h = i * 47f % 360; p.shader = LinearGradient(0f, 0f, 0f, 640f, android.graphics.Color.HSVToColor(floatArrayOf(h, 0.45f, 0.95f)), android.graphics.Color.HSVToColor(floatArrayOf((h + 40) % 360, 0.25f, 1f)), Shader.TileMode.CLAMP)
+        val list = pictures(); for (i in if (all) list.indices else 0 until 70 step 7) {
+            val f = list[i]; if (f.exists()) continue; val r = java.util.Random(i * 31L + 7); val h = i * 47f % 360; p.shader = LinearGradient(0f, 0f, 0f, 640f, android.graphics.Color.HSVToColor(floatArrayOf(h, 0.45f, 0.95f)), android.graphics.Color.HSVToColor(floatArrayOf((h + 40) % 360, 0.25f, 1f)), Shader.TileMode.CLAMP)
             cv.drawPaint(p); p.shader = null
             repeat(14) { p.color = android.graphics.Color.HSVToColor(150, floatArrayOf((h + r.nextInt(90)) % 360, 0.5f, 0.9f)); cv.drawCircle(r.nextInt(360).toFloat(), r.nextInt(640).toFloat(), 20f + r.nextInt(90), p) }
             val half = File(dir, "half.jpg"); half.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 88, it) }; half.renameTo(f)
         }
-        flat(); solid(c); File(dir, "done1").createNewFile()
+        if (!some.exists()) { flat(); solid(c); some.createNewFile() }
+        if (all) File(dir, "done1").createNewFile()
     }
 
     fun project(name: String) = File(dir, name)
@@ -182,7 +185,7 @@ class BenchActivity : Activity() {
         window.insetsController?.run { hide(WindowInsets.Type.systemBars()); systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE }
         val bat = getSystemService(BatteryManager::class.java); val power = getSystemService(PowerManager::class.java); val heat0 = power.getThermalHeadroom(0); val from = SystemClock.elapsedRealtime()
         main.postDelayed(object : Runnable { override fun run() {
-            val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)); meter.battery(bat.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW), i?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0)
+            val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)); meter.battery(bat.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW), i?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0, (i?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0)
             if (!meter.over && SystemClock.elapsedRealtime() - from < (seconds + 25) * 1000L) { main.postDelayed(this, 500); return }
             val m = Debug.MemoryInfo(); Debug.getMemoryInfo(m)
             back(meter.result().put("scene", scene).put("language", Shell.engine.language).put("hz", display?.refreshRate ?: 0f).put("ram", m.totalPss / 1024.0).put("graphics", (m.getMemoryStat("summary.graphics")?.toDoubleOrNull() ?: 0.0) / 1024)
@@ -190,7 +193,7 @@ class BenchActivity : Activity() {
         } }, 500)
     }
 
-    private fun back(j: JSONObject) { setResult(RESULT_OK, Intent().putExtra("json", j.toString())); finish() }
+    private fun back(j: JSONObject) { Log.i("Saltpaper", "measured $j"); setResult(RESULT_OK, Intent().putExtra("json", j.toString())); finish() }
     override fun onDestroy() { super.onDestroy(); runner?.close(); if (isFinishing) main.postDelayed({ Process.killProcess(Process.myPid()) }, 250) }
 }
 
@@ -204,7 +207,7 @@ class SideService : Service() {
             when (m.what) {
                 1 -> { val scene = m.data.getString("scene")!!; val w = m.arg1; val h = m.arg2; val at = m.data.getLong("at"); val to = m.replyTo
                     val speed = if (scene == "paper") 30 else 0; runner?.takeIf { it.perSecond != speed }?.let { it.hide(); it.close(); runner = null }; val r = runner ?: Runner(null, speed).also { runner = it }
-                    thread { runCatching { Scenes.make(this@SideService) }; if (s?.isValid == true) { r.show(s, w, h, Scenes.project(scene), at); r.hand.post { runCatching { to?.send(Message.obtain(null, 1)) } } } } }
+                    thread { runCatching { Scenes.make(this@SideService, false) }; if (s?.isValid == true) { r.show(s, w, h, Scenes.project(scene), at); r.hand.post { runCatching { to?.send(Message.obtain(null, 1)) } } } } }
                 2 -> { runner?.hide(); runner?.close(); runner = null; runCatching { m.replyTo?.send(Message.obtain(null, 2)) } }
             }
         }

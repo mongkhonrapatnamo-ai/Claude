@@ -25,8 +25,8 @@ class Verdict(val runs: JSONArray) {
     }
     private fun two(scenes: List<String>, f: (JSONObject) -> Double) = Two(middle(scenes, "Kotlin", f), middle(scenes, "Rust", f))
 
-    /** Milliwatts of the whole phone; unknown while it is being charged. */
-    fun power(s: List<String> = ALL) = two(s) { if (it.optBoolean("discharging") && !it.isNull("mA")) it.getDouble("mA") * it.optDouble("mV") / 1000 else Double.NaN }
+    /** Milliwatts of the whole phone; unknown while it is being charged, or when the phone doesn't tell. */
+    fun power(s: List<String> = ALL) = two(s) { if (it.optBoolean("discharging") && it.optDouble("mA") > 1) it.getDouble("mA") * it.optDouble("mV") / 1000 else Double.NaN }
     /** Pictures that came too late, in %. */
     fun late(s: List<String> = ALL) = two(s) { val m = it.optDouble("missed"); 100 * m / (m + it.optDouble("pictures")) }
     fun ram(s: List<String> = ALL) = two(s) { it.optDouble("ram") }

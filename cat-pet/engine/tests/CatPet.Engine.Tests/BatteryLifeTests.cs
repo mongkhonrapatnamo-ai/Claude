@@ -148,6 +148,18 @@ public class BatteryLifeTests
     }
 
     [Fact]
+    public void A_phone_that_is_busy_for_a_moment_does_not_send_it_up_again()
+    {
+        var life = new BatteryLife(13);
+        Watch(life, 0, 3, BatteryPose.Awake, home: true);
+        for (double t = 4.4; t < 26; t += 1.6)
+        {
+            life.Step(t, BatteryPose.Awake, home: true);
+            Assert.True(life is { Pose: BatteryPose.Hanging, Lowered: 1, Slides: false }, $"at {t}: {life.Pose} {life.Lowered}");
+        }
+    }
+
+    [Fact]
     public void After_the_screen_was_off_nothing_is_made_up_for()
     {
         foreach (bool home in new[] { false, true })

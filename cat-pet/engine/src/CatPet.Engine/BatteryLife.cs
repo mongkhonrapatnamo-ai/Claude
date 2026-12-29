@@ -38,8 +38,8 @@ public sealed class BatteryLife(int? seed = null)
     public bool Step(double now, BatteryPose mood, bool home)
     {
         var before = (Pose, Picture, Lowered);
-        // When it was not seen for a while, what it was doing then is long over.
-        bool anew = !(now - _last is >= 0 and < 1);
+        // When it was not seen for a while, what it was doing then is long over. A phone that is only busy for a moment does not count.
+        bool anew = !(now - _last is >= 0 and < 3);
         _last = now;
         // Only a cat that is awake holds on to the sign.
         bool hangs = home && mood is BatteryPose.Happy or BatteryPose.Awake or BatteryPose.Drowsy;

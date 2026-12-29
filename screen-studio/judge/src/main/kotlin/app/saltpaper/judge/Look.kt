@@ -72,7 +72,7 @@ class ResultView(c: Context, private val look: Look, private val o: JSONObject) 
         val from = y; head(null); y += dp(18); box(c, side, top, full, y - top, 20, FOAM); val end = y; y = from; head(c); y = end + dp(12)
         pair(c, w, Words["power"], Words["power_u"], v.power(), 20.0, true); pair(c, w, Words["late"], Words["late_u"], v.late(), 1.0, true); pair(c, w, Words["ram"], Words["ram_u"], v.ram(), 5.0, true)
 
-        y += dp(30); text(c, Words["scenes"], side, y, 18, 600, INK); y += dp(18); text(c, Words["columns"].replace("%%", "%"), w - side, y, 11.5, 400, SOFT, Paint.Align.RIGHT); y += dp(8)
+        y += dp(30); text(c, Words["scenes"], side, y, 18, 600, INK); y += dp(18); text(c, Words["columns"], w - side, y, 11.5, 400, SOFT, Paint.Align.RIGHT); y += dp(8)
         for (s in Verdict.ALL) { val one = listOf(s); val late = v.late(one); val slow = v.worst(one); val mw = v.power(one); y += dp(22); text(c, Words["${s}_long"], side, y, 14, 600, INK)
             for (i in 0..1) { y += dp(19); val g = { t: Two -> number(if (i == 0) t.k else t.r) }; text(c, if (i == 0) "K" else "R", side, y, 13, 700, if (i == 0) SEA else CORAL); val at = w - side; text(c, g(mw), at, y, 13, 500, INK, Paint.Align.RIGHT); text(c, g(slow) + " ms", at - dp(72), y, 13, 500, INK, Paint.Align.RIGHT); text(c, g(late) + " %", at - dp(160), y, 13, 500, INK, Paint.Align.RIGHT) }; y += dp(10) }
 

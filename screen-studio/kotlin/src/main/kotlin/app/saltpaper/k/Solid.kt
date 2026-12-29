@@ -116,8 +116,10 @@ private fun towards(yaw: Float, pitch: Float): FloatArray { val y = Math.toRadia
 
 /** Google's Filament draws the models. One thread owns it; everybody else asks. */
 object Solid {
-    private val thread = HandlerThread("solid", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
-    val hand = Handler(thread.looper)
+    private fun thread(n: String) = Handler(HandlerThread(n, Process.THREAD_PRIORITY_DISPLAY).apply { start() }.looper)
+    val hand = thread("solid")
+    /** Waits for finished pictures, so that the next one can be started meanwhile. */
+    val post = thread("solid-post")
     lateinit var engine: Engine private set
     lateinit var loader: AssetLoader private set
     lateinit var files: ResourceLoader private set
@@ -127,7 +129,7 @@ object Solid {
     @Volatile var name = ""; private set
     private var open = false; private var works: (() -> Unit)? = null
     /** The first picture has come out well. */
-    fun drawn() { works?.invoke(); works = null }
+    fun drawn() = hand.post { works?.invoke(); works = null }
 
     fun open() {
         if (open) return; open = true; Gltfio.init(); val p = Shell.app.getSharedPreferences("graphics", Context.MODE_PRIVATE)
@@ -153,7 +155,9 @@ class Shot(private val file: File, val w: Int, val h: Int, private val later: ((
     private class Ask(val sig: Int, val at: Int, val ms: Long, val clip: Int, val secs: Float, val v: FloatArray, val looks: Map<String, Triple<Int?, Float?, Float?>>, val off: Set<String>, val moved: Map<String, FloatArray>)
     private class Done(val sig: Int, val b: Bitmap)
     @Volatile private var done: Done? = null; private var asked = 0; private var soft: Pair<Int, Bitmap>? = null
-    @Volatile private var next: Ask? = null; private var closed = false
+    @Volatile private var next: Ask? = null; @Volatile private var closed = false
+    /** Marks of the pictures on their way. */
+    private val going = ArrayDeque<Int>(); private val lock = Object()
 
     // everything below is only touched on the 3D thread
     private var reader: ImageReader? = null; private var chain: SwapChain? = null; private lateinit var renderer: Renderer; private lateinit var view: View; private lateinit var scene: Scene; private lateinit var camera: Camera; private lateinit var glow: IndirectLight
@@ -173,12 +177,11 @@ class Shot(private val file: File, val w: Int, val h: Int, private val later: ((
         val d = done ?: return null; if (!still) return d.b
         return (soft?.takeIf { it.first == d.sig } ?: (d.sig to d.b.copy(Bitmap.Config.ARGB_8888, false)).also { soft = it }).second
     }
-    private val lock = Object()
 
     private fun start() {
         val g = Glb(file.readBytes()); Solid.open(); if (closed) return; val e = Solid.engine
         val a = requireNotNull(Solid.loader.createAsset(g.data)) { "The file is packed in a way this prototype can't open. Export without compression." }; asset = a; Solid.files.loadResources(a); Solid.files.evictResourceData(); a.releaseSourceData()
-        reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 4, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT).also { it.setOnImageAvailableListener({ r -> arrived(r) }, Solid.hand) }
+        reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 4, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT).also { it.setOnImageAvailableListener({ r -> arrived(r) }, Solid.post) }
         chain = e.createSwapChain(reader!!.surface, SwapChain.CONFIG_TRANSPARENT); renderer = e.createRenderer(); renderer.clearOptions = Renderer.ClearOptions().apply { clear = true; clearColor = doubleArrayOf(0.0, 0.0, 0.0, 0.0) }
         scene = e.createScene(); eye = EntityManager.get().create(); camera = e.createCamera(eye); camera.setExposure(16f, 1 / 125f, 100f)
         sun = EntityManager.get().create(); LightManager.Builder(LightManager.Type.DIRECTIONAL).color(1f, 1f, 1f).intensity(100_000f).castShadows(false).build(e, sun); scene.addEntity(sun)
@@ -211,20 +214,20 @@ class Shot(private val file: File, val w: Int, val h: Int, private val later: ((
         camera.setProjection(fov.toDouble(), aspect.toDouble(), max(far - g.radius * 3.0, far * 0.02), far + g.radius * 3.0, Camera.Fov.VERTICAL); camera.lookAt(c[0] + d[0] * far, c[1] + d[1] * far, c[2] + d[2] * far, c[0].toDouble(), c[1].toDouble(), c[2].toDouble(), 0.0, 1.0, 0.0)
         val l = towards(yaw + a.v[4], a.v[5]); val lm = e.lightManager; val li = lm.getInstance(sun); lm.setDirection(li, -l[0], -l[1], -l[2]); lm.setIntensity(li, 100_000f * a.v[6]); glow.intensity = 23_800f * a.v[7]
         val y = Math.toRadians(yaw.toDouble()); val cy = cos(y).toFloat(); val sy = sin(y).toFloat(); glow.setRotation(floatArrayOf(cy, 0f, -sy, 0f, 1f, 0f, sy, 0f, cy))
-        going.addLast(a.sig); renderer.beginFrame(chain!!, System.nanoTime()); renderer.render(view); renderer.endFrame(); if (Build.VERSION.SDK_INT < 33) e.flushAndWait() else e.flush()
+        synchronized(lock) { going.addLast(a.sig) }; renderer.beginFrame(chain!!, System.nanoTime()); renderer.render(view); renderer.endFrame(); if (Build.VERSION.SDK_INT < 33) e.flushAndWait() else e.flush()
     }
-    private val going = ArrayDeque<Int>()
 
+    /** Pictures come in the order they were asked for. */
     private fun arrived(r: ImageReader) {
-        val i = runCatching { r.acquireLatestImage() }.getOrNull() ?: return; if (closed) { i.close(); return }
+        val i = runCatching { r.acquireNextImage() }.getOrNull() ?: return; val sig = synchronized(lock) { going.removeFirstOrNull() ?: 0 }; if (closed) { i.close(); return }
         if (Build.VERSION.SDK_INT >= 33) runCatching { i.fence.use { it.await(Duration.ofSeconds(2)) } }
-        val b = i.hardwareBuffer!!.use { Bitmap.wrapHardwareBuffer(it, ColorSpace.get(ColorSpace.Named.SRGB)) }; held.addLast(i); while (held.size > 2) held.removeFirst().close()
-        Solid.drawn(); while (going.size > 1) going.removeFirst(); if (b != null) done = Done(going.lastOrNull() ?: 0, b); synchronized(lock) { lock.notifyAll() }; later?.invoke()
+        val b = i.hardwareBuffer!!.use { Bitmap.wrapHardwareBuffer(it, ColorSpace.get(ColorSpace.Named.SRGB)) }; Solid.drawn()
+        synchronized(lock) { if (closed) { i.close(); return }; held.addLast(i); while (held.size > 2) held.removeFirst().close(); if (b != null) done = Done(sig, b); lock.notifyAll() }; later?.invoke()
     }
 
     fun close() { Solid.hand.post { if (closed) return@post; closed = true; val e = Solid.takeIf { chain != null }?.engine
         if (e != null) { scene.removeEntities(asset!!.entities); e.destroyView(view); e.destroyScene(scene); e.destroyRenderer(renderer); e.destroyIndirectLight(glow); e.destroyEntity(sun); e.destroyCameraComponent(eye); EntityManager.get().destroy(sun); EntityManager.get().destroy(eye); e.destroySwapChain(chain!!); Solid.loader.destroyAsset(asset!!); e.flushAndWait() }
         else asset?.let { Solid.loader.destroyAsset(it) }
-        held.forEach { it.close() }; held.clear(); reader?.close(); synchronized(lock) { lock.notifyAll() } } }
+        synchronized(lock) { held.forEach { it.close() }; held.clear(); reader?.close(); lock.notifyAll() } } }
     private fun det(m: FloatArray) = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5])
 }

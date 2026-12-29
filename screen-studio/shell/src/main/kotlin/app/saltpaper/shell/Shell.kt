@@ -27,7 +27,7 @@ interface Engine {
 interface Paper {
     fun surface(s: Surface?, w: Int, h: Int)
     fun load(dir: File)
-    /** Draws the project [ms] after it started. False = nothing was drawn. */
+    /** Draws the project [ms] after it started. False = nothing new to see: not drawn, or a model that is not ready in time and still shows its last picture. */
     fun frame(ms: Long): Boolean
     /** True when the picture changes with time. */
     val moves: Boolean

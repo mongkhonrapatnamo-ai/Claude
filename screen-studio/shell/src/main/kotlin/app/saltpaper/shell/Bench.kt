@@ -41,29 +41,29 @@ import kotlin.math.sin
 
 /** Counts pictures the same way for both prototypes. The first three seconds don't count. */
 class Meter(private val seconds: Int, private val period: Double, private val each: Double = period, private val warm: Int = 3) {
-    private val cost = LongArray(400 * 200); private var n = 0
+    private val cost = LongArray(400 * 200); private val gap = LongArray(cost.size); private var n = 0
     private var first = 0L; private var last = 0L; private var missed = 0L; private var cpu0 = 0L; private var wall0 = 0L
     @Volatile var firstPicture = 0L; private set
     @Volatile var over = false; private set
     private val amps = ArrayList<Pair<Long, Int>>()
 
-    /** [at] is the time Android gave this picture, [took] what drawing it cost our own thread. */
+    /** A new picture: [at] is the time Android gave it, [took] what drawing it cost our own thread. */
     @Synchronized fun picture(at: Long, took: Long) {
         if (firstPicture == 0L) firstPicture = SystemClock.elapsedRealtime()
         if (over) return
         if (first == 0L) first = at
         if (at - first < warm * 1_000_000_000L) return
         if (wall0 == 0L) { wall0 = System.nanoTime(); cpu0 = Process.getElapsedCpuTime(); last = at; return }
-        missed += (((at - last) / each).roundToInt() - 1).coerceAtLeast(0); last = at
-        if (n < cost.size) cost[n++] = took
+        missed += (((at - last) / each).roundToInt() - 1).coerceAtLeast(0)
+        if (n < cost.size) { gap[n] = at - last; cost[n++] = took }; last = at
         if (System.nanoTime() - wall0 > seconds * 1_000_000_000L) over = true
     }
     @Synchronized fun battery(microAmps: Int, milliVolt: Int) { if (wall0 != 0L && !over && microAmps != Int.MIN_VALUE) amps += microAmps.toLong() to milliVolt }
 
     @Synchronized fun result(): JSONObject {
-        val wall = (System.nanoTime() - wall0) / 1e9; val c = cost.copyOf(n).also { it.sort() }
-        fun p(q: Double) = if (n == 0) 0.0 else c[((n - 1) * q).toInt()] / 1e6
-        return JSONObject().put("pictures", n).put("missed", missed).put("perSecond", n / wall).put("p50", p(0.5)).put("p95", p(0.95)).put("p99", p(0.99)).put("period", period / 1e6)
+        val wall = (System.nanoTime() - wall0) / 1e9; val c = cost.copyOf(n).also { it.sort() }; val g = gap.copyOf(n).also { it.sort() }
+        fun p(q: Double, a: LongArray = c) = if (n == 0) 0.0 else a[((n - 1) * q).toInt()] / 1e6
+        return JSONObject().put("pictures", n).put("missed", missed).put("perSecond", n / wall).put("p50", p(0.5)).put("p95", p(0.95)).put("p99", p(0.99)).put("gap50", p(0.5, g)).put("gap99", p(0.99, g)).put("period", period / 1e6)
             .put("cpu", (Process.getElapsedCpuTime() - cpu0) / 10.0 / wall)                    // % of one core
             .put("mA", if (amps.isEmpty()) JSONObject.NULL else amps.map { kotlin.math.abs(it.first) }.average() / (if (amps.any { kotlin.math.abs(it.first) > 20_000 }) 1000.0 else 1.0)).put("mV", if (amps.isEmpty()) 0 else amps.map { it.second }.average())
             .put("discharging", amps.count { it.first < 0 } * 2 > amps.size)
@@ -82,7 +82,7 @@ class Runner(private val meter: Meter? = null, val perSecond: Int = 0) {
             if (!on) return
             Choreographer.getInstance().postFrameCallback(this)
             if (perSecond > 0 && now - last < 1_000_000_000L / perSecond - 3_000_000L) return
-            last = now; val a = System.nanoTime(); paper?.frame(now / 1_000_000 - start); meter?.picture(now, System.nanoTime() - a)
+            last = now; val a = System.nanoTime(); if (paper?.frame(now / 1_000_000 - start) == true) meter?.picture(now, System.nanoTime() - a)
         }
     }
 
@@ -104,16 +104,16 @@ object Scenes {
     /** How far the measured page has scrolled, in dp: the same steady finger-flick speed for both. */
     fun scrolled(ms: Long) = 1.1f * ms
 
-    /** 500 pictures and three projects. Takes a few seconds, once. */
-    fun make(c: Context) {
+    /** 500 pictures and three projects. Takes a few seconds, once; when it was interrupted, it goes on where it stopped. */
+    @Synchronized fun make(c: Context) {
         if (ready()) return
         File(dir, "pics").mkdirs()
-        val b = Bitmap.createBitmap(360, 640, Bitmap.Config.ARGB_8888); val cv = Canvas(b); val p = Paint(Paint.ANTI_ALIAS_FLAG); val r = java.util.Random(7)
+        val b = Bitmap.createBitmap(360, 640, Bitmap.Config.ARGB_8888); val cv = Canvas(b); val p = Paint(Paint.ANTI_ALIAS_FLAG)
         pictures().forEachIndexed { i, f ->
-            val h = i * 47f % 360; p.shader = LinearGradient(0f, 0f, 0f, 640f, android.graphics.Color.HSVToColor(floatArrayOf(h, 0.45f, 0.95f)), android.graphics.Color.HSVToColor(floatArrayOf((h + 40) % 360, 0.25f, 1f)), Shader.TileMode.CLAMP)
+            if (f.exists()) return@forEachIndexed; val r = java.util.Random(i * 31L + 7); val h = i * 47f % 360; p.shader = LinearGradient(0f, 0f, 0f, 640f, android.graphics.Color.HSVToColor(floatArrayOf(h, 0.45f, 0.95f)), android.graphics.Color.HSVToColor(floatArrayOf((h + 40) % 360, 0.25f, 1f)), Shader.TileMode.CLAMP)
             cv.drawPaint(p); p.shader = null
             repeat(14) { p.color = android.graphics.Color.HSVToColor(150, floatArrayOf((h + r.nextInt(90)) % 360, 0.5f, 0.9f)); cv.drawCircle(r.nextInt(360).toFloat(), r.nextInt(640).toFloat(), 20f + r.nextInt(90), p) }
-            f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            val half = File(dir, "half.jpg"); half.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 88, it) }; half.renameTo(f)
         }
         flat(); solid(c); File(dir, "done1").createNewFile()
     }

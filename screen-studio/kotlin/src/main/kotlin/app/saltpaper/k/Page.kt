@@ -80,7 +80,7 @@ class Stage(private val dir: File, private val soft: Boolean = false, private va
     private class Words(val text: String, val size: Float, val weight: Int, val p: Paint, val rows: List<String>) : Kept()
     private class Star(val w: Float, val h: Float, val path: Path) : Kept()
     private class Film(val sig: Int) : Kept() { @Volatile var all: List<Bitmap> = emptyList() }
-    private class Body(val src: String, val shot: Shot) : Kept() { override fun free() = shot.close() }
+    private class Body(val src: String, val shot: Shot) : Kept() { var shown: Bitmap? = null; override fun free() = shot.close() }
 
     private val kept = HashMap<Int, Kept>()
     private val place = Place(); private val box = RectF(); private val fill = Paint(Paint.ANTI_ALIAS_FLAG); private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
@@ -124,9 +124,11 @@ class Stage(private val dir: File, private val soft: Boolean = false, private va
 
     /** The last picture had everything in it. A model that is still being read is left out. */
     var whole = true; private set
+    /** False when a moving model was not ready in time, so the last picture shows its old one again. */
+    var fresh = true; private set
 
     fun draw(c: Canvas, d: Doc, ms: Long, at: Int, eye: Eye, now: IntArray) {
-        whole = true; val s = eye.scale; c.save(); c.translate(eye.x, eye.y); c.scale(s, s)
+        whole = true; fresh = true; val s = eye.scale; c.save(); c.translate(eye.x, eye.y); c.scale(s, s)
         val a = d.bg.firstOrNull() ?: 0
         if (a ushr 24 > 0) {
             val b = d.bg.getOrElse(1) { a }; val key = Triple(a, b, d.h)
@@ -164,8 +166,8 @@ class Stage(private val dir: File, private val soft: Boolean = false, private va
             "image" -> { val f = film(l, s).all; if (f.isEmpty()) return; box.set(0f, 0f, l.w, l.h); pic.alpha = (o * 255 + 0.5f).toInt(); c.drawBitmap(f[min(l.frame(ms), f.size - 1)], null, box, pic) }
             "model" -> {
                 val m = l.model ?: return; val k = min(step(biggest(l) * s), 2048f / max(l.w, l.h)); val w = (l.w * k + 0.5f).toInt().coerceAtLeast(1); val h = (l.h * k + 0.5f).toInt().coerceAtLeast(1); val old = kept[l.id] as? Body
-                val shot = if (old != null && old.src == m.src && old.shot.w == w && old.shot.h == h) old.shot else { old?.free(); Shot(file(m.src), w, h, later).also { kept[l.id] = Body(m.src, it) } }
-                val b = shot.picture(l, at, ms, soft); if (b == null) { if (shot.wrong == null) whole = false; return }; box.set(0f, 0f, l.w, l.h); pic.alpha = (o * 255 + 0.5f).toInt(); c.drawBitmap(b, null, box, pic)
+                val body = if (old != null && old.src == m.src && old.shot.w == w && old.shot.h == h) old else { old?.free(); Body(m.src, Shot(file(m.src), w, h, later)).also { kept[l.id] = it } }; val shot = body.shot
+                val b = shot.picture(l, at, ms, soft); if (b == null) { if (shot.wrong == null) whole = false; return }; if (b === body.shown && l.moves()) fresh = false; body.shown = b; box.set(0f, 0f, l.w, l.h); pic.alpha = (o * 255 + 0.5f).toInt(); c.drawBitmap(b, null, box, pic)
             }
         }
     }

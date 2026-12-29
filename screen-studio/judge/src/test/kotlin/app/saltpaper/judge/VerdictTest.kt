@@ -8,7 +8,7 @@ import org.junit.Test
 /** Made-up numbers: only the rules are checked here, never a real speed. */
 class VerdictTest {
     private fun run(scene: String, language: String, mA: Double, late: Int, ram: Double, plugged: Boolean = false) = JSONObject().put("scene", scene).put("language", language).put("pictures", 1000 - late).put("missed", late)
-        .put("mA", mA).put("mV", 4000).put("discharging", !plugged).put("ram", ram).put("cpu", 20).put("p99", 9).put("startMs", 300).put("openMs", if (scene == "solid") 200 else -1)
+        .put("mA", mA).put("mV", 4000).put("discharging", !plugged).put("ram", ram).put("cpu", 20).put("gap99", 9).put("startMs", 300).put("openMs", if (scene == "solid") 200 else -1)
     /** [k] and [r]: battery, late pictures, memory for the pages, then the same three for drawing. */
     private fun all(k: List<Number>, r: List<Number>, plugged: Boolean = false) = Verdict(JSONArray().also { a -> for (s in Verdict.ALL) for ((n, v) in listOf("Kotlin" to k, "Rust" to r)) { val i = if (s == "scroll") 0 else 3; a.put(run(s, n, v[i].toDouble(), v[i + 1].toInt(), v[i + 2].toDouble(), plugged)) } })
 

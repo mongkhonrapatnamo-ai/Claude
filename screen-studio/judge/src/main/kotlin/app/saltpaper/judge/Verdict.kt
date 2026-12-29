@@ -31,7 +31,8 @@ class Verdict(val runs: JSONArray) {
     fun late(s: List<String> = ALL) = two(s) { val m = it.optDouble("missed"); 100 * m / (m + it.optDouble("pictures")) }
     fun ram(s: List<String> = ALL) = two(s) { it.optDouble("ram") }
     fun cpu(s: List<String> = ALL) = two(s) { it.optDouble("cpu") }
-    fun worst(s: List<String>) = two(s) { it.optDouble("p99") }
+    /** The longest waits for a new picture: only one in a hundred takes longer. */
+    fun worst(s: List<String>) = two(s) { it.optDouble("gap99") }
     fun start() = two(listOf("scroll")) { it.optDouble("startMs") }
     fun open() = two(listOf("solid")) { it.optDouble("openMs") }
 

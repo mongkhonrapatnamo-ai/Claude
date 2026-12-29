@@ -98,7 +98,9 @@ class MainActivity : Activity() {
     /** A window on this page that one of the prototypes draws into. */
     private inner class Side(val app: String, val state: TextView) : ServiceConnection, SurfaceHolder.Callback {
         val view = SurfaceView(this@MainActivity).also { it.holder.addCallback(this) }; var to: Messenger? = null; var w = 0; var h = 0; var up = false
-        private val answer = Messenger(Handler(Looper.getMainLooper()) { m -> if (m.what == 1) state.text = ""; true })
+        /** An empty window would be black: this lies in front until the first picture is there. */
+        val front = View(this@MainActivity).apply { setBackgroundColor(BACK) }
+        private val answer = Messenger(Handler(Looper.getMainLooper()) { m -> if (m.what == 1) { state.text = ""; front.visibility = View.GONE }; true })
         fun open() { if (!bindService(Intent().setClassName(app, "app.saltpaper.shell.SideService"), this, Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT)) state.text = Words["no_answer"] }
         override fun onServiceConnected(n: ComponentName, b: IBinder) { to = Messenger(b); together() }
         override fun onServiceDisconnected(n: ComponentName) { to = null; state.text = Words["no_answer"] }
@@ -117,7 +119,7 @@ class MainActivity : Activity() {
         val chips = look.row(); val all = listOf("paper", "flat", "solid"); fun fill() { chips.removeAllViews(); all.forEachIndexed { i, s -> chips.put(look.chip(Words[s], scene == s) { scene = s; fill(); together() }, 0, look.dp(36), WRAP_CONTENT, 0f, if (i > 0) look.dp(8) else 0) } }; fill(); put(chips, look.dp(16))
         val two = ArrayList<Side>(); val m = resources.displayMetrics; val w = (m.widthPixels - look.dp(52)) / 2
         put(look.row().apply { gravity = Gravity.TOP; for (a in listOf(K, R)) { val s = Side(a, look.say(Words["wait"], 13, 400, SOFT)); two += s
-            put(look.column().apply { put(look.say("${if (a == K) "K" else "R"}  ${name(a)}", 15, 600, if (a == K) SEA else CORAL)); put(FrameLayout(this@MainActivity).apply { background = look.box(BACK, 4); addView(s.view, MATCH_PARENT, MATCH_PARENT) }, look.dp(8), w * m.heightPixels / m.widthPixels); put(s.state, look.dp(8)) }, 0, WRAP_CONTENT, 0, 1f, if (a == R) look.dp(12) else 0) } }, look.dp(16))
+            put(look.column().apply { put(look.say("${if (a == K) "K" else "R"}  ${name(a)}", 15, 600, if (a == K) SEA else CORAL)); put(FrameLayout(this@MainActivity).apply { background = look.box(BACK, 4); addView(s.view, MATCH_PARENT, MATCH_PARENT); addView(s.front, MATCH_PARENT, MATCH_PARENT) }, look.dp(8), w * m.heightPixels / m.widthPixels); put(s.state, look.dp(8)) }, 0, WRAP_CONTENT, 0, 1f, if (a == R) look.dp(12) else 0) } }, look.dp(16))
         put(look.pill(Words["again"], true) { together() }, look.dp(14), look.dp(48)); put(look.say(Words["both_note"], 13.5, 400, SOFT), look.dp(12)); sides = two
     }; window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); sides.forEach { it.open() } }
 

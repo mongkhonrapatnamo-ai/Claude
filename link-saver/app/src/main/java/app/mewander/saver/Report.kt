@@ -1,8 +1,34 @@
 package app.mewander.saver
 
-/** Why a link did not work, told apart from what the engine wrote. */
-enum class Problem { Login, Expired, Kept, NoPost, NoClip, Unsupported, Offline, Robot, Refused, Gone, Drm, Space, Other;
+/** Why a link did not work, told apart from what the engines wrote. */
+enum class Problem { Login, Expired, Kept, NoPost, /** Neither a clip nor a picture. */ NoClip, Unsupported, Offline, Robot, Refused, Gone, Drm, Space, Other;
+    /** The post may hold pictures although the clip engine got nowhere with it. */
+    val worthALook get() = this !in setOf(Offline, Space, Drm, NoPost, Expired)
+
     companion object {
+        /** The same for the picture engine, gallery-dl. */
+        fun ofPictures(output: String): Problem {
+            val s = output.lines().filter { "][error]" in it || "][warning]" in it }.joinToString("\n").lowercase()
+            fun has(vararg parts: String) = parts.any { it in s }
+            return when {
+                has("no space left", "errno 28") -> Space
+                has("unsupported url") -> Unsupported
+                has("login page", "home page", "authrequired", "authentication", "authorization", "login required", "log in", "logged in", "access token", "cookies", "'401", "protected") -> Login
+                has("challenge", "captcha") -> Robot
+                has("timed out", "failed to resolve", "name resolution", "nameresolution", "newconnectionerror", "refused", "connection reset", "connection aborted", "unreachable", "max retries") -> Offline
+                has("'403", "'429", "rate limit", "too many requests") -> Refused
+                has("notfound", "'404", "'410", "not be found", "not found", "unavailable", "not available", "does not exist", "suspended") -> Gone
+                else -> Other
+            }
+        }
+
+        /** What to tell when both engines got nothing. [clips]: the word of the one for clips, null when it did find some. [signedIn]: the site was asked in the user's name. */
+        fun ofBoth(clips: Problem?, pictures: Problem, signedIn: Boolean): Problem = when {
+            clips != null && (clips != NoClip && clips != Unsupported || pictures == Unsupported) -> clips
+            signedIn && pictures in setOf(Login, Refused, Robot, Gone, Other) -> Kept
+            else -> pictures
+        }
+
         fun of(output: String): Problem {
             val all = output.lines()
             val s = all.filter { it.startsWith("ERROR") }.ifEmpty { all.takeLast(5) }.joinToString("\n").lowercase()
@@ -55,10 +81,13 @@ class Report(private val perJob: Int = 120) {
 
     companion object {
         /** Long and the same every time. The last one would show a cookie. */
-        private val noise = listOf("[debug] Command-line config", "[debug] Encodings", "[debug] Formats sorted by", "[debug] Plugin directories", "[debug] Loaded", "WARNING: skipping cookie file entry")
+        private val noise = listOf("[debug] Command-line config", "[debug] Encodings", "[debug] Formats sorted by", "[debug] Plugin directories", "[debug] Loaded", "WARNING: skipping cookie file entry",
+            "[gallery-dl][debug] Configuration Files", "[urllib3.connectionpool][debug] Resetting dropped", "[cache][debug]")
         private val secret = Regex("""(?i)(set-cookie|cookies?|authorization|bearer|sessionid|csrftoken|auth_token|ct0|visitor_?data|po_?token|password)["']?\s*[:=]""")
         private val link = Regex("""(?i)\bhttps?://[^\s"'<>]+""")
         private val home = Regex("""/data/(?:user/\d+|data)/app\.mewander\.saver""")
+        /** The picture engine names what it asked a site for, with the signature. */
+        private val asked = Regex("""("(?:GET|POST|HEAD) [^\s?"]*)\?[^\s"]*""")
         private val address = Regex("""\b(?:\d{1,3}\.){3}\d{1,3}\b""")
 
         fun clean(line: String): String {
@@ -70,7 +99,7 @@ class Report(private val perJob: Int = 120) {
                 val base = url.substringBefore('?').substringBefore('#').replace(Regex("//[^/@]*@"), "//")
                 (if (base.length > 90) base.take(90) + "..." else base) + (if (v != null) "?$v" else if ('?' in url) "?..." else "")
             }
-            return address.replace(home.replace(s, "~")) { if (it.value == "10.0.2.2") it.value else "[address]" }
+            return address.replace(home.replace(asked.replace(s, "$1?..."), "~")) { if (it.value == "10.0.2.2") it.value else "[address]" }
         }
     }
 }

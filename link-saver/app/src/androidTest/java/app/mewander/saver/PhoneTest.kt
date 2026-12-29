@@ -19,6 +19,8 @@ import java.io.File
 class PhoneTest {
     private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as SaverApp
     private val site = "http://10.0.2.2:8000"
+    /** PyPI has the picture engine that is here already. */
+    private val same = "$site/pypi/${BuildConfig.PICTURES}"
 
     // The emulator has no KVM, so everything takes very long.
     private fun wait(minutes: Int = 8, what: () -> Boolean) {
@@ -92,7 +94,7 @@ print('SOLVER', P()._run_js_runtime(P()._construct_stdin('(function(){var a=1;})
         app.queue.add(listOf("$site/slow.mp4"))
         wait { app.queue.jobs.value.single().let { it.got > 0 && it.total > 0 || it.over } }
         assertEquals(app.reportText(), Stage.Loading, app.queue.jobs.value.single().stage)
-        assertEquals(UpdateResult.Busy, app.update("$site/rel"))
+        assertEquals(UpdateResult.Busy, app.update("$site/rel", same))
         app.queue.cancel(app.queue.jobs.value.single().id)
         wait(1) { children().isEmpty() }
         assertEquals(Stage.Cancelled, app.queue.jobs.value.single().stage)
@@ -100,13 +102,64 @@ print('SOLVER', P()._run_js_runtime(P()._construct_stdin('(function(){var a=1;})
 
     @Test fun d_updateTakesOnlyAWholeEngine() {
         wait(1) { app.queue.pause { 1 } == 1 }
-        assertEquals(UpdateResult.Failed, app.update("$site/broken"))
+        assertEquals(UpdateResult.Failed, app.update("$site/broken", same))
         assertEquals(BuildConfig.ENGINE, app.engine.askVersion())
         // The server's "newest" is the old one from the library, only to see it change.
-        assertEquals(app.reportText(), UpdateResult.Updated, app.update("$site/rel"))
+        assertEquals(app.reportText(), UpdateResult.Updated, app.update("$site/rel", same))
         assertEquals("2025.11.12", app.engineVersion.value)
-        assertEquals(UpdateResult.Newest, app.update("$site/rel"))
-        assertEquals(UpdateResult.Updated, app.update("$site/new"))
+        assertEquals(UpdateResult.Newest, app.update("$site/rel", same))
+        assertEquals(UpdateResult.Updated, app.update("$site/new", same))
         assertEquals(BuildConfig.ENGINE, app.engineVersion.value)
+    }
+
+    /** The bytes of a saved file, and what the gallery says it is. */
+    private fun kind(uri: String) = app.contentResolver.getType(Uri.parse(uri)) to app.contentResolver.openInputStream(Uri.parse(uri))!!.use { it.readBytes() }
+
+    @Test fun e_picturesFromLinks() {
+        app.queue.clearFinished()
+        val links = listOf("@cat/1", "m/5.png", "page", "@cat/2", "@cat/4", "@cat/5", "empty", "private/m/7.png", "m?9").map { "$site/$it" }
+        assertEquals(links.size, app.queue.add(links))
+        val seen = HashSet<Pair<Long, Long>>()
+        wait(15) { app.queue.jobs.value.first().let { if (it.stage == Stage.Pictures) seen += it.got to it.total }; app.queue.jobs.value.all { it.over } }
+        android.util.Log.i("PhoneTest", app.reportText())
+        val jobs = app.queue.jobs.value
+        assertEquals(app.reportText(), listOf("Done 3", "Done 1", "Done 1", "NoClip", "Login", "Gone", "Unsupported", "Login", "Done 1"),
+            jobs.map { if (it.stage == Stage.Done) "Done ${it.saved.size}" else "${it.problem}" })
+        assertEquals("แมวสามสี & ลูกบอล", jobs[0].title)
+        assertTrue("$seen", seen.any { it.second == 3L })
+        // Each is the site's own file, byte for byte.
+        fun there(path: String) = java.net.URL("$site/$path").readBytes()
+        for ((uri, path) in jobs[0].saved.zip(listOf("m/11.png", "m/12.png", "m/14.png")) + (jobs[1].saved[0] to "m/5.png") + (jobs[2].saved[0] to "m/5.png") + (jobs[8].saved[0] to "m?9")) kind(uri).let { (type, bytes) ->
+            assertEquals("image/png", type); assertArrayEquals(path, there(path), bytes)
+        }
+        assertTrue(File(app.noBackupFilesDir, "work").list()!!.isEmpty())
+    }
+
+    @Test fun f_manyPicturesStopSomewhere() {
+        app.queue.clearFinished()
+        app.queue.add(listOf("$site/@cat/3"))
+        wait(15) { app.queue.jobs.value.single().over }
+        assertEquals(app.reportText(), Pictures.MOST, app.queue.jobs.value.single().saved.size)
+    }
+
+    @Test fun g_cancelStopsThePictures() {
+        app.queue.clearFinished()
+        app.queue.add(listOf("$site/@cat/6"))
+        wait { app.queue.jobs.value.single().let { it.stage == Stage.Pictures && it.got > 0 || it.over } }
+        assertEquals(app.reportText(), Stage.Pictures, app.queue.jobs.value.single().stage)
+        app.queue.cancel(app.queue.jobs.value.single().id)
+        wait(1) { children().isEmpty() }
+        wait(1) { File(app.noBackupFilesDir, "work").list()!!.isEmpty() }
+        assertEquals(Stage.Cancelled to 0, app.queue.jobs.value.single().let { it.stage to it.saved.size })
+    }
+
+    @Test fun h_thePictureEngineIsUpdatedToo() {
+        wait(1) { app.queue.pause { 1 } == 1 }
+        assertEquals(BuildConfig.PICTURES, app.picturesVersion.value)
+        assertEquals(UpdateResult.Failed, app.update("$site/new", "$site/pypi/9.9.9"))
+        assertEquals(BuildConfig.PICTURES, app.picturesVersion.value)
+        app.getSharedPreferences("engine", 0).edit().putString("pictures", "1.0.0").commit()
+        assertEquals(app.reportText(), UpdateResult.Updated, app.update("$site/new", same))
+        assertEquals(BuildConfig.PICTURES, app.picturesVersion.value)
     }
 }

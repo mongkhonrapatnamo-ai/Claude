@@ -28,10 +28,13 @@ enum class UpdateResult { Updated, Newest, Busy, Failed }
 
 class SaverApp : Application() {
     val engine by lazy { Engine(this) }
+    val pictures by lazy { Pictures(this, engine) }
+    private val web = Web()
     val report = Report()
     val queue = JobQueue(3, ::work)
     val engineState = MutableStateFlow(EngineState.Preparing)
     val engineVersion = MutableStateFlow("")
+    val picturesVersion = MutableStateFlow("")
     val thai = MutableStateFlow(false)
     val anyApp = MutableStateFlow(false)
     /** The names of the sites where the user is signed in. */
@@ -44,6 +47,7 @@ class SaverApp : Application() {
         thai.value = prefs.getBoolean("thai", false)
         anyApp.value = prefs.getBoolean("anyApp", false)
         engineVersion.value = engine.version
+        picturesVersion.value = pictures.version
         lookAtAccounts()
         // The queue waits until the engine is unpacked.
         thread(name = "prepare") {
@@ -59,6 +63,9 @@ class SaverApp : Application() {
                     engineState.value = EngineState.Broken
                 }
             }
+            // Clips can come in the meantime. A link with pictures waits for this by itself.
+            try { pictures.prepare() } catch (e: Exception) { report.add("engine", e.stackTraceToString().take(1500)) }
+            picturesVersion.value = pictures.version
         }
         CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
             queue.jobs.map { all -> all.any { !it.over } }.distinctUntilChanged().collect { busy ->
@@ -76,40 +83,89 @@ class SaverApp : Application() {
     fun lookAtAccounts() { signedIn.value = Account.all.filter { it.signedIn(this) }.map { it.name }.toSet() }
     fun leave(a: Account) { a.leave(this); lookAtAccounts() }
 
-    /** Tries as a stranger first, so that an account is used only for what needs it. */
+    /** One link on its way: where it leads to, and in whose name the sites are asked. */
+    private class Way(val job: Job, val link: String, val folder: File, val note: (String) -> Unit, val account: Account?, var pass: Pass?)
+
+    /** First the clips, then the pictures. */
     private fun fetch(job: Job, key: String, folder: File, wish: Wish): List<File> {
-        val link = try { Links.opened(job.link, engine::next) } catch (e: IOException) { report.add(key, e.toString()); throw Trouble(Problem.Offline) }
-        if (link != job.link) report.add(key, "leads to $link")
+        val note = { s: String -> report.add(key, s) }
+        val link = try { Links.opened(job.link, engine::next) } catch (e: IOException) { note(e.toString()); throw Trouble(Problem.Offline) }
+        if (link != job.link) note("leads to $link")
         if (Links.noPost(link)) throw Trouble(Problem.NoPost)
+        if (Links.picture(link)) {
+            queue.change(job.id) { it.copy(stage = Stage.Pictures) }
+            web.picture(link, folder, { queue.cancelled(job.id) }, note)?.let { return listOf(it) }
+            queue.change(job.id) { it.copy(stage = Stage.Looking) }
+        }
         val account = Account.of(link)
-        var pass = if (job.shut) account?.pass(this) else null
+        val way = Way(job, link, folder, note, account, if (job.shut) account?.pass(this) else null)
+        val clips = try { clips(way, wish) } catch (e: Trouble) {
+            if (queue.cancelled(job.id) || !e.problem.worthALook) throw e
+            note("no clip (${e.problem}), looking for pictures")
+            return pictures(way, e.problem)
+        }
+        if (Links.mixed(link)) try { return clips + pictures(way, null) } catch (e: Exception) { note("no pictures beside it ($e)") }
+        return clips
+    }
+
+    /** Tries as a stranger first, so that an account is used only for what needs it. */
+    private fun clips(way: Way, wish: Wish): List<File> {
+        val (job, account) = way.job to way.account
         var round = 1
         while (true) {
             try {
-                return engine.download(link, folder, wish, pass,
+                return engine.download(way.link, way.folder, wish, way.pass,
                     started = { p -> queue.onCancel(job.id) { engine.stop(p) } },
                     tell = { s -> queue.change(job.id) { it.copy(stage = s.stage, title = s.title ?: it.title, detail = s.detail ?: it.detail, got = s.got, total = s.total, speed = s.speed) } },
-                    note = { report.add(key, it) })
+                    note = way.note)
             } catch (e: Trouble) {
                 if (queue.cancelled(job.id)) throw e
-                when (Then.after(e.problem, account != null, account?.signedIn(this) == true, pass != null, round++)) {
+                when (Then.after(e.problem, account != null, account?.signedIn(this) == true, way.pass != null, round++)) {
                     Then.Stop -> throw e
                     Then.AskToSignIn -> throw Trouble(Problem.Login)
                     // Unless the user signed in anew in the meantime.
-                    Then.AskAgain -> { if (account?.pass(this)?.cookies == pass?.cookies) account?.let(::leave); throw Trouble(Problem.Expired) }
+                    Then.AskAgain -> { if (account?.pass(this)?.cookies == way.pass?.cookies) account?.let(::leave); throw Trouble(Problem.Expired) }
                     Then.GiveUp -> {
                         // Some sites do not take a phone's browser for this, so once more under the engine's own name.
-                        pass = Pass(pass?.takeIf { it.browser != null }?.cookies ?: throw Trouble(Problem.Kept), null)
-                        report.add(key, "once more, signed in, under the engine's own name")
+                        way.pass = Pass(way.pass?.takeIf { it.browser != null }?.cookies ?: throw Trouble(Problem.Kept), null)
+                        way.note("once more, signed in, under the engine's own name")
                     }
-                    Then.TrySignedIn -> { pass = account?.pass(this) ?: throw Trouble(Problem.Login); report.add(key, "once more, signed in to ${account.name}") }
-                    Then.TryAgain -> { report.add(key, "once more in a moment"); Thread.sleep(2500) }
+                    Then.TrySignedIn -> { way.pass = account?.pass(this) ?: throw Trouble(Problem.Login); way.note("once more, signed in to ${account.name}") }
+                    Then.TryAgain -> { way.note("once more in a moment"); Thread.sleep(2500) }
                 }
                 if (queue.cancelled(job.id)) throw e
-                folder.listFiles()?.forEach { it.delete() }
+                way.folder.listFiles()?.forEach { it.delete() }
                 queue.change(job.id) { it.copy(stage = Stage.Looking, detail = "", got = 0, total = 0, speed = 0) }
             }
         }
+    }
+
+    /** [clips]: what the clip engine said when it found none; null when there are some already. */
+    private fun pictures(way: Way, clips: Problem?): List<File> {
+        val job = way.job
+        val pass = way.pass ?: way.account?.pass(this)?.takeIf { way.account.closed }
+        if (way.account?.closed == true && pass == null) throw Trouble(if (clips == null || clips == Problem.NoClip || clips == Problem.Unsupported) Problem.Login else clips)
+        queue.change(job.id) { it.copy(stage = Stage.Looking, got = 0, total = 0, speed = 0) }
+        try {
+            pictures.prepare()
+            return pictures.download(way.link, way.folder, pass,
+                started = { p -> queue.onCancel(job.id) { engine.stop(p) } },
+                tell = { s -> queue.change(job.id) { it.copy(stage = s.stage, title = it.title ?: s.title, got = s.got, total = s.total) } },
+                note = way.note)
+        } catch (e: Trouble) {
+            if (queue.cancelled(job.id)) throw e
+            // Neither engine knows the site: the page itself says which picture stands for it.
+            if (e.problem == Problem.Unsupported && clips == Problem.Unsupported) page(way)?.let { return listOf(it) }
+            throw Trouble(Problem.ofBoth(clips, e.problem, pass != null))
+        }
+    }
+
+    private fun page(way: Way): File? {
+        val stopped = { queue.cancelled(way.job.id) }
+        val at = try { web.main(way.link) } catch (e: IOException) { way.note("the page: $e"); null } ?: return null
+        way.note("the page's main picture: $at")
+        queue.change(way.job.id) { it.copy(stage = Stage.Pictures) }
+        return web.picture(at, way.folder, stopped, way.note)
     }
 
     private fun work(job: Job) {
@@ -119,7 +175,7 @@ class SaverApp : Application() {
         val folder = File(workDir, job.id.toString()).apply { mkdirs() }
         val from = System.currentTimeMillis()
         try {
-            for (f in fetch(job, key, folder, wish)) {
+            for (f in fetch(job, key, folder, wish).map(Gallery::named)) {
                 queue.change(job.id) { it.copy(stage = Stage.Saving) }
                 val uri = Gallery.save(this, f) { queue.cancelled(job.id) } ?: break
                 queue.change(job.id) { it.copy(saved = it.saved + uri.toString()) }
@@ -138,26 +194,30 @@ class SaverApp : Application() {
     }
 
     /** Call it from a thread of its own. */
-    fun update(from: String = Engine.RELEASE): UpdateResult {
-        report.begin("update", "update of the engine")
+    fun update(from: String = Engine.RELEASE, picturesFrom: String = Pictures.RELEASE): UpdateResult {
+        report.begin("update", "update of the engines")
         return queue.pause {
             engineState.value = EngineState.Updating
-            try {
-                val old = engine.version
-                val new = engine.update(from)
-                report.add("update", if (new) "$old -> ${engine.version}" else "$old is the newest")
+            fun one(name: String, version: () -> String, update: () -> Boolean) = try {
+                val old = version(); val new = update()
+                report.add("update", "$name " + if (new) "$old -> ${version()}" else "$old is the newest")
                 if (new) UpdateResult.Updated else UpdateResult.Newest
             } catch (e: Exception) {
-                report.add("update", e.toString())
+                report.add("update", "$name $e")
                 UpdateResult.Failed
+            }
+            try {
+                val both = listOf(one("yt-dlp", engine::version) { engine.update(from) }, one("gallery-dl", pictures::version) { pictures.update(picturesFrom) })
+                both.find { it == UpdateResult.Updated } ?: both.find { it == UpdateResult.Failed } ?: UpdateResult.Newest
             } finally {
                 engineVersion.value = engine.version
+                picturesVersion.value = pictures.version
                 engineState.value = if (engine.program.exists()) EngineState.Ready else EngineState.Broken
             }
         } ?: UpdateResult.Busy
     }
 
-    fun reportText() = report.text("Link Saver ${BuildConfig.VERSION_NAME}, engine ${engineVersion.value} (${engineState.value}), " +
+    fun reportText() = report.text("Link Saver ${BuildConfig.VERSION_NAME}, yt-dlp ${engineVersion.value} (${engineState.value}), gallery-dl ${picturesVersion.value}, " +
         "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, ${Build.SUPPORTED_ABIS.firstOrNull()}")
 }
 

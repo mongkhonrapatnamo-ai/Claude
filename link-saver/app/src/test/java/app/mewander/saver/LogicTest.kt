@@ -1,10 +1,19 @@
 package app.mewander.saver
 
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class LinksTest {
     @Test fun manyInOneText() = assertEquals(
@@ -21,7 +30,178 @@ class LinksTest {
 
     @Test fun withoutHttp() = assertEquals(listOf("https://youtu.be/abc", "https://www.x.com/a/status/1"), Links.find("youtu.be/abc, www.x.com/a/status/1"))
     @Test fun keepsBrackets() = assertEquals(listOf("https://a.com/x_(1)"), Links.find("(https://a.com/x_(1))"))
+    @Test fun morePictureSites() = assertEquals(listOf("https://www.threads.com/@a/post/1", "https://pin.it/2ab", "https://bsky.app/profile/a/post/3", "https://redd.it/4c"),
+        Links.find("www.threads.com/@a/post/1 pin.it/2ab bsky.app/profile/a/post/3 redd.it/4c"))
+
+    @Test fun namesOfSites() = assertEquals(listOf("Pinterest", "Pinterest", "Pinterest", "Threads", "Reddit", "Bluesky", "notpinterest.com", "pinterest.evil.com"), listOf("https://www.pinterest.com/pin/1/", "https://pin.it/a",
+        "https://www.pinterest.co.uk/pin/1/", "https://www.threads.net/@a/post/1", "https://www.reddit.com/r/a/comments/1/", "https://bsky.app/profile/a", "https://notpinterest.com/a", "https://pinterest.evil.com/a").map(Links::site))
+
+    /** Pasted one after the other: each on a line of its own, none twice. */
+    @Test fun comeTogetherInTheBox() {
+        val one = Links.added("", "ดูนี่ https://youtu.be/dQw4w9WgXcQ?si=abc")!!
+        assertEquals("https://youtu.be/dQw4w9WgXcQ", one)
+        val three = Links.added(one, "https://x.com/a/status/12?s=20 https://www.youtube.com/watch?v=dQw4w9WgXcQ https://a.com/1.jpg")!!
+        assertEquals("https://youtu.be/dQw4w9WgXcQ\nhttps://x.com/a/status/12\nhttps://a.com/1.jpg", three)
+        assertEquals(3, Links.find(three).size)
+        assertEquals("สองอันนี้ $one\nhttps://a.com/2", Links.added("สองอันนี้ $one \n", "https://a.com/2"))
+        for (nothingNew in listOf("", "สวัสดี", "https://twitter.com/a/status/12")) assertNull(nothingNew, Links.added(three, nothingNew))
+    }
+
     @Test fun nothing() { assertTrue(Links.find("สวัสดี http:// a.b netflix.com/ -v --exec").isEmpty()) }
+}
+
+class PictureLinksTest {
+    @Test fun knowsAPictureByItsName() {
+        for (l in listOf("https://a.com/x/cat.JPG", "https://a.com/cat.png?w=200", "https://a.com/cat.webp#top", "https://a.com/i?id=4&format=jpg", "https://pbs.twimg.com/media/Ab_1-c?format=jpg&name=small",
+            "https://pbs.twimg.com/media/Abc.jpg:large", "https://lh3.googleusercontent.com/abc-d=w1080-h720", "https://scontent.example.net/v/t1/1_2_n.heic?stp=dst&oh=1")) assertTrue(l, Links.picture(l))
+        for (l in listOf("https://a.com/cat", "https://a.com/?q=cat.jpg", "https://a.com/jpg/", "https://a.com/cat.jpg/more", "https://a.com/v.mp4", "https://x.com/a/status/12/photo/1", "https://a.com/?reformat=jpg"))
+            assertFalse(l, Links.picture(l))
+    }
+
+    @Test fun fullSizeFirst() {
+        fun first(l: String) = Links.largest(l).also { assertEquals(l, it.last()) }.first()
+        assertEquals("https://pbs.twimg.com/media/Ab_1-c?format=png&name=orig", first("https://pbs.twimg.com/media/Ab_1-c?format=png&name=small"))
+        assertEquals("https://pbs.twimg.com/media/Abc?format=jpg&name=orig", first("https://pbs.twimg.com/media/Abc.jpg:large"))
+        assertEquals("https://i.pinimg.com/originals/ab/cd/ef/abcdef.jpg", first("https://i.pinimg.com/736x/ab/cd/ef/abcdef.jpg"))
+        assertEquals("https://i.redd.it/abc123.jpeg", first("https://preview.redd.it/a-cat-on-a-roof-v0-abc123.jpeg?width=640&auto=webp&s=1"))
+        assertEquals("https://lh3.googleusercontent.com/abc-d=s0", first("https://lh3.googleusercontent.com/abc-d=w1080-h720-k-no"))
+        assertEquals(listOf("https://a.com/cat.jpg?w=200"), Links.largest("https://a.com/cat.jpg?w=200"))
+        assertEquals(1, Links.largest("https://pbs.twimg.com/profile_images/1/a.jpg").size)
+        assertEquals(1, Links.largest("https://pbs.twimg.com/media/Abc?format=jpg&name=orig").size)
+    }
+
+    @Test fun postsWithBoth() {
+        for (l in listOf("https://www.instagram.com/p/Abc/", "https://x.com/a/status/12", "https://www.facebook.com/a/posts/12", "https://a.tumblr.com/post/12")) assertTrue(l, Links.mixed(l))
+        for (l in listOf("https://www.instagram.com/reel/Abc/", "https://x.com/a/status/12/video/1", "https://www.facebook.com/reel/12", "https://youtu.be/abc", "https://notx.com/a/status/1")) assertFalse(l, Links.mixed(l))
+    }
+
+    @Test fun facebookShareLinks() {
+        val share = "https://www.facebook.com/share/p/1AbCdEf/"
+        val post = "https://www.facebook.com/someone/posts/pfbid0abc"
+        assertEquals(post, Links.opened(share) { "$post/?rdid=xyz&share_url=https%3A%2F%2Fwww.facebook.com%2Fshare%2Fp%2F1AbCdEf%2F".replace("pfbid0abc/", "pfbid0abc") })
+        assertEquals("https://www.facebook.com/photo/?fbid=1&set=a.2", Links.opened(share) { "/photo/?fbid=1&set=a.2" })
+        assertEquals("https://www.facebook.com/reel/12/", Links.opened("https://www.facebook.com/share/r/1Ab/") { "https://www.facebook.com/reel/12/?rdid=1" })
+        assertEquals(post, Links.opened(share) { "https://www.facebook.com/login/?next=https%3A%2F%2Fwww.facebook.com%2Fsomeone%2Fposts%2Fpfbid0abc" })
+        assertEquals(share, Links.opened(share) { null }); assertEquals(share, Links.opened(share) { "https://evil.com/a/posts/1" })
+        assertFalse(Links.noPost(share))
+    }
+}
+
+class WebTest {
+    private fun bytes(vararg b: Int) = ByteArray(40).also { for ((i, x) in b.withIndex()) it[i] = x.toByte() }
+    private val jpg = bytes(255, 216, 255, 224)
+
+    @Test fun tellsPicturesByTheirFirstBytes() {
+        fun kind(s: String) = s.toByteArray(Charsets.ISO_8859_1).let { Web.kind(it, it.size) }
+        assertEquals(listOf("jpg", "png", "gif", "webp", "avif", "heic"), listOf("\u00ff\u00d8\u00ff\u00e0", "\u0089PNG\r\n", "GIF89a", "RIFF\u0001\u0002\u0003\u0004WEBPVP8 ", "\u0000\u0000\u0000\u0020ftypavif", "\u0000\u0000\u0000\u0018ftypheic").map(::kind))
+        for (s in listOf("", "<!DOCTYPE html><title>JPG</title>", "RIFF1234WAVE", "\u0000\u0000\u0000\u0020ftypisom", "\u00ff\u00d8")) assertNull(kind(s))
+    }
+
+    @Test fun namesForFiles() {
+        assertEquals("cat.jpg", Web.name("https://a.com/x/cat.png?w=1", "jpg"))
+        assertEquals("Ab_1.png", Web.name("https://pbs.twimg.com/media/Ab_1?format=png&name=orig", "png"))
+        assertEquals("แมว 1.jpg", Web.name("https://a.com/%E0%B9%81%E0%B8%A1%E0%B8%A7%201.jpeg", "jpg"))
+        assertEquals("a_b_c+d.webp", Web.name("https://a.com/a%2Fb%3Ac+d", "webp"))
+        assertEquals("picture.gif", Web.name("https://a.com/?id=4", "gif"))
+        assertTrue(Web.name("https://a.com/" + "x".repeat(500), "jpg").length < 90)
+    }
+
+    @Test fun aPictureWithAWrongNameGetsARightOne() {
+        val folder = Files.createTempDirectory("names").toFile()
+        try {
+            fun after(name: String, bytes: ByteArray) = Gallery.named(File(folder, name).apply { writeBytes(bytes) }).also { assertArrayEquals(bytes, it.readBytes()) }.name
+            assertEquals("cat [a].jpg", after("cat [a].unknown_video", jpg)); assertEquals("cat.jpg", after("cat.mp4", jpg)); assertEquals("cat.jpeg", after("cat.jpeg", jpg))
+            assertEquals("a.cat with a hat.jpg", after("a.cat with a hat", jpg)); assertEquals("clip.mp4", after("clip.mp4", "\u0000\u0000\u0000 ftypisom".toByteArray())); assertEquals("none.mp4", after("none.mp4", ByteArray(0)))
+        } finally { folder.deleteRecursively() }
+    }
+
+    @Test fun mainPictureOfAPage() {
+        fun main(html: String) = Web.main(html, "https://a.com/post/1")
+        assertEquals("https://a.com/i/1.jpg?a=1&b=2", main("""<head><meta content='/i/1.jpg?a=1&amp;b=2' property=og:image><meta name="twitter:image" content="https://b.com/2.jpg">"""))
+        assertEquals("https://b.com/2.jpg", main("""<META NAME="twitter:image" CONTENT="https://b.com/2.jpg"/>"""))
+        assertEquals("https://a.com/post/3.jpg", main("""<link rel="image_src" href="3.jpg">"""))
+        assertEquals("https://a.com/first.jpg", main("""<meta property="og:image" content="/first.jpg"><meta property="og:image" content="/second.jpg">"""))
+        assertEquals("https://a.com/a%20b.jpg", main("""<meta property="og:image" content="/a b.jpg">"""))
+        for (s in listOf("<title>x</title>", """<meta property="og:image" content="">""", """<meta property="og:image" content="data:image/png;base64,AA">""", """<p>og:image content="/x.jpg"</p>""")) assertNull(s, main(s))
+    }
+
+    @Test fun wordsWithoutTheMarksOfAPage() {
+        assertEquals("a & b <c> \"d\" 'e' ก 😀 &unknown; &#0;x", Web.plain("a &amp; b &lt;c&gt; &quot;d&quot; &#39;e&#x27; &#3585; &#128512; &unknown; &#0;x").replace("\u0000", "&#0;"))
+        assertEquals("แมวสามสี & ลูกบอล", PictureLines.first("<p>แมวสามสี &amp; ลูกบอล</p>\nบรรทัดสอง"))
+        assertEquals("สอง", PictureLines.first("<p> </p><br/>สอง")); assertNull(PictureLines.first(" <p></p> "))
+    }
+
+    private class Page(val code: Int, val body: ByteArray, val to: String? = null)
+    private class Asked(url: URL, private val page: Page) : HttpURLConnection(url) {
+        override fun connect() {}
+        override fun disconnect() {}
+        override fun usingProxy() = false
+        override fun getResponseCode() = page.code
+        override fun getHeaderField(name: String?) = if (name == "Location") page.to else null
+        override fun getInputStream() = page.body.inputStream()
+    }
+
+    /** A little site that is not there. */
+    private fun site(test: (String, File, Web) -> Unit) {
+        val pages = mapOf("/cat.png" to Page(200, jpg + ByteArray(200_000)), "/go" to Page(302, ByteArray(0), "/cat.png"), "/round" to Page(302, ByteArray(0), "/round"), "/none.jpg" to Page(404, ByteArray(0)),
+            "/page.jpg" to Page(200, "<html><meta property='og:image' content='/go'>".toByteArray()))
+        val folder = Files.createTempDirectory("web").toFile()
+        try { test("https://a.com", folder, Web { Asked(it, pages.getValue(it.path)) }) } finally { folder.deleteRecursively() }
+    }
+
+    @Test fun loadsAPicture() = site { at, folder, web ->
+        val notes = ArrayList<String>()
+        val f = web.picture("$at/go", folder, { false }, notes::add)!!
+        // The site calls it png, but it is a jpg.
+        assertEquals("cat.jpg", f.name); assertEquals(200_040L, f.length()); assertTrue(notes.isEmpty())
+        assertNull(web.picture("$at/page.jpg", folder, { false }, notes::add)); assertNull(web.picture("$at/round", folder, { false }, notes::add)); assertTrue(notes.isEmpty())
+        assertNull(web.picture("$at/none.jpg", folder, { false }, notes::add)); assertTrue(notes.toString(), "404" in notes.single())
+        assertNull(web.picture("$at/cat.png", folder, { true }, notes::add))
+        assertEquals("$at/go", web.main("$at/page.jpg")); assertEquals("$at/cat.png", web.main("$at/go"))
+        assertThrows(IOException::class.java) { web.main("$at/none.jpg") }
+    }
+}
+
+class PicturesTest {
+    @Test fun versionsAreNumbers() {
+        assertTrue(Pictures.newer("1.32.23", "1.32.9")); assertTrue(Pictures.newer("1.33", "1.32.23")); assertTrue(Pictures.newer("2.0.0", "1.99.9"))
+        for ((a, b) in listOf("1.32.23" to "1.32.23", "1.32.9" to "1.32.23", "1.32" to "1.32.0", "1.32.23-dev" to "1.32.23")) assertFalse("$a $b", Pictures.newer(a, b))
+    }
+
+    private fun zip(vararg files: Pair<String, String>) = ByteArrayOutputStream().also { o -> ZipOutputStream(o).use { z -> for ((n, t) in files) { z.putNextEntry(ZipEntry(n)); z.write(t.toByteArray()); z.closeEntry() } } }.toByteArray().inputStream()
+
+    @Test fun unpacksOnlyWhereItShould() {
+        val to = Files.createTempDirectory("wheel").toFile()
+        try {
+            Pictures.unpack(zip("a/__init__.py" to "1", "a/b/" to "", "a/b/c.py" to "2"), File(to, "x"))
+            assertEquals("2", File(to, "x/a/b/c.py").readText())
+            assertThrows(IllegalStateException::class.java) { Pictures.unpack(zip("../evil.py" to "1"), File(to, "y")) }
+            assertThrows(IllegalStateException::class.java) { Pictures.unpack(zip("../yy/evil.py" to "1"), File(to, "y")) }
+            assertFalse(File(to, "evil.py").exists() || File(to, "yy").exists())
+        } finally { to.deleteRecursively() }
+    }
+
+    @Test fun signedInOnlyWhenAsked() {
+        fun how(p: Pass?) = JSONObject(Pictures.settings(File("/x/y"), p, File("/x/cookies.txt")).toString()).getJSONObject("extractor")
+        val stranger = how(null)
+        assertFalse(stranger.has("cookies") || stranger.has("user-agent")); assertEquals("/x/y", stranger.getString("base-directory")); assertEquals("1-60", stranger.getString("file-range"))
+        assertEquals("/x/cookies.txt" to "Phone", how(Pass("c", "Phone")).let { it.getString("cookies") to it.getString("user-agent") })
+        assertFalse(how(Pass("c", null)).has("user-agent"))
+        // The one for plain links to files takes everything, so it has to come last.
+        val sites = stranger.getJSONArray("modules"); assertEquals("directlink", sites.getString(sites.length() - 1))
+    }
+
+    @Test fun countsThePictures() {
+        val r = PictureLines("/w/7/pictures")
+        assertNull(r.read("[gallery-dl][debug] Version 1.32.23"))
+        assertEquals(Step(Stage.Pictures, "แมวสามสี & ลูกบอล"), r.read("""@T "<p>แมวสามสี &amp; ลูกบอล</p>\nบรรทัดสอง""" + "\""))
+        assertEquals(3L to 0L, r.read("@N 1/3")!!.let { it.total to it.got })
+        assertEquals(1L, r.read("/w/7/pictures/mastodon_1_01.png")!!.got)
+        assertEquals(60L, r.read("@N 2/200")!!.total); assertEquals(0L, r.read("@N 3/0")!!.total)
+        assertEquals("แมวสามสี & ลูกบอล", r.read("@T \"another\"")!!.title)
+        assertEquals(listOf("/w/7/pictures/mastodon_1_01.png"), r.files); assertTrue("Version" in r.said && "@" !in r.said)
+        for (odd in listOf("@T ", "@T null", "@T {\"a\":1}", "@T \"\"")) assertNull(odd, PictureLines("/w").read(odd)!!.title)
+    }
 }
 
 class InstagramTest {
@@ -144,6 +324,37 @@ class QueueTest {
 }
 
 class ReportTest {
+    /** Lines of gallery-dl 1.32. */
+    @Test fun tellsPictureProblemsApart() {
+        fun p(vararg s: String) = Problem.ofPictures("[gallery-dl][debug] Version 1.32.23\n[urllib3.connectionpool][debug] https://a.com:443 \"GET /login HTTP/1.1\" 404 None\n" + s.joinToString("\n"))
+        assertEquals(Problem.Unsupported, p("[gallery-dl][error] Unsupported URL 'https://a.com/login'"))
+        assertEquals(Problem.Login, p("[instagram][error] HTTP redirect to login page (https://www.instagram.com/accounts/login/)"))
+        assertEquals(Problem.Login, p("[mastodon][error] Invalid or missing access token."))
+        assertEquals(Problem.Login, p("[twitter][error] AuthRequired: authenticated cookies needed to access this timeline"))
+        assertEquals(Problem.Robot, p("[instagram][error] HTTP redirect to challenge page (https://www.instagram.com/challenge/)"))
+        assertEquals(Problem.Gone, p("[mastodon][error] NotFoundError: Requested post could not be found"))
+        assertEquals(Problem.Gone, p("[tumblr][error] HttpError: '404 Not Found' for 'https://a.tumblr.com/post/1'"))
+        assertEquals(Problem.Refused, p("[pinterest][error] HttpError: '403 Forbidden' for 'https://www.pinterest.com/resource/'"))
+        assertEquals(Problem.Offline, p("[flickr][warning] HTTPSConnectionPool(host='www.flickr.com', port=443): Max retries exceeded (Caused by NameResolutionError(\"Failed to resolve 'www.flickr.com'\"))"))
+        assertEquals(Problem.Space, p("[download][error] Failed to download a.jpg", "[mastodon][error] OSError: [Errno 28] No space left on device"))
+        assertEquals(Problem.Other, p("[x][error] KeyError: 'media'")); assertEquals(Problem.Other, p())
+    }
+
+    @Test fun theWordOfBothEngines() {
+        // The picture engine does not know the site: what the other said counts.
+        assertEquals(Problem.Gone, Problem.ofBoth(Problem.Gone, Problem.Unsupported, false)); assertEquals(Problem.NoClip, Problem.ofBoth(Problem.NoClip, Problem.Unsupported, false))
+        // Only words in that post.
+        for (p in listOf(Problem.NoClip, Problem.Unsupported)) assertEquals(Problem.NoClip, Problem.ofBoth(p, Problem.NoClip, false))
+        assertEquals(Problem.Robot, Problem.ofBoth(Problem.Robot, Problem.Offline, false))
+        // A post without a clip that is not for strangers.
+        assertEquals(Problem.Login, Problem.ofBoth(Problem.NoClip, Problem.Login, false)); assertEquals(Problem.Refused, Problem.ofBoth(Problem.Unsupported, Problem.Refused, false))
+        assertEquals(Problem.Kept, Problem.ofBoth(Problem.NoClip, Problem.Login, true)); assertEquals(Problem.Offline, Problem.ofBoth(Problem.NoClip, Problem.Offline, true))
+        assertEquals(setOf(Problem.Offline, Problem.Space, Problem.Drm, Problem.NoPost, Problem.Expired), Problem.entries.filter { !it.worthALook }.toSet())
+    }
+
+    @Test fun hidesWhatThePictureEngineAsksFor() = assertEquals("[urllib3.connectionpool][debug] https://i.example.net:443 \"GET /v/1_n.jpg?... HTTP/1.1\" 200 5121",
+        Report.clean("[urllib3.connectionpool][debug] https://i.example.net:443 \"GET /v/1_n.jpg?stp=dst&oh=SECRET&oe=1 HTTP/1.1\" 200 5121"))
+
     @Test fun hidesPrivateThings() {
         assertFalse("SECRET" in Report.clean("Cookie: sessionid=SECRET"))
         assertFalse("SECRET" in Report.clean("{'auth_token': 'SECRET'}"))

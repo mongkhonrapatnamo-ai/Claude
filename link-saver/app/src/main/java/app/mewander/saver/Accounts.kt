@@ -10,7 +10,7 @@ class Pass(val cookies: String, val browser: String?)
  * A site that shows some of its posts only to those who are signed in. Signing in happens on the site's own page ([SignIn]). The app does not see the
  * password; it keeps the cookies that the site gave, on this phone, and hands them to the engine only for a link of this site that did not work without.
  */
-class Account(val name: String, private val host: String, val door: String, private val proof: List<String>) {
+class Account(val name: String, private val host: String, val door: String, private val proof: List<String>, /** Pictures only for those who are signed in: strangers do not ask. */ val closed: Boolean) {
     fun covers(link: String) = Links.host(link).let { it == host || it.endsWith(".$host") }
 
     private fun file(c: Context) = File(File(c.noBackupFilesDir, "accounts").apply { mkdirs() }, "$host.txt")
@@ -31,9 +31,9 @@ class Account(val name: String, private val host: String, val door: String, priv
         private const val AS = "# as "
 
         val all = listOfNotNull(
-            Account("Instagram", "instagram.com", "https://www.instagram.com/accounts/login/", listOf("sessionid", "ds_user_id")),
+            Account("Instagram", "instagram.com", "https://www.instagram.com/accounts/login/", listOf("sessionid", "ds_user_id"), closed = true),
             // tools/pretend_server.py
-            if (BuildConfig.DEBUG) Account("Pretend", "10.0.2.2", "http://10.0.2.2:8000/login", listOf("sessionid")) else null)
+            if (BuildConfig.DEBUG) Account("Pretend", "10.0.2.2", "http://10.0.2.2:8000/login", listOf("sessionid"), closed = true) else null)
 
         fun of(link: String) = all.find { it.covers(link) }
 

@@ -37,6 +37,7 @@ class Engine(private val app: Context) {
         ready = true
     }
 
+    /** Starts a program written in Python. */
     fun python(args: List<String>, more: Map<String, String> = emptyMap()): Process {
         prepare()
         return ProcessBuilder(listOf(File(bin, "libpython.so").path) + args).redirectErrorStream(true).apply {

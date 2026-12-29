@@ -12,11 +12,21 @@ import java.io.File
 object Gallery {
     private val types = mapOf(
         "mp4" to "video/mp4", "m4v" to "video/mp4", "mov" to "video/quicktime", "webm" to "video/webm", "mkv" to "video/x-matroska", "3gp" to "video/3gpp", "ts" to "video/mp2ts",
-        "jpg" to "image/jpeg", "jpeg" to "image/jpeg", "png" to "image/png", "webp" to "image/webp", "gif" to "image/gif",
+        "jpg" to "image/jpeg", "jpeg" to "image/jpeg", "jpe" to "image/jpeg", "jfif" to "image/jpeg", "png" to "image/png", "webp" to "image/webp", "gif" to "image/gif",
+        "avif" to "image/avif", "heic" to "image/heic", "heif" to "image/heif", "bmp" to "image/bmp", "svg" to "image/svg+xml",
         "mp3" to "audio/mpeg", "m4a" to "audio/mp4", "opus" to "audio/ogg", "ogg" to "audio/ogg", "wav" to "audio/x-wav", "flac" to "audio/flac")
 
     fun type(name: String) = types[name.substringAfterLast('.').lowercase()] ?: "video/mp4"
 
+    /** Under a name that fits what it is: a picture from a link that does not say so comes with any name. */
+    fun named(f: File): File {
+        val b = ByteArray(32)
+        val kind = Web.kind(b, f.inputStream().use { it.read(b) }) ?: return f
+        if (type(f.name) == type(".$kind")) return f
+        return File(f.parentFile, (if (f.extension.length in 1..4 || f.extension == "unknown_video") f.nameWithoutExtension else f.name) + "." + kind).takeIf(f::renameTo) ?: f
+    }
+
+    /** Null when it was [stopped]. */
     fun save(c: Context, file: File, stopped: () -> Boolean): Uri? {
         val type = type(file.name)
         val new = Build.VERSION.SDK_INT >= 29

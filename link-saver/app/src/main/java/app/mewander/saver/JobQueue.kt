@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlin.concurrent.thread
 
-enum class Stage { Waiting, Looking, Loading, Joining, Saving, Done, Failed, Cancelled }
+enum class Stage { Waiting, Looking, Loading, Joining, /** [Job.got] of [Job.total] pictures are here. */ Pictures, Saving, Done, Failed, Cancelled }
 
 data class Job(
     val id: Int,

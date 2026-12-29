@@ -204,13 +204,22 @@ open class MainActivity : ComponentActivity() {
                         textStyle = TextStyle(t.ink, 16.sp, lineHeight = 23.sp), cursorBrush = SolidColor(t.teal),
                         decorationBox = { inner -> Box { if (text.isEmpty()) Say(w.hint, color = t.faint, fontSize = 16.sp); inner() } })
                     Spacer(Modifier.height(12.dp))
+                    val load = @Composable { m: Modifier -> Pill(w.download(links.size), true, m) { if (start(links)) { text = ""; keyboard.clearFocus() } } }
+                    // The links that were copied one after the other come together here, and are loaded in one go.
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (text.isEmpty()) Pill(if (forWalls) w.pasteAndGo else w.paste, forWalls, if (forWalls) Modifier.weight(1f) else Modifier) {
-                            val got = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString().orEmpty()
-                            if (got.isBlank()) say(w.emptyClipboard) else if (!forWalls || !start(Links.find(got))) text = got.take(20000)
-                        } else Pill(w.clear, false) { text = "" }
-                        if (text.isNotEmpty() || !forWalls) Pill(w.download(links.size), true, Modifier.weight(1f)) { if (start(links)) { text = ""; keyboard.clearFocus() } }
+                        val go = forWalls && text.isEmpty()
+                        Pill(if (go) w.pasteAndGo else if (text.isEmpty()) w.paste else w.pasteMore, go, if (go || text.isNotEmpty()) Modifier.weight(1f) else Modifier) {
+                            val got = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString().orEmpty().take(20000)
+                            val both = Links.added(text, got)
+                            when {
+                                got.isBlank() -> say(w.emptyClipboard)
+                                both == null -> say(if (Links.find(got).isEmpty()) w.noLink else w.already)
+                                !go || !start(Links.find(got)) -> text = both
+                            }
+                        }
+                        if (text.isNotEmpty()) Pill(w.clear, false) { text = "" } else if (!forWalls) load(Modifier.weight(1f))
                     }
+                    if (text.isNotEmpty()) { Spacer(Modifier.height(10.dp)); load(Modifier.fillMaxWidth()) }
                 }
                 if (some.value.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
@@ -229,7 +238,7 @@ open class MainActivity : ComponentActivity() {
                             Say(label, color = if (any == value) t.teal else t.faint, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                         }
                 }
-                Say(if (any) w.anyAppAbout else w.bestAbout, Modifier.padding(6.dp, 6.dp, 6.dp, 0.dp), t.faint, 13.sp)
+                Say((if (any) w.anyAppAbout else w.bestAbout) + " " + w.pictureSize, Modifier.padding(6.dp, 6.dp, 6.dp, 0.dp), t.faint, 13.sp)
                 Spacer(Modifier.height(20.dp))
             }
             item("list") {
@@ -261,11 +270,12 @@ open class MainActivity : ComponentActivity() {
             }
             item("engine") {
                 val state by app.engineState.collectAsState()
-                val version by app.engineVersion.collectAsState()
+                val clips by app.engineVersion.collectAsState()
+                val pictures by app.picturesVersion.collectAsState()
                 Spacer(Modifier.height(24.dp))
                 Heading(w.engine)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp)) {
-                    Say(w.engineIs(state, version), Modifier.weight(1f), if (state == EngineState.Broken) t.warn else t.ink, 15.sp)
+                    Say(w.engineIs(state, "yt-dlp $clips  ·  gallery-dl $pictures"), Modifier.weight(1f), if (state == EngineState.Broken) t.warn else t.ink, 15.sp)
                     if (state == EngineState.Ready) Pill(w.update, false) { update() }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -290,8 +300,9 @@ open class MainActivity : ComponentActivity() {
                     Stage.Looking -> w.looking
                     Stage.Loading -> listOf(if (job.total > 0) "${size(job.got)} / ${size(job.total)}" else size(job.got), if (job.speed > 0) size(job.speed) + "/s" else "").filter { it.isNotEmpty() }.joinToString("  ")
                     Stage.Joining -> w.joining
+                    Stage.Pictures -> w.pictures(job.got, job.total)
                     Stage.Saving -> w.saving
-                    Stage.Done -> w.done(job.saved.size)
+                    Stage.Done -> w.done(job.saved.size) + if (job.saved.size >= Pictures.MOST) "  ·  " + w.noMore(Pictures.MOST) else ""
                     Stage.Cancelled -> w.cancelled
                     Stage.Failed -> Account.of(job.link)?.let { w.withAccount(job.problem, it.name) } ?: w.problem(job.problem ?: Problem.Other)
                 }
@@ -301,7 +312,7 @@ open class MainActivity : ComponentActivity() {
                 waitsFor(job)?.let { a -> Row(Modifier.offset(x = (-12).dp)) { Quiet(w.signInTo(a.name)) { signIn.launch(SignIn.page(this@MainActivity, a)) } } }
                 if (!job.over && job.stage != Stage.Waiting) {
                     val bar = Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp).height(4.dp)
-                    if (job.stage == Stage.Loading && job.total > 0) LinearProgressIndicator({ (job.got.toFloat() / job.total).coerceIn(0f, 1f) }, bar, t.teal, t.soft, gapSize = 0.dp, drawStopIndicator = {})
+                    if ((job.stage == Stage.Loading || job.stage == Stage.Pictures) && job.total > 0) LinearProgressIndicator({ (job.got.toFloat() / job.total).coerceIn(0f, 1f) }, bar, t.teal, t.soft, gapSize = 0.dp, drawStopIndicator = {})
                     else LinearProgressIndicator(bar, t.teal, t.soft, gapSize = 0.dp)
                 }
             }

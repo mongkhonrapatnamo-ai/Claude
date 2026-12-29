@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.graphics.Bitmap
+import android.provider.Settings
 import android.view.Surface
 import android.view.View
 import org.json.JSONArray
@@ -35,12 +36,13 @@ class Trial(c: Context, other: String) {
     private val p = c.getSharedPreferences("graphics", Context.MODE_PRIVATE)
     val second: Boolean
     init {
-        val since = p.getLong("since", 0); var fell = false
+        val since = p.getLong("since", 0); val boot = Settings.Global.getInt(c.contentResolver, Settings.Global.BOOT_COUNT, 0); var fell = false
         if (since != 0L) {
             val last = runCatching { c.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(c.packageName, 0, 1).firstOrNull() }.getOrNull()
-            fell = last == null || last.timestamp < since || last.reason in BAD                 // nothing written down: the whole phone went down
+            // nothing written down about the end: either that part of the app is still running, or the whole phone went down
+            fell = if (last != null && last.timestamp >= since) last.reason in BAD else p.getInt("boot", boot) != boot
         }
-        second = p.getBoolean(other, false) != fell; p.edit().putBoolean(other, second).putLong("since", System.currentTimeMillis()).commit()
+        second = p.getBoolean(other, false) != fell; p.edit().putBoolean(other, second).putLong("since", System.currentTimeMillis()).putInt("boot", boot).commit()
     }
     /** The first pictures have come out well. */
     fun works() = p.edit().putLong("since", 0).apply()

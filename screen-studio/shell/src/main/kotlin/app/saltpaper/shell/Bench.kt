@@ -88,14 +88,18 @@ class Runner(private val meter: Meter? = null, val perSecond: Int = 0) {
         }
     }
 
-    fun show(s: Surface, w: Int, h: Int, dir: File, startAt: Long) = hand.post {
-        val p = paper ?: Shell.engine.paper().also { paper = it }
+    private var mine: Surface? = null
+    /** A window that came from another app is [own]: two of them for the same place would shut each other out, so the old one goes first. */
+    private fun let(own: Surface?) { val old = mine; mine = own; if (old != null && old !== own) { paper?.surface(null, 0, 0); old.release() } }
+
+    fun show(s: Surface, w: Int, h: Int, dir: File, startAt: Long, own: Boolean = false) = hand.post {
+        let(if (own) s else null); val p = paper ?: Shell.engine.paper().also { paper = it }
         runCatching { s.setFrameRate(if (perSecond > 0) perSecond.toFloat() else 120f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT) }
         val a = SystemClock.elapsedRealtime(); p.surface(s, w, h); p.load(dir); p.frame(0); openMs = SystemClock.elapsedRealtime() - a
         start = startAt; if (!on) { on = true; Choreographer.getInstance().postFrameCallback(tick) }
     }
-    fun hide() { val d = CountDownLatch(1); hand.post { on = false; paper?.surface(null, 0, 0); d.countDown() }; d.await(2, TimeUnit.SECONDS) }
-    fun close() { hand.post { on = false; paper?.close(); paper = null; t.quitSafely() } }
+    fun hide() { val d = CountDownLatch(1); hand.post { on = false; paper?.surface(null, 0, 0); let(null); d.countDown() }; d.await(2, TimeUnit.SECONDS) }
+    fun close() { hand.post { on = false; paper?.surface(null, 0, 0); let(null); paper?.close(); paper = null; t.quitSafely() } }
 }
 
 /** The scenes that are measured, made the same way in both prototypes. */
@@ -207,7 +211,7 @@ class SideService : Service() {
             when (m.what) {
                 1 -> { val scene = m.data.getString("scene")!!; val w = m.arg1; val h = m.arg2; val at = m.data.getLong("at"); val to = m.replyTo
                     val speed = if (scene == "paper") 30 else 0; runner?.takeIf { it.perSecond != speed }?.let { it.hide(); it.close(); runner = null }; val r = runner ?: Runner(null, speed).also { runner = it }
-                    thread { runCatching { Scenes.make(this@SideService, false) }; if (s?.isValid == true) { r.show(s, w, h, Scenes.project(scene), at); r.hand.post { runCatching { to?.send(Message.obtain(null, 1)) } } } } }
+                    thread { runCatching { Scenes.make(this@SideService, false) }; if (s?.isValid == true) { r.show(s, w, h, Scenes.project(scene), at, true); r.hand.post { runCatching { to?.send(Message.obtain(null, 1)) } } } } }
                 2 -> { runner?.hide(); runner?.close(); runner = null; runCatching { m.replyTo?.send(Message.obtain(null, 2)) } }
             }
         }

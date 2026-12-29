@@ -126,7 +126,8 @@ print('SOLVER', P()._run_js_runtime(P()._construct_stdin('(function(){var a=1;})
         assertEquals(app.reportText(), listOf("Done 3", "Done 1", "Done 1", "NoClip", "Login", "Gone", "Unsupported", "Login", "Done 1"),
             jobs.map { if (it.stage == Stage.Done) "Done ${it.saved.size}" else "${it.problem}" })
         assertEquals("แมวสามสี & ลูกบอล", jobs[0].title)
-        assertTrue("$seen", seen.any { it.second == 3L })
+        // The post says four, one of them is a clip.
+        assertTrue("$seen", seen.any { it.second == 4L })
         // Each is the site's own file, byte for byte.
         fun there(path: String) = java.net.URL("$site/$path").readBytes()
         for ((uri, path) in jobs[0].saved.zip(listOf("m/11.png", "m/12.png", "m/14.png")) + (jobs[1].saved[0] to "m/5.png") + (jobs[2].saved[0] to "m/5.png") + (jobs[8].saved[0] to "m?9")) kind(uri).let { (type, bytes) ->

@@ -118,6 +118,8 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
     }
 
     public void Feed() { if (_ready) _w.Feed(); Resume(); }
+    /// <summary>All that the cat at the battery does, one after the other. Tells what is to be seen, and null at the end.</summary>
+    public void ShowBattery(Action<BatteryPose?> say) { _battery.ShowAll(say); Resume(); }
     public void Call() { if (!_ready) return; _w.SetCursor(Left + Wide * (_w.Cats.Count > 0 && _w.Cats[0].X < Left + Wide / 2 ? .75 : .25), _floor - 60); _w.Call(); _w.SetCursor(0, 0, present: false); Resume(); }
 
     // ------------------------------------------------------------------ the screen
@@ -337,7 +339,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         }
         _hid = false;
         // Where the bar is hidden there is no battery sign, whether or not the other cats stay.
-        _battery.Show(!_fullScreen && _screenH > _screenW, _screenW, _back.Lights0, _density);
+        bool slides = _battery.Show(!_fullScreen && _screenH > _screenW, _home && Launcher.Open, now, _screenW, _back.Lights0, _density);
         _report?.Begin();
         bool busy = _home && Launcher.Busy;
         _back.Still = _home && Launcher.Moving;
@@ -366,7 +368,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         // Falling flakes and floating letters are drawn at the same pace.
         if (fps < 24 && (_w.Particles.Count > 0 || Flakes)) fps = 24;
         // The cats go with the page under the finger.
-        if (_fast = busy) { Choreographer.Instance!.PostFrameCallback(this); return; }
+        if (_fast = busy || slides) { Choreographer.Instance!.PostFrameCallback(this); return; }
         float vsync = 1000 / Math.Max(30, _hertz);
         Choreographer.Instance!.PostFrameCallbackDelayed(this, Math.Max(0, (long)(1000.0 / fps - vsync / 2)));
     }
@@ -641,7 +643,7 @@ sealed class Roam : Java.Lang.Object, Choreographer.IFrameCallback
         {
             if (now - _told < .5) return;
             string cats = string.Join("; ", r._w.Cats.Select(c => $"{c.Profile.Name} {c.State} {(int)(c.X * r._density)},{(int)((c.Box is { } b ? (b.Y0 + b.Y1) / 2 : c.Y) * r._density)}"));
-            Log.Debug("Mewander", FormattableString.Invariant($"{cats} | toys {string.Join(' ', r._w.Toys.Select(t => $"{(int)(t.X * r._density)},{(int)(t.Y * r._density)}"))} | {r._world.Place} view {(int)(r.Left * r._density)} of {r._o.Pages.Count} icons {r._world.Icons} walls {r._w.Walls.Count} things {r._w.Furniture.Count} asked {r._seesHome} paper {r.Paper} floor {(int)(r._floor * r._density)} keys {r._keys} full {r._fullScreen} back {(r._backOn && r._back.Visibility == ViewStates.Visible ? (int)(r._backTop * r._density) : -1)} | {_frames / Math.Max(.01, now - _told):0.0} fps, ms {_ms[0] / _frames:0.0} + {_ms[3] / _frames:0.0} + {_ms[1] / _frames:0.0} + {_ms[2] / _frames:0.0}"));
+            Log.Debug("Mewander", FormattableString.Invariant($"{cats} | toys {string.Join(' ', r._w.Toys.Select(t => $"{(int)(t.X * r._density)},{(int)(t.Y * r._density)}"))} | {r._world.Place} view {(int)(r.Left * r._density)} of {r._o.Pages.Count} icons {r._world.Icons} walls {r._w.Walls.Count} things {r._w.Furniture.Count} asked {r._seesHome} paper {r.Paper} floor {(int)(r._floor * r._density)} keys {r._keys} full {r._fullScreen} battery {r._battery.State} back {(r._backOn && r._back.Visibility == ViewStates.Visible ? (int)(r._backTop * r._density) : -1)} | {_frames / Math.Max(.01, now - _told):0.0} fps, ms {_ms[0] / _frames:0.0} + {_ms[3] / _frames:0.0} + {_ms[1] / _frames:0.0} + {_ms[2] / _frames:0.0}"));
             _told = now; _frames = 0; Array.Clear(_ms);
         }
     }

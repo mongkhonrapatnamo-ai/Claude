@@ -27,8 +27,8 @@ public sealed class MainActivity : Activity
     Voice _voice = null!;
     Stage _stage = null!;
     LinearLayout _page = null!, _cats = null!, _help = null!;
-    /// <summary>Tells that the cat at the battery is only there while the cats are out.</summary>
-    LinearLayout? _batteryHome;
+    /// <summary>What is said about the cat at the battery while the cats are in the app, while they are out, and while it cannot know the home screen.</summary>
+    View? _batteryHome, _batteryOut, _batteryPaper;
     Button _go = null!, _snow = null!;
     Switch? _snowToo;
     ScrollView _scroll = null!;
@@ -53,6 +53,7 @@ public sealed class MainActivity : Activity
         _stage.Go(true);
         ShowState();
         ShowHome();                 // the wallpaper may have been set meanwhile, or the icons marked
+        ShowBattery();
         // Back from the system's settings with the permission: go on with what the user wanted.
         if (_marking > 0 && Launcher.Now - _marking < 300) { _waiting = false; Mark(anew: false, _markAuto); }
         else if (_waiting && CatService.Allowed(this)) { _waiting = false; LetOut(); }
@@ -192,7 +193,7 @@ public sealed class MainActivity : Activity
         _snow.ContentDescription = _o.Snow ? Lang.T("It is snowing. Turn all snow off", "หิมะเปิดอยู่ แตะเพื่อปิดหิมะทั้งหมด") : Lang.T("All snow is off. Turn it on", "หิมะปิดอยู่ แตะเพื่อเปิด");
         _ui.Fill(_snow, _o.Snow, Resource.Drawable.ic_snow);
         if (_snowToo is { } too && too.Checked != _o.Snow) too.Checked = _o.Snow;
-        if (_batteryHome is not null) _batteryHome.Visibility = Home.IsOut ? ViewStates.Gone : ViewStates.Visible;
+        ShowBattery();
         _help.RemoveAllViews();
         var card = _ui.Column();
         card.Background = _ui.Round(_ui.Soft, 20);
@@ -640,7 +641,27 @@ public sealed class MainActivity : Activity
         Save(); ShowHome();
     }
 
-    /// <summary>The still cat behind the phone's battery sign: its switch, and where it sits. It can be seen at the top of this very page.</summary>
+    static string Said(BatteryPose pose) => pose switch
+    {
+        BatteryPose.Happy => Lang.T("80% and more: it smiles", "80% ขึ้นไป: ยิ้ม"),
+        BatteryPose.Awake => Lang.T("50 to 79%: wide awake", "50 ถึง 79%: ตาโต"),
+        BatteryPose.Drowsy => Lang.T("20 to 49%: drowsy", "20 ถึง 49%: ง่วง ตาปรือ"),
+        BatteryPose.Yawning => Lang.T("11 to 19%: it yawns, time to charge", "11 ถึง 19%: หาว เตือนให้ชาร์จ"),
+        BatteryPose.Asleep => Lang.T("10% and less: asleep on the battery", "10% ลงไป: หลับบนแบต"),
+        BatteryPose.Kneading => Lang.T("Charging: it kneads the battery", "กำลังชาร์จ: นวดแบต"),
+        _ => Lang.T("On the home screen: it hangs down", "บนหน้าโฮม: ห้อยตัวลงมา"),
+    };
+
+    void ShowBattery()
+    {
+        static void Seen(View? v, bool on) { if (v is not null) v.Visibility = on ? ViewStates.Visible : ViewStates.Gone; }
+        Seen(_batteryHome, !Home.IsOut);
+        Seen(_batteryOut, Home.IsOut);
+        // Most phones tell only the wallpaper when the home screen is in front.
+        Seen(_batteryPaper, _o.BatteryHangs && !SnowWallpaper.IsSet(this).Home && Launcher.InFront(GetSystemService(ActivityService) as ActivityManager, PackageName!) is null);
+    }
+
+    /// <summary>The cat behind the phone's battery sign: its switch, what it does, and where it sits. It can be seen at the top of this very page.</summary>
     void Battery()
     {
         var s = _ui.Section(_page, Lang.T("Cat at the battery", "แมวเฝ้าแบต"));
@@ -648,13 +669,29 @@ public sealed class MainActivity : Activity
         void Show()
         {
             more.RemoveAllViews();
-            _batteryHome = null;
+            _batteryHome = _batteryOut = _batteryPaper = null;
             if (!_o.Battery) return;
-            _batteryHome = _ui.Column();
-            _ui.Label(_batteryHome, Lang.T("The cats are in the app now, and so is this one. Let them out and it comes up.", "ตอนนี้แมวอยู่ในแอป แมวเฝ้าแบตจึงยังไม่ขึ้น ปล่อยแมวออกมาก่อนแล้วมันจะโผล่มาเอง"), 4);
-            _batteryHome.AddView(_ui.Button(Lang.T("Let the cats out", "ปล่อยแมวออกมาเดินเล่น"), false, LetOut), _ui.Wide(8));
-            _batteryHome.Visibility = Home.IsOut ? ViewStates.Gone : ViewStates.Visible;
-            more.AddView(_batteryHome, _ui.Wide());
+            LinearLayout Part() { var p = _ui.Column(); more.AddView(p, _ui.Wide()); return p; }
+            var home = Part();
+            _ui.Label(home, Lang.T("The cats are in the app now, and so is this one. Let them out and it comes up.", "ตอนนี้แมวอยู่ในแอป แมวเฝ้าแบตจึงยังไม่ขึ้น ปล่อยแมวออกมาก่อนแล้วมันจะโผล่มาเอง"), 4);
+            home.AddView(_ui.Button(Lang.T("Let the cats out", "ปล่อยแมวออกมาเดินเล่น"), false, LetOut), _ui.Wide(8));
+            var @out = Part();
+            var said = _ui.Text("", 15, _ui.Teal, bold: true);
+            said.Visibility = ViewStates.Gone;
+            @out.AddView(_ui.Button(Lang.T("Show me all it does", "ดูครบทุกท่า"), false, () => Launcher.Cats?.ShowBattery(pose =>
+            {
+                said.Visibility = pose is null ? ViewStates.Gone : ViewStates.Visible;
+                if (pose is { } p) said.Text = Said(p);
+            })), _ui.Wide(8));
+            @out.AddView(said, _ui.Wide(6));
+            _ui.Toggle(more, Lang.T("Hang down on the home screen", "ห้อยตัวลงมาบนหน้าโฮม"), Lang.T("From 20% up it lets itself down under the battery, and climbs up now and then to show its face. Tap it and it kicks its feet. When an app opens it is back in the bar.",
+                "ตอนแบต 20% ขึ้นไป แมวห้อยตัวลงมาใต้แบต แล้วปีนขึ้นไปโชว์หน้าเป็นพัก ๆ แตะแล้วมันถีบขา พอเปิดแอปก็กลับขึ้นไปอยู่ในแถบบน"), _o.BatteryHangs, v => { _o.BatteryHangs = v; Save(); ShowBattery(); });
+            var paper = Part();
+            _ui.Label(paper, Lang.T("Your phone tells only the wallpaper when the home screen is in front. So for this the home screen needs the wallpaper of this app.",
+                "มือถือบอกเฉพาะวอลเปเปอร์ว่าหน้าโฮมเปิดอยู่ ถ้าอยากให้แมวห้อยตัว ต้องใช้วอลเปเปอร์ของแอปนี้บนหน้าโฮมด้วย"), 4);
+            paper.AddView(_ui.Button(Lang.T("Set as wallpaper", "ตั้งเป็นวอลเปเปอร์"), false, () => OfferPaper()), _ui.Wide(8));
+            (_batteryHome, _batteryOut, _batteryPaper) = (home, @out, paper);
+            ShowBattery();
             _ui.Label(more, Lang.T("Look at the top right of the screen while you move it: the hole in the cat belongs exactly under the battery.", "ขยับแล้วดูผลได้เลยที่มุมขวาบนของจอ ให้ช่องว่างในตัวแมวตรงกับแบตพอดี"), 8);
             // One step is one pixel of this screen.
             float density = Resources!.DisplayMetrics!.Density;
@@ -668,8 +705,8 @@ public sealed class MainActivity : Activity
                 (int)Math.Round(_o.BatterySize * 100), v => v + "%", v => _o.BatterySize = v / 100.0, Save);
             more.AddView(_ui.Button(Lang.T("Back to the usual place", "กลับไปตำแหน่งเริ่มต้น"), false, () => { x(0); y(0); size(100); Save(); }), _ui.Wide(12));
         }
-        _ui.Toggle(s, Lang.T("Behind the battery sign", "นั่งหลังไอคอนแบต"), Lang.T("Saimai sits in the bar at the top of the phone. It hides in full-screen apps, on the lock screen, with the phone on its side, and when the cats are put away.",
-            "สายไหมนั่งอยู่บนแถบบนของมือถือ ซ่อนเองตอนแอปเต็มจอ ตอนล็อกจอ ตอนหมุนจอแนวนอน และตอนเก็บแมว"), _o.Battery, v => { _o.Battery = v; Save(); Show(); });
+        _ui.Toggle(s, Lang.T("Behind the battery sign", "นั่งหลังไอคอนแบต"), Lang.T("Saimai sits in the bar at the top of the phone, and its face tells how full the battery is. It hides in full-screen apps, on the lock screen, with the phone on its side, and when the cats are put away.",
+            "สายไหมนั่งอยู่บนแถบบนของมือถือ หน้าตาบอกว่าแบตเหลือเท่าไร ซ่อนเองตอนแอปเต็มจอ ตอนล็อกจอ ตอนหมุนจอแนวนอน และตอนเก็บแมว"), _o.Battery, v => { _o.Battery = v; Save(); Show(); });
         s.AddView(more, _ui.Wide());
         Show();
     }

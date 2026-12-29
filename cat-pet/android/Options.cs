@@ -189,6 +189,8 @@ sealed class Options
     /// <summary>A still cat behind the phone's battery sign; how far it was moved from the usual place (dp), and its size (1 = as usual).</summary>
     public bool Battery;
     public double BatteryRight, BatteryDown, BatterySize = 1;
+    /// <summary>It lets itself down under the sign while the home screen is in front.</summary>
+    public bool BatteryHangs = true;
 
     static ISharedPreferences Store(Context c) => c.GetSharedPreferences("mewander", FileCreationMode.Private)!;
 
@@ -229,7 +231,7 @@ sealed class Options
         _christmas = j["theme"] is JsonValue t && t.TryGetValue(out bool theme) ? theme : B("christmas", false) ? true : null;
         HideInFullScreen = B("hideInFullScreen", HideInFullScreen); OnKeyboard = B("onKeyboard", OnKeyboard);
         Smooth = B("smooth", Smooth); Sounds = B("sounds", Sounds); Purr = B("purr", Purr);
-        Battery = B("battery", false); BatterySize = D("batterySize", 1, BatterySeat.Smallest, BatterySeat.Biggest);
+        Battery = B("battery", false); BatteryHangs = B("batteryHangs", true); BatterySize = D("batterySize", 1, BatterySeat.Smallest, BatterySeat.Biggest);
         BatteryRight = D("batteryRight", 0, -BatterySeat.MostSide, BatterySeat.MostSide); BatteryDown = D("batteryDown", 0, -BatterySeat.MostUp, BatterySeat.MostUp);
         _snow = j["snow"] is JsonValue sn && sn.TryGetValue(out bool snow) ? snow : null;
         ToyButtons = B("toyButtons", ToyButtons); SoftSnow = B("softSnow", SoftSnow); PlaySnow = B("playSnow", PlaySnow); OnIcons = B("onIcons", OnIcons); Ice = B("ice", Ice); 
@@ -282,7 +284,7 @@ sealed class Options
         ["theme"] = _christmas is { } theme ? JsonValue.Create(theme) : null, ["fallingSnow"] = FallingSnow, ["lights"] = Lights,
         ["hideInFullScreen"] = HideInFullScreen, ["onKeyboard"] = OnKeyboard,
         ["smooth"] = Smooth, ["sounds"] = Sounds, ["purr"] = Purr,
-        ["battery"] = Battery, ["batteryRight"] = Math.Round(BatteryRight, 3), ["batteryDown"] = Math.Round(BatteryDown, 3), ["batterySize"] = Math.Round(BatterySize, 3),
+        ["battery"] = Battery, ["batteryHangs"] = BatteryHangs, ["batteryRight"] = Math.Round(BatteryRight, 3), ["batteryDown"] = Math.Round(BatteryDown, 3), ["batterySize"] = Math.Round(BatterySize, 3),
         ["snow"] = _snow is { } snow ? JsonValue.Create(snow) : null, ["toyButtons"] = ToyButtons, ["softSnow"] = SoftSnow, ["playSnow"] = PlaySnow, ["onIcons"] = OnIcons, ["ice"] = Ice,
         ["back"] = Back, ["weather"] = Weather?.ToString(),
         ["pagesFor"] = Math.Round(PagesFor, 1), ["pageGap"] = PageGap is { } gap ? JsonValue.Create(gap) : null, ["later"] = Later,

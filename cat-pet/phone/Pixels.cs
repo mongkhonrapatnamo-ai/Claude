@@ -32,5 +32,25 @@ static unsafe class Pixels
         finally { to.UnlockPixels(); }
     }
 
+    /// <summary>The picture of a bitmap as the engine has them.</summary>
+    public static uint[] Read(Bitmap from)
+    {
+        int w = from.Width, h = from.Height, stride = from.RowBytes / 4;
+        var to = new uint[w * h];
+        var start = (uint*)from.LockPixels();
+        if (start == null) return to;
+        try
+        {
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    uint c = start[(long)y * stride + x];
+                    to[y * w + x] = c & 0xFF00FF00u | c >> 16 & 0xFF | (c & 0xFF) << 16;
+                }
+        }
+        finally { from.UnlockPixels(); }
+        return to;
+    }
+
     public static Bitmap New(int w, int h) => Bitmap.CreateBitmap(Math.Max(1, w), Math.Max(1, h), Bitmap.Config.Argb8888!);
 }

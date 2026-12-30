@@ -32,6 +32,8 @@ class PaperService : WallpaperService() {
         private var paper: Paper? = null
         private var shown = ""; private var stamp = 0L; private var start = 0L; private var last = 0L
         private var ready = false; private var visible = false; private var waiting = false
+        /** Pictures in a row that did not come out, because the window or a model was not ready. */
+        private var missed = 0
         private val change: () -> Unit = { hand.post { pick(); once() }; notifyColorsChanged() }
         private val lockWatch = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { hand.post { pick(); once() } } }
         private val tick = Choreographer.FrameCallback { now -> waiting = false; step(now) }
@@ -60,24 +62,27 @@ class PaperService : WallpaperService() {
             shown = id; stamp = t; start = SystemClock.uptimeMillis(); paper?.load(Store.dir(id))
         }
 
-        private fun once() { if (ready && visible) { last = 0; step(System.nanoTime()) } }
+        private fun once() { if (ready && visible) { last = 0; missed = 0; step(System.nanoTime()) } }
 
         private fun step(now: Long) {
             val p = paper ?: return
             if (!ready || !visible) return
             val t = System.nanoTime()
-            if (now - last >= 1_000_000_000L / 30 - 3_000_000L) { last = now; p.frame(SystemClock.uptimeMillis() - start) }
+            if (now - last >= 1_000_000_000L / 30 - 3_000_000L) { last = now; draw(p) }
             // a heavy design gets fewer pictures a second, so that it never takes all of the phone's time
             val end = System.nanoTime()
-            if (p.moves && !waiting) { waiting = true; Choreographer.getInstance().postFrameCallbackDelayed(tick, max(last + 1_000_000_000L / 30 - 6_000_000L - end, (end - t) / 2) / 1_000_000) }
+            // when nothing moves, one picture is enough; it is only tried again, less and less often, until it came out
+            val wait = if (p.moves) max(last + 1_000_000_000L / 30 - 6_000_000L - end, (end - t) / 2) / 1_000_000 else if (missed in 1..40) 100L * missed else return
+            if (!waiting) { waiting = true; Choreographer.getInstance().postFrameCallbackDelayed(tick, wait) }
         }
+        private fun draw(p: Paper) { missed = if (p.frame(SystemClock.uptimeMillis() - start)) 0 else missed + 1 }
 
         override fun onSurfaceChanged(h: SurfaceHolder, format: Int, w: Int, hh: Int) {
             val s = h.surface; val done = CountDownLatch(1)
             hand.post {
                 if (paper == null) paper = Shell.engine.paper()
                 runCatching { s.setFrameRate(30f, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) }
-                paper!!.surface(s, w, hh); ready = true; pick(); paper!!.frame(SystemClock.uptimeMillis() - start); last = System.nanoTime(); step(last); done.countDown()
+                paper!!.surface(s, w, hh); ready = true; pick(); missed = 0; draw(paper!!); last = System.nanoTime(); step(last); done.countDown()
             }
             done.await(3, TimeUnit.SECONDS)
         }

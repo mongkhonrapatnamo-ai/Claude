@@ -179,6 +179,6 @@ pub fn picture(gpu: &Gpu, dir: &Path, d: &Doc, w: u32, h: u32, ms: i64, now: &[i
     let mut s = Stage::new(dir); let t = gpu.canvas(w, h);
     let mut e = gpu.device.create_command_encoder(&Default::default());
     s.draw(gpu, &mut e, &t.v, crate::gpu::FORMAT, (w, h), d, ms, d.wrap(ms), Eye::cover(d, w as f32, h as f32), now, Ink(0, 0, 0, 0), None);
-    gpu.queue.submit([e.finish()]);
+    gpu.submit([e.finish()]);
     gpu.read(&t)
 }

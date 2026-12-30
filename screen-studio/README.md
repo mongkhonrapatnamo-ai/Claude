@@ -39,7 +39,7 @@ Without `SALT_KEY` the debug key is used. All three apps must be signed with **t
 
 - **See both**: both prototypes draw the same scene into one page of the referee, at the same time. Only for the eyes, no numbers.
 - **Measure**: one prototype at a time, in the order K R R K K R R K, so that a phone getting warmer is not unfair to one of them. Scenes: scrolling 500 pictures, 120 moving layers, a model of 100,000 triangles, and the wallpaper at 30 pictures a second.
-- It only starts when the phone is unplugged, above 50 %, cool, not saving power, and when the screen really runs at its full speed.
+- It only starts when the phone is unplugged, above 50 %, cool and not saving power. When the screen runs slower than it can, it stops with a hint; started again it measures anyway, and the result says so.
 - Battery, smoothness and memory decide. A difference below 15 % counts as a draw, and a draw means Kotlin, because it is less work to keep going.
 - Android makes Kotlin apps faster during the first nights after installing. Measure again a day later before deciding.
 

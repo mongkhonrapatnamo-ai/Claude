@@ -166,7 +166,7 @@ impl App {
         let more = self.render.update_buffers(&self.gpu.device, &self.gpu.queue, &mut enc, &jobs, &sd);
         { let ps = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("app"), color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::WHITE), store: wgpu::StoreOp::Store } })], ..Default::default() });
           self.render.render(&mut ps.forget_lifetime(), &jobs, &sd); }
-        self.gpu.queue.submit(more.into_iter().chain([enc.finish()]));
+        self.gpu.submit(more.into_iter().chain([enc.finish()]));
         for id in &full.textures_delta.free { self.render.free_texture(id); } full.textures_delta.clear();
         let wait = full.viewport_output.get(&egui::ViewportId::ROOT).map_or(f64::INFINITY, |v| v.repaint_delay.as_secs_f64());
         if busy || self.scroll.is_some() || !self.events.is_empty() { 0.0 } else if !self.thumbs.waiting.is_empty() { wait.min(0.016) } else if self.toast.is_some() { wait.min(0.2) } else { wait }

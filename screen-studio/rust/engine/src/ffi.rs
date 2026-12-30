@@ -16,8 +16,8 @@ fn gpu() -> Result<Arc<Gpu>, String> {
     let x = Arc::new(Gpu::open(Gpu::instance(GL.load(Ordering::Relaxed)), None)?); log::info!("graphics: {}", x.name()); *g = Some(x.clone()); Ok(x)
 }
 
-/// A window we draw into. It keeps Android's window alive for as long as it exists.
-struct Screen { surface: wgpu::Surface<'static>, conf: wgpu::SurfaceConfiguration, _window: NativeWindow }
+/// A window we draw into. It keeps Android's window alive for as long as it exists. Until it is [ready], every picture starts with another try to set it up.
+struct Screen { surface: wgpu::Surface<'static>, conf: wgpu::SurfaceConfiguration, ready: bool, _window: NativeWindow }
 
 impl Screen {
     fn new(g: &Gpu, window: NativeWindow, w: u32, h: u32) -> Result<Screen, String> {
@@ -27,15 +27,15 @@ impl Screen {
         let caps = surface.get_capabilities(&g.adapter); let format = if caps.formats.contains(&FORMAT) { FORMAT } else { caps.formats.iter().copied().find(|f| !f.is_srgb()).ok_or("no picture format")? };
         let alpha = [wgpu::CompositeAlphaMode::Opaque, wgpu::CompositeAlphaMode::Inherit].into_iter().find(|a| caps.alpha_modes.contains(a)).unwrap_or(wgpu::CompositeAlphaMode::Auto);
         let conf = wgpu::SurfaceConfiguration { usage: wgpu::TextureUsages::RENDER_ATTACHMENT, format, color_space: Default::default(), width: w.max(1), height: h.max(1), present_mode: wgpu::PresentMode::Fifo, desired_maximum_frame_latency: 2, alpha_mode: alpha, view_formats: vec![] };
-        surface.configure(&g.device, &conf); Ok(Screen { surface, conf, _window: window })
+        let ready = g.window(&surface, &conf); Ok(Screen { surface, conf, ready, _window: window })
     }
-    fn size(&mut self, g: &Gpu, w: u32, h: u32) { if (w, h) != (self.conf.width, self.conf.height) { self.conf.width = w.max(1); self.conf.height = h.max(1); self.surface.configure(&g.device, &self.conf); } }
+    fn size(&mut self, w: u32, h: u32) { if (w, h) != (self.conf.width, self.conf.height) { self.conf.width = w.max(1); self.conf.height = h.max(1); self.ready = false; } }
 
     fn draw<R>(&mut self, g: &Gpu, f: impl FnOnce(&wgpu::TextureView) -> R) -> Option<R> {
         use wgpu::CurrentSurfaceTexture as C;
-        for _ in 0..2 { match self.surface.get_current_texture() {
+        for _ in 0..2 { if !self.ready { self.ready = g.window(&self.surface, &self.conf); if !self.ready { return None; } } match self.surface.get_current_texture() {
             C::Success(t) | C::Suboptimal(t) => { let v = t.texture.create_view(&Default::default()); let r = f(&v); g.queue.present(t); return Some(r); }
-            C::Outdated | C::Lost => self.surface.configure(&g.device, &self.conf),
+            C::Outdated | C::Lost => self.ready = false,
             _ => return None,
         } }
         None
@@ -74,7 +74,7 @@ call!(Java_app_saltpaper_rust_Native_app(files: JString<'l>, words: JString<'l>,
 call!(Java_app_saltpaper_rust_Native_appSurface(p: jlong, s: JObject<'l>, w: jint, h: jint, density: jfloat, top: jfloat, bottom: jfloat) -> jboolean, |env| { safe("surface", 0, || {
     let p: &mut Pages = at(p)?; if s.is_null() { p.screen = None; return Ok(1); }
     let g = gpu()?; if p.app.as_ref().is_some_and(|a| !Arc::ptr_eq(&a.gpu, &g)) { p.app = None; p.screen = None; }
-    match &mut p.screen { Some(x) => x.size(&g, w as u32, h as u32), None => p.screen = Some(Screen::new(&g, window(&env, &s).ok_or("no window")?, w as u32, h as u32)?) }
+    match &mut p.screen { Some(x) => x.size(w as u32, h as u32), None => p.screen = Some(Screen::new(&g, window(&env, &s).ok_or("no window")?, w as u32, h as u32)?) }
     let f = p.screen.as_ref().unwrap().conf.format; let a = p.app.get_or_insert_with(|| App::new(g, f, p.files.clone(), &p.words, &p.icons));
     (a.size, a.density, a.top, a.bottom) = ((w as u32, h as u32), density, top, bottom); if let Some(s) = p.scroll.take() { a.scroll = Some(s); } for e in p.early.drain(..) { a.event(&e); } Ok(1) }) });
 call!(Java_app_saltpaper_rust_Native_appTouch(p: jlong, id: jint, phase: jint, x: jfloat, y: jfloat), |env| { safe("touch", (), || { if let Some(a) = &mut at::<Pages>(p)?.app { a.touch(id, phase, x, y); } Ok(()) }) });
@@ -97,7 +97,7 @@ call!(Java_app_saltpaper_rust_Native_paperLoad(p: jlong, dir: JString<'l>) -> jb
     Ok(p.now.as_ref().is_some_and(|n| n.doc.moves()) as jboolean) }) });
 call!(Java_app_saltpaper_rust_Native_paperFrame(p: jlong, ms: jlong, now: JIntArray<'l>) -> jint, |env| { safe("paper frame", 0, || { let n = clock(&env, &now); let p: &mut Paper = at(p)?; let (Some(g), Some(s), Some(d)) = (&p.gpu, &mut p.screen, &mut p.now) else { return Ok(0) };
     if g.lost.load(Ordering::Relaxed) { p.screen = None; p.now = None; p.before = None; return Ok(-1); } let (size, f) = ((s.conf.width, s.conf.height), s.conf.format);
-    Ok(s.draw(g, |v| { let mut e = g.device.create_command_encoder(&Default::default()); let eye = Eye::cover(&d.doc, size.0 as f32, size.1 as f32); d.stage.draw(g, &mut e, v, f, size, &d.doc, ms, d.doc.wrap(ms), eye, &n, Ink(255, 255, 255, 255), None); g.queue.submit([e.finish()]); }).is_some() as jint) }) });
+    Ok(s.draw(g, |v| { let mut e = g.device.create_command_encoder(&Default::default()); let eye = Eye::cover(&d.doc, size.0 as f32, size.1 as f32); d.stage.draw(g, &mut e, v, f, size, &d.doc, ms, d.doc.wrap(ms), eye, &n, Ink(255, 255, 255, 255), None); g.submit([e.finish()]); }).is_some() as jint) }) });
 call!(Java_app_saltpaper_rust_Native_paperEnd(p: jlong), |env| { safe("paper end", (), || { if p != 0 { drop(unsafe { Box::from_raw(p as *mut Paper) }); } Ok(()) }) });
 
 call!(Java_app_saltpaper_rust_Native_picture(dir: JString<'l>, doc: JString<'l>, w: jint, h: jint, ms: jlong, now: JIntArray<'l>, out: JByteBuffer<'l>) -> jboolean, |env| { safe("picture", 0, || { let n = clock(&env, &now); let d = Doc::parse(&text(&mut env, &doc)?)?; let dir = text(&mut env, &dir)?;

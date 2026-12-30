@@ -17,6 +17,8 @@ pub struct Gpu {
     pub lost: std::sync::Arc<std::sync::atomic::AtomicBool>,
     quad: [std::sync::OnceLock<wgpu::RenderPipeline>; 2],
     quad_layout: wgpu::BindGroupLayout,
+    /// shared by everyone who hands work over, held alone while a window is set up
+    turn: std::sync::RwLock<()>,
 }
 
 pub struct Tex { pub t: wgpu::Texture, pub v: wgpu::TextureView, pub bind: wgpu::BindGroup, pub w: u32, pub h: u32 }
@@ -69,7 +71,17 @@ impl Gpu {
                 ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false } },
             wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, count: None, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering) }] });
         let white = make(&device, &queue, &quad_layout, &smooth, 1, 1, Some(&[255; 4]), wgpu::TextureUsages::empty());
-        Ok(Gpu { instance, adapter, device, queue, smooth, white, lost, three: Default::default(), quad: Default::default(), quad_layout })
+        Ok(Gpu { instance, adapter, device, queue, smooth, white, lost, three: Default::default(), quad: Default::default(), quad_layout, turn: Default::default() })
+    }
+
+    /// All work goes to the graphics card through here, from whichever thread.
+    pub fn submit(&self, work: impl IntoIterator<Item = wgpu::CommandBuffer>) { let _t = self.turn.read().unwrap_or_else(|e| e.into_inner()); self.queue.submit(work); }
+
+    /// Sets a window up for drawing. wgpu refuses that when another thread hands work over at the same moment (the app's page while the wallpaper starts), so those wait.
+    /// False: it did not work, nothing may be drawn there, but it can be tried again.
+    pub fn window(&self, s: &wgpu::Surface<'_>, c: &wgpu::SurfaceConfiguration) -> bool {
+        let _t = self.turn.write().unwrap_or_else(|e| e.into_inner()); let errors = self.device.push_error_scope(wgpu::ErrorFilter::Validation); s.configure(&self.device, c);
+        pollster::block_on(errors.pop()).inspect(|e| log_error(&e.to_string())).is_none()
     }
 
     pub fn name(&self) -> String { let i = self.adapter.get_info(); format!("{} ({:?})", i.name, i.backend) }
@@ -112,7 +124,7 @@ impl Gpu {
         e.copy_texture_to_buffer(wgpu::TexelCopyTextureInfo { texture: &t.t, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
             wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
             wgpu::Extent3d { width: t.w, height: t.h, depth_or_array_layers: 1 });
-        self.queue.submit([e.finish()]);
+        self.submit([e.finish()]);
         let (tx, rx) = std::sync::mpsc::channel();
         buf.slice(..).map_async(wgpu::MapMode::Read, move |r| { let _ = tx.send(r); });
         self.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| e.to_string())?;

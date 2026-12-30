@@ -119,6 +119,30 @@ enum What {
 }
 struct Words {
     moments: Vec<(f32, Say)>,
+    ways: Vec<Way>,
+    /// where each letter turns and grows around, in hundredths of its own size
+    mid: Nums,
+}
+/// Letters that change one after the other: which of them, how strongly, and what becomes different.
+struct Way {
+    from: Nums,
+    to: Nums,
+    shift: Nums,
+    much: Nums,
+    soft: [Nums; 2],
+    smooth: Nums,
+    form: u8,
+    /// counted in letters, not in hundredths
+    count: bool,
+    /// 1 letters, 2 letters without spaces, 3 words, 4 lines
+    by: usize,
+    a: Option<Nums>,
+    p: Option<Nums>,
+    s: Option<Nums>,
+    r: Option<Nums>,
+    o: Option<Nums>,
+    space: Option<Nums>,
+    fill: Option<Nums>,
 }
 #[derive(Clone)]
 struct Say {
@@ -523,7 +547,11 @@ fn layer(v: &Value) -> L {
         4 => What::Shapes(items(&v["shapes"], 0)),
         5 => {
             let list = v["t"]["d"]["k"].as_array().into_iter().flatten();
-            What::Text(Box::new(Words { moments: list.filter_map(|k| Some((num(&k["t"]).unwrap_or(0.0), say(&k["s"])?))).collect() }))
+            What::Text(Box::new(Words {
+                moments: list.filter_map(|k| Some((num(&k["t"]).unwrap_or(0.0), say(&k["s"])?))).collect(),
+                ways: v["t"]["a"].as_array().into_iter().flatten().take(20).map(way).collect(),
+                mid: value(&v["t"]["m"]["a"], &[0.0, 0.0]),
+            }))
         }
         _ => What::Nothing,
     };
@@ -548,6 +576,67 @@ fn layer(v: &Value) -> L {
         masks: masks.collect(),
         on: !yes(&v["hd"]),
         what,
+    }
+}
+fn way(v: &Value) -> Way {
+    let (s, a) = (&v["s"], &v["a"]);
+    let p = |k: &str, other: f32| value(&s[k], &[other]);
+    let q = |k: &str| (!a[k].is_null()).then(|| value(&a[k], &[0.0]));
+    Way {
+        from: p("s", 0.0),
+        to: p("e", if num(&s["r"]) == Some(2.0) { 1e6 } else { 100.0 }),
+        shift: p("o", 0.0),
+        much: p("a", 100.0),
+        soft: [p("ne", 0.0), p("xe", 0.0)],
+        smooth: p("sm", 100.0),
+        form: num(&s["sh"]).unwrap_or(1.0) as u8,
+        count: num(&s["r"]) == Some(2.0),
+        by: num(&s["b"]).unwrap_or(1.0).clamp(1.0, 4.0) as usize - 1,
+        a: q("a"),
+        p: q("p"),
+        s: q("s"),
+        r: q("r"),
+        o: q("o"),
+        space: q("t"),
+        fill: q("fc"),
+    }
+}
+impl Way {
+    fn moves(&self) -> bool {
+        let looks = [&self.a, &self.p, &self.s, &self.r, &self.o, &self.space, &self.fill];
+        [&self.from, &self.to, &self.shift, &self.much].iter().any(|p| p.moves()) || looks.iter().any(|p| p.as_ref().is_some_and(Nums::moves))
+    }
+    /// How much of the change letter `i` of `all` has at `t`.
+    fn at(&self, i: usize, all: usize, t: f32) -> f32 {
+        let k = if self.count { 1.0 } else { all as f32 / 100.0 };
+        let o = self.shift.n(t) * k;
+        let (mut s, mut e) = (self.from.n(t) * k + o, self.to.n(t) * k + o);
+        if s > e {
+            (s, e) = (e, s);
+        }
+        let (i, long) = (i as f32, e - s);
+        let ramp = if long == 0.0 { (i >= e) as u8 as f32 } else { ((0.5 + i - s) / long).clamp(0.0, 1.0) };
+        let on = (i + 0.5 - s).clamp(0.0, long);
+        let m = match self.form {
+            2 => ramp,
+            3 => 1.0 - ramp,
+            4..=6 if long == 0.0 => 0.0,
+            4 => 1.0 - (ramp * 2.0 - 1.0).abs(),
+            5 => (1.0 - (on / long * 2.0 - 1.0).powi(2)).max(0.0).sqrt(),
+            6 => (1.0 + (std::f32::consts::PI * (1.0 + 2.0 * on / long)).cos()) / 2.0,
+            _ if i < s.floor() => 0.0,
+            _ if i < s => (e.min(1.0) - (s - i)).clamp(0.0, 1.0),
+            _ => (e - i).clamp(0.0, 1.0),
+        };
+        let [low, high] = [self.soft[0].n(t) / 100.0, self.soft[1].n(t) / 100.0];
+        let curve = [low.max(0.0), (-low).max(0.0), 1.0 - high.max(0.0), 1.0 + high.min(0.0)];
+        let mut m = if curve == [0.0, 0.0, 1.0, 1.0] { m } else { Ease::Curve(curve).at(m) };
+        let smooth = self.smooth.n(t) / 100.0;
+        if smooth != 1.0 {
+            // from one letter to the next all at once
+            m = ((m - 0.5) / smooth.max(1e-6) + 0.5).clamp(0.0, 1.0);
+        }
+        m * self.much.n(t) / 100.0
     }
 }
 fn say(s: &Value) -> Option<Say> {
@@ -654,17 +743,17 @@ impl Film {
         for c in v["chars"].as_array().into_iter().flatten().take(4000) {
             let (Some(ch), Some(font)) = (c["ch"].as_str().and_then(|c| c.chars().next()), c["fFamily"].as_str()) else { continue };
             let g = Glyph { wide: num(&c["w"]).unwrap_or(0.0), items: items(&c["data"]["shapes"], 0) };
-            f.letters.insert((ch, font.into()), g);
+            f.letters.insert((ch, format!("{font} {}", c["style"].as_str().unwrap_or(""))), g);
         }
         // the names that the layers use for a font, and the family behind them
         if !f.letters.is_empty() {
-            let names: HashMap<&str, &str> =
-                v["fonts"]["list"].as_array().into_iter().flatten().filter_map(|l| Some((l["fName"].as_str()?, l["fFamily"].as_str()?))).collect();
+            let of = |l: &Value| Some((l["fName"].as_str()?.to_string(), format!("{} {}", l["fFamily"].as_str()?, l["fStyle"].as_str().unwrap_or(""))));
+            let names: HashMap<String, String> = v["fonts"]["list"].as_array().into_iter().flatten().filter_map(of).collect();
             for l in f.layers.iter_mut().chain(f.comps.values_mut().flatten()) {
                 if let What::Text(w) = &mut l.what {
                     for (_, s) in &mut w.moments {
-                        if let Some(n) = names.get(s.font.as_str()) {
-                            s.font = n.to_string();
+                        if let Some(n) = names.get(&s.font) {
+                            s.font = n.clone();
                         }
                     }
                 }
@@ -878,40 +967,96 @@ impl Film {
     fn words(&self, w: &Words, t: f32, m: Transform, to: &mut sk::Pixmap, clip: Option<&sk::Mask>, o: f32) {
         let n = w.moments.partition_point(|q| q.0 <= t).max(1) - 1;
         let Some((_, s)) = w.moments.get(n) else { return };
-        for (row, line) in s.text.split('\n').enumerate() {
-            let y = row as f32 * s.step - s.up;
-            if line.chars().any(|c| self.letters.contains_key(&(c, s.font.clone()))) {
-                // the file brings the outlines of its letters along
-                let get = |c: char| self.letters.get(&(c, s.font.clone()));
-                let wide: f32 = line.chars().map(|c| get(c).map_or(0.0, |g| g.wide * s.size / 100.0) + s.space).sum();
-                let mut x = match s.align {
-                    "left" => 0.0,
-                    "right" => -wide,
-                    _ => -wide / 2.0,
-                };
-                for c in line.chars() {
-                    let Some(g) = get(c) else { continue };
-                    let k = s.size / 100.0;
-                    // all outlines of a letter in one go, so that the holes stay open
+        let ty = Type { font: "", weight: s.weight, size: s.size, space: s.space / s.size * 100.0, lead: 1.0, align: s.align };
+        let own = s.text.chars().any(|c| self.letters.contains_key(&(c, s.font.clone())));
+        if !own && w.ways.is_empty() {
+            for (row, line) in s.text.split('\n').enumerate() {
+                // our letters hang from the top of their line, these stand on their foot
+                if let (Some(p), ..) = fonts::letters(line, &ty) {
+                    self.letter(&p, s, s.fill, m.pre_translate(0.0, row as f32 * s.step - s.up - fonts::foot(&ty)), to, clip, o, 1.0);
+                }
+            }
+            return;
+        }
+        // letter by letter: its outline, its size, how wide it is, and its number among letters, words and lines
+        let left = Type { align: "left", ..ty };
+        let foot = fonts::foot(&left);
+        let mut n = [0usize; 4];
+        let mut rows = vec![];
+        for line in s.text.split('\n') {
+            let mut row = vec![];
+            let mut c = line.char_indices().peekable();
+            while let Some((from, ch)) = c.next() {
+                let (p, k, wide) = if let Some(g) = self.letters.get(&(ch, s.font.clone())) {
+                    // the file brings the outlines of its letters along; all of one letter in one go, so that its holes stay open
                     let mut b = PathBuilder::new();
                     draw(&g.items, t, &[], &mut vec![], 0).iter().for_each(|p| b.push_path(p));
-                    if let Some(p) = b.finish() {
-                        self.letter(&p, s, m.pre_translate(x, y).pre_scale(k, k), to, clip, o, k);
+                    (b.finish(), s.size / 100.0, g.wide * s.size / 100.0 + s.space)
+                } else {
+                    // marks above and below stay with their letter
+                    while c.peek().is_some_and(|q| matches!(q.1, '\u{300}'..='\u{36f}' | '\u{e31}' | '\u{e34}'..='\u{e3a}' | '\u{e47}'..='\u{e4e}')) {
+                        c.next();
                     }
-                    x += g.wide * k + s.space;
-                }
-                continue;
+                    let one = &line[from..c.peek().map_or(line.len(), |q| q.0)];
+                    (fonts::letters(one, &left).0.and_then(|p| p.transform(Transform::from_translate(0.0, -foot))), 1.0, fonts::advance(one, &left) + s.space)
+                };
+                row.push((p, k, wide, n));
+                n[0] += 1;
+                n[1] += (ch != ' ') as usize;
+                n[2] += (ch == ' ') as usize;
             }
-            let ty = Type { font: "", weight: s.weight, size: s.size, space: s.space / s.size * 100.0, lead: 1.0, align: s.align };
-            // our letters hang from the top of their line, these stand on their foot
-            if let (Some(p), ..) = fonts::letters(line, &ty) {
-                self.letter(&p, s, m.pre_translate(0.0, y - fonts::foot(&ty)), to, clip, o, 1.0);
+            n[2] += 1;
+            n[3] += 1;
+            rows.push(row);
+        }
+        for (i, row) in rows.iter().enumerate() {
+            let much: Vec<Vec<f32>> = row.iter().map(|l| w.ways.iter().map(|q| q.at(l.3[q.by], n[q.by], t)).collect()).collect();
+            let wider = |k: &[f32]| w.ways.iter().zip(k).filter_map(|(q, k)| Some(q.space.as_ref()?.n(t) * k)).sum::<f32>();
+            let wide: f32 = row.iter().zip(&much).map(|(l, k)| l.2 + wider(k)).sum();
+            let mut x = match s.align {
+                "left" => 0.0,
+                "right" => -wide,
+                _ => -wide / 2.0,
+            };
+            for ((p, k, long, _), much) in row.iter().zip(&much) {
+                let (mx, my) = w.mid.xy(t);
+                let (mx, my) = (mx * long * 0.005, my * s.size * 0.00857);
+                let (mut tr, mut much_o, mut fill) = (m.pre_translate(x + long / 2.0 + mx, i as f32 * s.step - s.up + my), 1.0, s.fill);
+                let on = |f: fn(&Way) -> &Option<Nums>| w.ways.iter().zip(much).filter_map(move |(q, k)| Some((f(q).as_ref()?, *k)));
+                for (p, k) in on(|q| &q.p) {
+                    let (x, y) = p.xy(t);
+                    tr = tr.pre_translate(x * k, y * k);
+                }
+                for (r, k) in on(|q| &q.r) {
+                    tr = tr.pre_rotate(r.n(t) * k);
+                }
+                for (z, k) in on(|q| &q.s) {
+                    let (x, y) = z.xy(t);
+                    tr = tr.pre_scale(1.0 + (x / 100.0 - 1.0) * k, 1.0 + (y / 100.0 - 1.0) * k);
+                }
+                for (a, k) in on(|q| &q.a) {
+                    let (x, y) = a.xy(t);
+                    tr = tr.pre_translate(-x * k, -y * k);
+                }
+                for (q, k) in on(|q| &q.o) {
+                    much_o += (q.n(t) / 100.0 * k - much_o) * k;
+                }
+                for (c, k) in on(|q| &q.fill) {
+                    fill = fill.map(|f| f.mix(ink(&c.at(t), 1.0), k));
+                }
+                if let Some(p) = p
+                    && much_o > 0.002
+                    && tr.sx * tr.sy - tr.kx * tr.ky != 0.0
+                {
+                    self.letter(p, s, fill, tr.pre_translate(-long / 2.0 - mx, -my).pre_scale(*k, *k), to, clip, o * much_o.min(1.0), *k);
+                }
+                x += long + wider(much);
             }
         }
     }
     #[allow(clippy::too_many_arguments)]
-    fn letter(&self, p: &sk::Path, s: &Say, m: Transform, to: &mut sk::Pixmap, clip: Option<&sk::Mask>, o: f32, k: f32) {
-        if let Some(c) = s.fill {
+    fn letter(&self, p: &sk::Path, s: &Say, fill: Option<Ink>, m: Transform, to: &mut sk::Pixmap, clip: Option<&sk::Mask>, o: f32, k: f32) {
+        if let Some(c) = fill {
             to.fill_path(p, &raster::paint(faint(c, o)), sk::FillRule::Winding, m, clip);
         }
         if let Some((c, w)) = s.line {
@@ -947,7 +1092,7 @@ impl Film {
                 || (l.ip > self.from && l.ip < self.to)
                 || l.op < self.to
                 || matches!(&l.what, What::Shapes(s) if some(s))
-                || matches!(&l.what, What::Text(w) if w.moments.len() > 1)
+                || matches!(&l.what, What::Text(w) if w.moments.len() > 1 || w.ways.iter().any(Way::moves))
                 || l.masks.iter().any(|m| matches!(&m.k, Prop::Keys(k, _) if k.len() > 1) || m.o.moves())
         })
     }

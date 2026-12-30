@@ -78,10 +78,11 @@ impl Scene {
         let (a, r, d) = grid(name, w, h);
         (a, d) == self.size && r == self.rows && matches!((&self.kind, name), (Kind::Town(_), "town") | (Kind::Winter(_), "winter"))
     }
-    /// Which part of the rows is to be seen, 0..1 from the top: the shore rather than the sky.
-    pub fn part(&self) -> (f32, f32) {
+    /// Which part of the rows is to be seen, 0..1 from the top: the shore rather than the sky, or what lies around `mid`.
+    pub fn part(&self, mid: Option<f32>) -> (f32, f32) {
         let over = (self.size.1 - self.rows) as f32 / self.size.1 as f32;
-        (over * 0.86, 1.0 - over * 0.14)
+        let top = mid.map_or(over * 0.86, |m| (m - (1.0 - over) / 2.0).clamp(0.0, over));
+        (top, top + 1.0 - over)
     }
     /// True = there is a new picture.
     pub fn step(&mut self, m: Moment) -> bool {
@@ -317,14 +318,14 @@ mod tests {
         let noon = Moment::new(&f(12), "");
         assert_eq!(noon.weather, Weather::Snow);
         let mut s = Scene::new("town", 1080.0, 2340.0, noon).unwrap();
-        assert_eq!((s.size, s.part()), ((270, 585), (0.0, 1.0)));
+        assert_eq!((s.size, s.part(None)), ((270, 585), (0.0, 1.0)));
         let day = light(&s);
         assert!(!s.step(noon) && s.step(Moment::new(&f(23), "rain")));
         assert!(light(&s) * 2 < day, "{day} {}", light(&s));
         assert!(s.fits("town", 1080.0, 2340.0) && !s.fits("winter", 1080.0, 2340.0) && !s.fits("town", 1010.0, 550.0));
         // a wide box shows the shore
         let s = Scene::new("town", 1010.0, 550.0, noon).unwrap();
-        assert!(s.size.1 == 332 && s.part().0 > 0.3 && s.part().1 > 0.9);
+        assert!(s.size.1 == 332 && s.part(None).0 > 0.3 && s.part(None).1 > 0.9);
         assert!(Scene::new("moon", 100.0, 100.0, noon).is_none());
     }
     #[test]

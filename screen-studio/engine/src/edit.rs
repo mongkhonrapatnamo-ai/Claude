@@ -200,6 +200,7 @@ impl Editor {
     pub fn save(&mut self, files: &Path) -> bool {
         self.commit();
         if self.dirty {
+            self.doc.made.clear();
             match store::save(files, &self.id, &self.doc) {
                 Ok(()) => (self.dirty, self.touched) = (false, true),
                 Err(e) => log::error!("save: {e}"),

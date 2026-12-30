@@ -204,3 +204,78 @@ snow	Snow	หิมะ
 rain	Rain	ฝน
 blossom	Blossoms	ดอกไม้บาน
 scene_note	Its light and its moon follow the real time.	แสง​และ​พระ​จันทร์​ใน​ภาพ​เปลี่ยน​ตาม​เวลา​จริง
+l_card	Card	การ์ด
+l_time	Time	เวลา
+l_day	Weekday	วัน
+l_date	Date	วันที่
+l_month	Month	เดือน
+l_year	Year	ปี
+l_hour	Hours	ชั่วโมง
+l_minute	Minutes	นาที
+l_second	Seconds	วินาที
+l_dot	Dot	จุดกลาง
+l_dots	Days of the year	จุดของทั้งปี
+l_marks	Marks	ขีดรอบหน้าปัด
+l_ring	Ring	วงแหวน
+l_bar	Bar	แถบ
+l_line	Line	เส้น
+l_icon	Drawing	ลายเส้น
+l_words	Words	ข้อความ
+l_part	Percent	เปอร์เซ็นต์
+l_place	Place	สถานที่
+l_gap	Time difference	เวลาต่างกัน
+l_alarm	Alarm	นาฬิกาปลุก
+l_battery	Battery	แบตเตอรี่
+l_when	When	เมื่อไร
+l_title	Title	ชื่อเรื่อง
+l_artist	Artist	ศิลปิน
+l_cover	Cover	ภาพปก
+l_plate	Button	ปุ่ม
+l_name	Name	ชื่อ
+l_mark	Mark	แถบสี
+l_moon	Moon	ดวงจันทร์
+l_days	Days	จำนวนวัน
+l_photo	Picture	รูป
+l_shade	Shade	เงา
+l_scene	Scene	ฉาก
+r_time	Big clock	นาฬิกาตัวใหญ่
+r_hands	Clock with hands	นาฬิกาเข็ม
+r_stack	Stacked clock	นาฬิกาสองชั้น
+r_ring	Day ring	วงแหวนของวัน
+r_said	Time in words	บอกเวลาเป็นคำ
+r_rings	Three rings	สามวงแหวน
+r_world	World clock	เวลารอบโลก
+r_today	Today	วันนี้
+r_day	Date	วันที่
+r_month	Month	ปฏิทินเดือน
+r_plan	Next plans	นัดถัดไป
+r_hello	Greeting	คำทักทาย
+r_count	Countdown	นับวัน
+r_year	Year in dots	จุดทั้งปี
+r_bars	How far along	ผ่านไปเท่าไร
+r_moon	Moon tonight	ดวง​จันทร์​คืน​นี้
+r_battery	Battery	แบตเตอรี่
+r_phone	This phone	เครื่องนี้
+r_alarm	Next alarm	ปลุก​ครั้ง​ต่อ​ไป
+r_tools	Tools	เครื่องมือ
+r_search	Search	ช่องค้นหา
+r_shelf	App shelf	ชั้นวางแอป
+r_music	Music	เพลง
+r_note	Note	โน้ต
+r_photo	Picture and time	รูปกับเวลา
+r_scene	Drawn scene	ฉากวาด
+r_solid	3D model	โมเดล 3D
+s_white	White	ขาว
+s_clear	Clear	ใส
+s_mist	Mist	หมอก
+s_sea	Sea	ทะเล
+s_ink	Ink	หมึก
+s_sand	Sand	ทราย
+s_rose	Rose	ชมพู
+s_mint	Mint	มินต์
+g_clock	Clocks	นาฬิกา
+g_date	Days	วันและปฏิทิน
+g_phone	Phone	เครื่อง
+g_apps	Apps	แอป
+g_music	Music	เพลง
+g_own	Your own	ของคุณเอง

@@ -99,12 +99,12 @@ fn draws_flat_layers() {
 #[test]
 fn draws_the_samples() {
     let g = gpu();
-    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../app/src/main/assets"));
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let mut n = 0;
     for f in std::fs::read_dir(root.join("samples")).unwrap() {
-        let f = f.unwrap();
-        let name = f.file_name().into_string().unwrap();
-        let d = Doc::parse(&std::fs::read_to_string(f.path().join("project.json")).unwrap()).unwrap();
+        let f = f.unwrap().path();
+        let name = f.file_stem().unwrap().to_str().unwrap().to_string();
+        let d = Doc::parse(&std::fs::read_to_string(&f).unwrap()).unwrap();
         let dir = std::env::temp_dir().join("salt-look").join(&name);
         std::fs::create_dir_all(dir.join("assets")).unwrap();
         std::fs::copy(root.join("models/shark.glb"), dir.join("assets/shark.glb")).unwrap();
@@ -115,4 +115,51 @@ fn draws_the_samples() {
         n += 1;
     }
     assert!(n >= 8);
+}
+
+/// Every ready-made widget in every size, side by side on a wallpaper: ready-<look>.png
+#[test]
+fn draws_the_ready_widgets() {
+    use salt::{ready, raster::Pic};
+    let (g, dir) = (gpu(), dir());
+    let only: Option<usize> = std::env::var("LOOK").ok().and_then(|v| v.parse().ok());
+    let thai = std::env::var("THAI").is_ok();
+    for (n, s) in ready::STYLES.iter().enumerate().filter(|(n, _)| only.is_none_or(|o| o == *n)) {
+        let look = ready::Look { style: n, thai, ..Default::default() };
+        // rows of the same height, as many as fit beside each other
+        let (wide, k, gap) = (2060u32, 0.4f32, 20u32);
+        let mut all: Vec<(u32, u32, Pic)> = vec![];
+        let (mut x, mut y, mut row) = (gap, gap, 0);
+        let mut jobs: Vec<(&ready::Ready, &str)> = ready::ALL.iter().flat_map(|r| r.sizes.iter().map(move |s| (r, *s))).collect();
+        jobs.sort_by_key(|j| ["bar", "half", "wide", "small", "icon", "big", "tall"].iter().position(|q| *q == j.1));
+        for (r, size) in jobs {
+            let d = r.make(size, &look, &Default::default());
+            let (w, h) = ((d.w * k) as u32, (d.h * k) as u32);
+            if x + w + gap > wide {
+                (x, y, row) = (gap, y + row + gap, 0);
+            }
+            let p = page::picture(&g, &dir, &d, w, h, 900, &Facts { thai, ..Facts::still() }).unwrap();
+            assert!(p.px.iter().skip(3).step_by(4).any(|a| *a > 60), "{} {size} is empty", r.key);
+            all.push((x, y, p));
+            x += w + gap;
+            row = row.max(h);
+        }
+        let mut sheet = Pic::new(wide, y + row + gap);
+        for (i, q) in sheet.px.chunks_exact_mut(4).enumerate() {
+            let f = (i as u32 / wide) as f32 / (y + row) as f32;
+            q.copy_from_slice(&[(120.0 + 60.0 * f) as u8, (165.0 + 30.0 * f) as u8, (200.0 + 10.0 * f) as u8, 255]);
+        }
+        for (x, y, p) in all {
+            for j in 0..p.h {
+                for i in 0..p.w {
+                    let a = &p.px[((j * p.w + i) * 4) as usize..][..4];
+                    let b = &mut sheet.px[(((y + j) * wide + x + i) * 4) as usize..][..4];
+                    for c in 0..3 {
+                        b[c] = (a[c] as u32 + b[c] as u32 * (255 - a[3] as u32) / 255).min(255) as u8;
+                    }
+                }
+            }
+        }
+        save(&sheet, &format!("ready-{}{}.png", s.key, if thai { "-th" } else { "" }));
+    }
 }

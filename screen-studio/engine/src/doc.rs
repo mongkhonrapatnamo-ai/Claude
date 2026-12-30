@@ -318,7 +318,7 @@ pub struct Bind {
 pub struct Layer {
     pub id: u32,
     pub name: String,
-    /// image, shape, text, draw, model, clip, lottie, svg, scene or month
+    /// image, shape, text, draw, model, clip, lottie, svg, scene, month, dots (of a year, month, week or day) or moon
     #[serde(rename = "type")]
     pub kind: String,
     #[serde(skip_serializing_if = "is_yes")]
@@ -373,7 +373,7 @@ pub struct Layer {
     pub to: i32,
     #[serde(skip_serializing_if = "is_one")]
     pub speed: f32,
-    /// rect, oval, star, poly, heart, drop, line, ring, path; for a scene its name
+    /// rect, oval, star, poly, heart, drop, line, ring, path, glyph (`d` = its name); for a scene its name
     #[serde(skip_serializing_if = "String::is_empty")]
     pub shape: String,
     /// for a path: the outline as in SVG, 0..1 across the box; for a scene the weather
@@ -787,7 +787,7 @@ impl Layer {
     }
     /// It shows something that changes with the world outside.
     pub fn lives(&self) -> bool {
-        self.on && (!self.live.is_empty() || !self.bind.is_empty() || matches!(self.kind.as_str(), "month" | "scene") || self.src.starts_with("live:"))
+        self.on && (!self.live.is_empty() || !self.bind.is_empty() || matches!(self.kind.as_str(), "month" | "scene" | "dots" | "moon") || self.src.starts_with("live:"))
     }
 
     /// Which picture of a moving image shows at `t` (it keeps its own rhythm).
@@ -853,6 +853,9 @@ pub struct Doc {
     /// where it comes from: "shot" = a picture or clip of the user's, "set" = made with an icon set, otherwise ""
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub from: String,
+    /// what a ready-made widget was made from, see [crate::ready::Made]; gone once it was changed by hand
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub made: String,
     #[serde(default)]
     pub layers: Vec<Layer>,
 }
@@ -870,6 +873,7 @@ impl Doc {
             bg: vec![Ink::WHITE],
             tap: String::new(),
             from: String::new(),
+            made: String::new(),
             layers: vec![],
         }
     }

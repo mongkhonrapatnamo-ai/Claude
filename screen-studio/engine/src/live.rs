@@ -139,6 +139,10 @@ pub fn facts() -> Facts {
 }
 
 impl Facts {
+    /// How old the moon is, 0..1 (0 = new, 0.5 = full).
+    pub fn moon(&self) -> f64 {
+        crate::town::moon_at(self.now.millis() / 1000 - self.tz)
+    }
     /// Quarter past five on a Tuesday, for small pictures.
     pub fn still() -> Facts {
         Facts { now: Now { y: 2026, mo: 12, d: 29, wd: 2, h: 17, mi: 36, s: 0, ms: 0 }, battery: Some(76), sample: true, ..Default::default() }
@@ -206,8 +210,25 @@ impl Facts {
                 let gone = if s.on && s.when > 0 { (n.millis() - self.tz * 1000 - s.when).max(0) } else { 0 };
                 ((s.at + gone) as f64 / s.len as f64).min(1.0)
             }),
-            _ => 0.0,
+            "playing" => self.song().is_some_and(|s| s.on) as i32 as f64,
+            "paused" => !self.song().is_some_and(|s| s.on) as i32 as f64,
+            _ => src.strip_prefix("event").and_then(|n| n.parse::<usize>().ok()).map_or(0.0, |n| self.event(n.max(1) - 1).is_some() as i32 as f64),
         }) as f32
+    }
+    /// A colour that something alive has: that of the calendar an event stands in.
+    pub fn ink(&self, src: &str) -> Option<Ink> {
+        self.event(src.strip_prefix("event")?.parse::<usize>().ok()?.max(1) - 1)?.c
+    }
+    /// How far a stretch of days is: how many there are, and which one is today (0 = the first). Of a day: its hours.
+    fn stretch(&self, of: &str) -> (i64, i64) {
+        let n = &self.now;
+        let (a, b) = match of {
+            "day" => return (24, n.h as i64),
+            "week" => (n.days() - (n.wd - self.monday as i32).rem_euclid(7) as i64, 0),
+            "month" => (days(n.y, n.mo, 1), days(n.y + n.mo / 12, n.mo % 12 + 1, 1)),
+            _ => (days(n.y, 1, 1), days(n.y + 1, 1, 1)),
+        };
+        (if b == 0 { 7 } else { b - a }, n.days() - a)
     }
 }
 
@@ -227,7 +248,7 @@ pub fn pieces(live: &str) -> Vec<Piece> {
     let one = |s: &str| {
         let (s, zone) = s.split_once('@').unwrap_or((s, ""));
         let (thai, p) = s.strip_prefix("th:").map_or((false, s), |p| (true, p));
-        if thai || (is_time(p) && !p.starts_with("days:")) { Piece::Time(p.into(), thai, zone.into()) } else { Piece::Fact(s.into()) }
+        if is_time(p) { Piece::Time(p.into(), thai, zone.into()) } else { Piece::Fact(s.into()) }
     };
     if !live.contains('{') {
         return vec![one(live)];
@@ -251,6 +272,8 @@ pub fn pieces(live: &str) -> Vec<Piece> {
 fn is_time(p: &str) -> bool {
     let mut quote = false;
     !p.is_empty()
+        && !p.starts_with("days")
+        && !p.starts_with('%')
         && p.chars().any(|c| c.is_ascii_alphabetic())
         && p.chars().all(|c| {
             if c == '\'' {
@@ -377,7 +400,13 @@ pub fn said(c: char, n: usize, t: &Now, thai: bool) -> String {
         'B' => (t.y + 543).to_string(),
         // hour and minute in words
         'W' => spelled(if thai { t.h } else { (t.h + 11) % 12 + 1 }, thai),
-        'N' => spelled(t.mi, thai),
+        'N' => match (t.mi, thai) {
+            (0, true) => "ตรง".into(),
+            (0, false) => "o’clock".into(),
+            (m, true) => spelled(m, true) + "นาที",
+            (m @ 1..10, false) => format!("oh {}", spelled(m, false)),
+            (m, false) => spelled(m, false),
+        },
         c => c.to_string().repeat(n),
     }
 }
@@ -392,13 +421,19 @@ pub fn time(p: &str, t: &Now, thai: bool) -> String {
         .collect()
 }
 
+/// How many seconds another place is ahead of UTC. As long as the phone has not said it, the winter time of the places we know.
+fn ahead(f: &Facts, zone: &str) -> Option<i64> {
+    f.zones.get(zone).copied().or_else(|| crate::ready::PLACES.iter().find(|p| p.0 == zone).map(|p| p.3 * 60))
+}
 /// The clock of another place, or here when nothing is known about it.
-fn there(f: &Facts, zone: &str) -> Now {
-    f.zones.get(zone).map_or(f.now, |z| Now::from(f.now.millis() + (z - f.tz) * 1000))
+pub fn there(f: &Facts, zone: &str) -> Now {
+    ahead(f, zone).map_or(f.now, |z| Now::from(f.now.millis() + (z - if f.sample && f.tz == 0 { 25_200 } else { f.tz }) * 1000))
 }
 
 fn fact(k: &str, f: &Facts) -> String {
-    let t = |e: &str, th: &str| if f.thai { th.to_string() } else { e.to_string() };
+    // th: or en: in front of it asks for one language, whatever the app speaks
+    let (k, thai) = [("th:", true), ("en:", false)].iter().find_map(|(p, t)| Some((k.strip_prefix(p)?, *t))).unwrap_or((k, f.thai));
+    let t = |e: &str, th: &str| if thai { th.to_string() } else { e.to_string() };
     let hm = |ms: i64| time("HH:mm", &Now::from(ms), false);
     if let Some(d) = k.strip_prefix("days:") {
         let mut p = d.splitn(3, '-').filter_map(|v| v.parse::<i32>().ok());
@@ -407,6 +442,24 @@ fn fact(k: &str, f: &Facts) -> String {
             return String::new();
         }
         return (days(y, m, d) - f.now.days()).abs().to_string();
+    }
+    if let Some(z) = k.strip_prefix("gap:") {
+        let m = (there(f, z).millis() - f.now.millis()) / 60_000;
+        let h = m.abs() / 60;
+        let part = ["", "¼", "½", "¾"][(m.abs() % 60 / 15) as usize];
+        let n = format!("{}{}{part}", if m < 0 { "−" } else { "+" }, if h == 0 && !part.is_empty() { String::new() } else { h.to_string() });
+        return if m == 0 { t("Same time", "เวลาเดียวกัน") } else { t(&format!("{n} h"), &format!("{n} ชม.")) };
+    }
+    if let Some(d) = k.strip_prefix("daysword:") {
+        let mut p = d.splitn(3, '-').filter_map(|v| v.parse::<i32>().ok());
+        let (Some(y), Some(m), Some(d)) = (p.next(), p.next(), p.next()) else { return String::new() };
+        return match days(y, m.clamp(1, 12), d) - f.now.days() {
+            0 => t("days · it is today", "วัน · ถึงแล้ววันนี้"),
+            1 => t("day to go", "วันที่เหลือ"),
+            -1 => t("day ago", "วันที่ผ่านมา"),
+            2.. => t("days to go", "วันที่เหลือ"),
+            _ => t("days ago", "วันที่ผ่านมา"),
+        };
     }
     if let Some(r) = k.strip_prefix("event") {
         let (n, what) = r.split_once('.').unwrap_or((r, ""));
@@ -426,8 +479,8 @@ fn fact(k: &str, f: &Facts) -> String {
         let day = match gap {
             ..=0 => t("Today", "วันนี้"),
             1 => t("Tomorrow", "พรุ่งนี้"),
-            2..=6 => time("EEEE", &a, f.thai),
-            _ => time("d MMM", &a, f.thai),
+            2..=6 => time("EEEE", &a, thai),
+            _ => time("d MMM", &a, thai),
         };
         return match what {
             "time" if e.all => t("All day", "ทั้งวัน"),
@@ -465,6 +518,16 @@ fn fact(k: &str, f: &Facts) -> String {
         "artist" => song(&|s| s.artist.clone()),
         "player" => song(&|s| s.app.clone()),
         "alarm" => f.alarm.map(hm).or_else(|| f.sample.then(|| "06:30".into())).unwrap_or_else(|| t("No alarm", "ไม่ได้ตั้งปลุก")),
+        // when it rings: today says nothing, everything else says the day
+        "alarmday" => match f.alarm.map(Now::from) {
+            Some(a) => match a.days() - f.now.days() {
+                0 => t("Today", "วันนี้"),
+                1 => t("Tomorrow", "พรุ่งนี้"),
+                _ => time("EEEE", &a, thai),
+            },
+            None if f.sample => t("Tomorrow", "พรุ่งนี้"),
+            None => String::new(),
+        },
         "storage" => f.storage.or(f.sample.then_some(58)).map(|b| b.to_string()).unwrap_or_default(),
         "memory" => f.memory.or(f.sample.then_some(47)).map(|b| b.to_string()).unwrap_or_default(),
         "greeting" => match f.now.h {
@@ -473,8 +536,20 @@ fn fact(k: &str, f: &Facts) -> String {
             17..=20 => t("Good evening", "สวัสดีตอนเย็น"),
             _ => t("Good night", "ราตรีสวัสดิ์"),
         },
+        "moon" => {
+            const EN: [&str; 8] = ["New moon", "Waxing crescent", "First quarter", "Waxing gibbous", "Full moon", "Waning gibbous", "Last quarter", "Waning crescent"];
+            const TH: [&str; 8] = ["เดือนดับ", "ข้างขึ้น\u{200b}เสี้ยว", "ขึ้น\u{200b}ครึ่งดวง", "ข้างขึ้น\u{200b}ค่อนดวง", "เต็มดวง", "ข้างแรม\u{200b}ค่อนดวง", "แรม\u{200b}ครึ่งดวง", "ข้างแรม\u{200b}เสี้ยว"];
+            let i = (f.moon() * 8.0).round() as usize % 8;
+            t(EN[i], TH[i])
+        }
+        "moonlight" => (((1.0 - (f.moon() * std::f64::consts::TAU).cos()) / 2.0 * 100.0).round() as i32).to_string(),
+        "%year" | "%month" | "%week" | "%day" => ((f.part(&k[1..]) * 100.0).floor() as i32).to_string(),
         "dayofyear" => (f.now.days() - days(f.now.y, 1, 1) + 1).to_string(),
         "yearleft" => (days(f.now.y + 1, 1, 1) - f.now.days()).to_string(),
+        "daysleft" => {
+            let n = days(f.now.y + 1, 1, 1) - f.now.days();
+            t(&format!("{n} day{} left", if n == 1 { "" } else { "s" }), &format!("เหลืออีก {n} วัน"))
+        }
         _ => String::new(),
     }
 }
@@ -487,6 +562,54 @@ pub fn words(live: &str, f: &Facts) -> String {
             Piece::Said(s) => s,
             Piece::Time(p, th, z) => time(&p, &if z.is_empty() { f.now } else { there(f, &z) }, th),
             Piece::Fact(k) => fact(&k, f),
+        })
+        .collect()
+}
+
+/// The day a countdown runs to, in milliseconds.
+fn when(k: &str) -> i64 {
+    let v: Vec<i32> = k.rsplit(':').next().unwrap_or_default().split('-').filter_map(|v| v.parse().ok()).collect();
+    if let [y, m, d] = v[..] { days(y, m.clamp(1, 12), d) * 86_400_000 } else { 0 }
+}
+
+/// The words at their widest, whatever the clock says: the room they need.
+pub fn widest(live: &str, ty: &Type, f: &Facts) -> String {
+    let long = |v: Vec<String>| v.into_iter().map(|s| (fonts::width(&s, ty), s)).max_by(|a, b| a.0.total_cmp(&b.0)).map(|m| m.1).unwrap_or_default();
+    let digit = long((0..10).map(|d| d.to_string()).collect());
+    let all = |c: char, n: usize, thai: bool| -> Vec<String> {
+        let t = |h, mi, d, mo, wd| Now { y: 2026, mo, d, wd, h, mi, s: 0, ms: 0 };
+        match c {
+            'a' => vec!["AM".into(), "PM".into()],
+            'E' => (0..7).map(|w| said(c, n, &t(0, 0, 1, 1, w), thai)).collect(),
+            'M' if n > 2 => (1..13).map(|m| said(c, n, &t(0, 0, 1, m, 0), thai)).collect(),
+            'W' => (0..24).map(|h| said(c, n, &t(h, 0, 1, 1, 0), thai)).collect(),
+            'N' => (0..60).map(|m| said(c, n, &t(0, m, 1, 1, 0), thai)).collect(),
+            'y' | 'B' => vec![digit.repeat(if n == 2 && c == 'y' { 2 } else { 4 })],
+            _ => vec![digit.repeat(2)],
+        }
+    };
+    pieces(live)
+        .into_iter()
+        .map(|p| match p {
+            Piece::Said(s) => s,
+            Piece::Time(p, thai, _) => tokens(&p)
+                .into_iter()
+                .map(|k| match k {
+                    Token::Part(c, n) => long(all(c, n, thai)),
+                    Token::Text(s) => s,
+                })
+                .collect(),
+            Piece::Fact(k) => match k.trim_start_matches("th:").trim_start_matches("en:") {
+                "battery" | "storage" | "memory" | "dayofyear" | "yearleft" | "%year" | "%month" | "%week" | "%day" | "moonlight" => "100".into(),
+                "alarm" => long(vec![format!("{0}{0}:{0}{0}", digit), fact(&k, &Facts::default())]),
+                "greeting" => long([8, 13, 18, 23].map(|h| fact(&k, &Facts { now: Now { h, ..f.now }, thai: f.thai, ..Default::default() })).into()),
+                "moon" => long((0..8).map(|i| fact(&k, &Facts { now: Now::from(947_182_440_000 + i * 318_930_350), thai: f.thai, ..Default::default() })).collect()),
+                "alarmday" => long((0..7).map(|i| fact(&k, &Facts { alarm: Some(f.now.millis() + i * 86_400_000), ..f.clone() })).collect()),
+                "daysleft" => fact(&k, &Facts { now: Now { mo: 1, d: 1, ..f.now }, ..f.clone() }),
+                n if n.starts_with("days:") => "100".into(),
+                n if n.starts_with("daysword:") => long((-2..3).map(|i| fact(&k, &Facts { now: Now::from(when(n) - i * 86_400_000), ..f.clone() })).collect()),
+                _ => fact(&k, &Facts { sample: true, ..f.clone() }),
+            },
         })
         .collect()
 }
@@ -549,9 +672,91 @@ pub fn month(m: &mut sk::PixmapMut, l: &Layer, t: sk::Transform, f: &Facts) {
     }
 }
 
+/// One dot for every day of a year (or month, week) or hour of a day: those behind us, today, those to come.
+pub fn dots(m: &mut sk::PixmapMut, l: &Layer, t: sk::Transform, f: &Facts) {
+    let (n, now) = f.stretch(&l.live);
+    // as many columns as make the dots stand evenly in the box
+    let cols = (1..=n).min_by(|a, b| {
+        let off = |c: i64| ((l.w / c as f32) / (l.h / (n as f32 / c as f32).ceil())).ln().abs();
+        off(*a).total_cmp(&off(*b))
+    });
+    let cols = cols.unwrap_or(1);
+    let rows = (n + cols - 1) / cols;
+    let step = (l.w / cols as f32).min(l.h / rows as f32);
+    let (x0, y0) = ((l.w - step * cols as f32) / 2.0, (l.h - step * rows as f32) / 2.0);
+    let r = step * 0.5 * if l.inner > 0.0 { l.inner } else { 0.62 };
+    let today = if l.fill2.3 > 0 { l.fill2 } else { l.line };
+    for (which, ink, k) in [(0, l.line, 1.0), (1, today, 1.25), (2, l.fill, 1.0)] {
+        let mut b = sk::PathBuilder::new();
+        for i in 0..n {
+            if (i - now).signum() + 1 == which {
+                b.push_circle(x0 + step * ((i % cols) as f32 + 0.5), y0 + step * ((i / cols) as f32 + 0.5), r * k);
+            }
+        }
+        if let Some(p) = b.finish() {
+            m.fill_path(&p, &raster::paint(ink), sk::FillRule::Winding, t, None);
+        }
+    }
+}
+
+/// The moon as it stands tonight: `fill` is its light, `line` the part in the dark.
+pub fn moon(m: &mut sk::PixmapMut, l: &Layer, t: sk::Transform, f: &Facts) {
+    let age = f.moon();
+    let r = l.w.min(l.h) / 2.0;
+    let (cx, cy) = (l.w / 2.0, l.h / 2.0);
+    if let Some(p) = sk::PathBuilder::from_circle(cx, cy, r) {
+        m.fill_path(&p, &raster::paint(l.line), sk::FillRule::Winding, t, None);
+    }
+    // the light's edge is half an ellipse: from the lit rim to the line between light and dark
+    let lit = if age < 0.5 { 1.0 } else { -1.0 }; // the right side while it grows
+    let inner = (age * std::f64::consts::TAU).cos() as f32 * r * lit;
+    let mut b = sk::PathBuilder::new();
+    const N: i32 = 48;
+    for i in 0..=N {
+        let a = i as f32 / N as f32 * std::f32::consts::PI;
+        let (x, y) = (cx + a.sin() * r * lit, cy - a.cos() * r);
+        if i == 0 { b.move_to(x, y) } else { b.line_to(x, y) }
+    }
+    for i in (0..=N).rev() {
+        let a = i as f32 / N as f32 * std::f32::consts::PI;
+        b.line_to(cx + a.sin() * inner, cy - a.cos() * r);
+    }
+    b.close();
+    if let Some(p) = b.finish() {
+        m.fill_path(&p, &raster::paint(l.fill), sk::FillRule::Winding, t, None);
+        // a few seas, only where there is light
+        let Some(mut lit) = sk::Mask::new(m.width(), m.height()) else { return };
+        lit.fill_path(&p, sk::FillRule::Winding, true, t);
+        let sea = l.fill.mix(l.line, 0.22);
+        for (x, y, q) in [(-0.32, -0.28, 0.2), (0.18, -0.42, 0.13), (0.3, 0.08, 0.22), (-0.2, 0.3, 0.16), (0.05, -0.08, 0.1), (0.12, 0.52, 0.12)] {
+            if let Some(c) = sk::PathBuilder::from_circle(cx + x * r, cy + y * r, q * r) {
+                m.fill_path(&c, &raster::paint(sea), sk::FillRule::Winding, t, Some(&lit));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_the_widest_words() {
+        let f = Facts::still();
+        let t = Type::plain(100.0, 600);
+        for (live, now) in [("HH:mm", "20:48"), ("{EEEE} {d}", "Wednesday 28"), ("{th:EEEE}", "พฤหัสบดี"), ("{battery}%", "100%"), ("{W}\n{N}", "eleven\ntwenty seven"), ("{en:greeting}", "Good afternoon")] {
+            let w = widest(live, &t, &f);
+            assert!(fonts::width(&w, &t) >= fonts::width(now, &t) - 0.01, "{live}: {w}");
+        }
+        assert_eq!(words("{en:greeting} {th:greeting}", &f), "Good evening สวัสดีตอนเย็น");
+        assert_eq!(words("{%day} {alarmday}", &f), "73 Tomorrow");
+        assert_eq!(f.stretch("year"), (365, 362));
+        assert_eq!(f.stretch("month"), (31, 28));
+        assert_eq!(f.stretch("week"), (7, 2));
+        assert_eq!((f.part("event1"), f.part("event9")), (1.0, 0.0));
+        // full moon on Christmas Eve 2026
+        assert_eq!(words("{en:moon}", &Facts { now: Now { d: 24, ..f.now }, ..f.clone() }), "Full moon");
+    }
 
     #[test]
     fn dates_there_and_back() {
@@ -572,7 +777,11 @@ mod tests {
         assert_eq!(w("h:mm a", &f), "5:36 PM");
         assert_eq!(w("{th:EEEE}ที่ {th:d MMMM BBBB}", &f), "อังคารที่ 29 ธันวาคม 2569");
         assert_eq!(w("{W} {N}", &f), "five thirty six");
-        assert_eq!(w("{th:W}โมง{th:N}", &f), "สิบเจ็ดโมงสามสิบหก");
+        assert_eq!(w("{th:W}นาฬิกา {th:N}", &f), "สิบเจ็ดนาฬิกา สามสิบหกนาที");
+        let at = |mi: i32| Facts { now: Now { mi, ..f.now }, ..f.clone() };
+        assert_eq!((w("{W} {N}", &at(0)), w("{W} {N}", &at(5)), w("{th:N}", &at(0))), ("five o’clock".into(), "five oh five".into(), "ตรง".into()));
+        assert_eq!(w("{en:gap:Europe/London} {th:gap:Asia/Kolkata} {en:gap:Asia/Bangkok}", &f), "−7 h −1½ ชม. Same time");
+        assert_eq!(w("{en:daysword:2026-12-30} {en:daysword:2026-12-20} {en:daysleft}", &f), "day to go days ago 3 days left");
         assert_eq!(w("{battery}% left", &f), "76% left");
         assert_eq!(w("{days:2027-04-13} days", &f), "105 days");
         f.zones.insert("Asia/Tokyo".into(), 9 * 3600);

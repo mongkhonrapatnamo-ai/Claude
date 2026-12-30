@@ -24,7 +24,7 @@ const FIRST: [(&str, &str, u32); 10] = [
     ("sway", include_str!("../samples/sway.json"), 1),
     ("swim", include_str!("../samples/swim.json"), 1),
 ];
-static SHARK: &[u8] = include_bytes!("../models/shark.glb");
+pub static SHARK: &[u8] = include_bytes!("../models/shark.glb");
 
 /// A name that can be a folder and nothing else.
 pub fn good(id: &str) -> bool {
@@ -213,6 +213,8 @@ pub struct Item {
     /// the drawn scene in it, and its weather
     pub scene: String,
     pub weather: String,
+    /// made from a recipe, so its look can be changed with a tap
+    pub made: bool,
     pub changed: u64,
 }
 impl Item {
@@ -226,6 +228,7 @@ impl Item {
             film: d.layers.iter().any(|l| l.frames.len() > 1),
             scene: d.scene().map(|l| l.shape.clone()).unwrap_or_default(),
             weather: d.scene().map(|l| l.d.clone()).unwrap_or_default(),
+            made: !d.made.is_empty(),
             name: d.name,
             kind: d.kind,
             w: d.w,
@@ -328,7 +331,7 @@ mod tests {
         begin(&f, 0);
         let mut lib = Lib::default();
         let all = lib.list(&f);
-        assert_eq!((all.len(), all[0].id.as_str()), (8, "calm"));
+        assert_eq!((all.len(), all[0].id.as_str()), (FIRST.len(), FIRST[0].0));
         assert!(all.iter().any(|i| i.id == "swim" && i.solid) && all.iter().any(|i| i.kind == "icon"));
         assert!(new_id() != new_id() && good(&new_id()) && !good("../a") && !good(""));
         let c = copy(&f, "swim").unwrap();
@@ -340,10 +343,10 @@ mod tests {
         let b = unpack(&f, &z).unwrap();
         assert_eq!(load(&f, &b).unwrap(), load(&f, &c).unwrap());
         assert!(dir(&f, &b).join("assets/shark.glb").is_file());
-        assert_eq!(lib.list(&f).len(), 10);
+        assert_eq!(lib.list(&f).len(), FIRST.len() + 2);
         delete(&f, &c);
         delete(&f, "..");
-        assert_eq!(lib.list(&f).len(), 9);
+        assert_eq!(lib.list(&f).len(), FIRST.len() + 1);
         // nothing gets out of its folder
         std::fs::write(f.join("x"), "{}").unwrap();
         let bad = f.join("bad.zip");

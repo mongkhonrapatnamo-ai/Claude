@@ -404,6 +404,7 @@ pub fn shape_path(l: &Layer) -> Option<sk::Path> {
         "moon" => path_data(MOON, w, h),
         "cloud" => path_data(CLOUD, w, h),
         "path" => path_data(&l.d, w, h),
+        "glyph" => path_data(crate::words::glyph(&l.d)?, w / 24.0, h / 24.0),
         "line" => {
             let r = h / 2.0;
             let mut b = sk::PathBuilder::new();
@@ -848,6 +849,8 @@ pub fn layer(l: &Layer, text: &str, scale: f32, strokes: &[Stroke], facts: &Fact
             }
         }
         "month" => crate::live::month(&mut m.as_mut(), l, t, facts),
+        "dots" => crate::live::dots(&mut m.as_mut(), l, t, facts),
+        "moon" => crate::live::moon(&mut m.as_mut(), l, t, facts),
         _ => return None,
     }
     let mut p = Pic { w, h, px: m.take() };

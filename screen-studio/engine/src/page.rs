@@ -134,8 +134,8 @@ fn sig(l: &Layer, text: &str, facts: &Facts) -> u64 {
             v.to_bits().hash(&mut h);
         }
     }
-    if l.kind == "month" {
-        (facts.now.y, facts.now.mo, facts.now.d, facts.monday).hash(&mut h);
+    if matches!(l.kind.as_str(), "month" | "dots" | "moon") {
+        (&l.live, facts.now.y, facts.now.mo, facts.now.d, facts.now.h, facts.monday).hash(&mut h);
     }
     if l.src == "live:cover" {
         facts.song.as_ref().map(|s| s.stamp).hash(&mut h);
@@ -189,7 +189,8 @@ impl Quad {
         }
         let i = [d / det, -b / det, -c / det, a / det];
         self.mm = i;
-        self.ma = [0.5 - i[0] * on.at[0] - i[1] * on.at[1], 0.5 - i[2] * on.at[0] - i[3] * on.at[1], 1.0, 0.0];
+        let round = |side: f32| if side > 0.0 { (on.size[2].max(0.0) / side).min(0.5) } else { 0.0 };
+        self.ma = [0.5 - i[0] * on.at[0] - i[1] * on.at[1], 0.5 - i[2] * on.at[0] - i[3] * on.at[1], 1.0 + round(on.size[0]), round(on.size[1])];
     }
     /// Shows only a part of its picture, 0..1.
     fn cut(&mut self, [l, t, r, b]: [f32; 4]) {
@@ -203,6 +204,11 @@ pub fn pre(c: Ink) -> [f32; 4] {
     [c.0 as f32 / 255.0 * a, c.1 as f32 / 255.0 * a, c.2 as f32 / 255.0 * a, a]
 }
 
+/// A file of a design. The paper shark is always there, also where a design was not saved yet.
+fn read(path: &Path, name: &str) -> Result<Vec<u8>, String> {
+    std::fs::read(path).or_else(|e| if name == "shark.glb" { Ok(crate::store::SHARK.to_vec()) } else { Err(format!("{name}: {e}")) })
+}
+
 /// The layer with every value that follows something alive as it is now.
 pub fn bound<'a>(l: &'a Layer, f: &Facts) -> Cow<'a, Layer> {
     if l.bind.is_empty() {
@@ -210,6 +216,11 @@ pub fn bound<'a>(l: &'a Layer, f: &Facts) -> Cow<'a, Layer> {
     }
     let mut o = l.clone();
     for (p, Bind { src, a, b }) in &l.bind {
+        if p == "fill" {
+            // on something dark it is made lighter
+            o.fill = f.ink(src).map_or(o.fill, |c| c.mix(Ink::WHITE, *a));
+            continue;
+        }
         o.keys.remove(p);
         o.set_base(p, a + (b - a) * f.part(src));
     }
@@ -263,7 +274,7 @@ impl Stage {
         }
     }
     pub fn file(&self, name: &str) -> Result<Vec<u8>, String> {
-        std::fs::read(self.find(name)?).map_err(|e| format!("{name}: {e}"))
+        read(&self.find(name)?, name)
     }
 
     /// The model, unless it is still being read.
@@ -291,8 +302,9 @@ impl Stage {
         };
         let (tx, rx) = mpsc::channel();
         self.coming.insert(src.into(), rx);
+        let name = src.to_string();
         std::thread::spawn(move || {
-            let _ = tx.send(std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| model::Model::load(&g, &b)).map(Arc::new));
+            let _ = tx.send(read(&path, &name).and_then(|b| model::Model::load(&g, &b)).map(Arc::new));
         });
         None
     }
@@ -588,7 +600,7 @@ impl Stage {
                 Cow::Owned(l) => Cow::Owned(l.look(at).into_owned()),
             };
             let l = &*l;
-            let words: Cow<str> = if l.live.is_empty() || l.kind == "month" { l.text.as_str().into() } else { live::words(&l.live, facts).into() };
+            let words: Cow<str> = if l.live.is_empty() || l.kind != "text" { l.text.as_str().into() } else { live::words(&l.live, facts).into() };
             if l.kind == "clip" {
                 self.clip(gpu, enc, l, eye.scale, ms);
             } else if l.kind == "scene" {
@@ -608,7 +620,7 @@ impl Stage {
                 }
                 Some(Kept::Clip(p)) if p.video.is_some() => (0.0, 0, l.round * px),
                 Some(Kept::Scene(p)) if p.tex.is_some() => {
-                    part = p.run.as_ref().map(Scene::part);
+                    part = p.run.as_ref().map(|s| s.part(l.crop.map(|c| c[1])));
                     (0.0, 0, l.round * px)
                 }
                 _ => continue,

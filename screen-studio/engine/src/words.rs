@@ -17,6 +17,22 @@ pub fn get(k: &str, thai: bool) -> &str {
 pub fn plain(k: &str) -> String {
     get(k, crate::state::thai()).replace('\u{200b}', "")
 }
+static GLYPHS: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| include_str!("../words/glyphs.tsv").lines().filter_map(|l| l.split_once('\t')).collect());
+/// The outline of one of the line drawings for apps and widgets, on a sheet of 24 × 24.
+pub fn glyph(k: &str) -> Option<&'static str> {
+    GLYPHS.get(k).copied()
+}
+/// All of them in the order of the list.
+pub fn glyphs() -> impl Iterator<Item = &'static str> {
+    include_str!("../words/glyphs.tsv").lines().filter_map(|l| Some(l.split_once('\t')?.0))
+}
+/// Which drawing fits an app, going by the name of its package.
+pub fn glyph_for(pkg: &str) -> Option<&'static str> {
+    static ALL: LazyLock<Vec<(&'static str, &'static str)>> = LazyLock::new(|| include_str!("../words/apps.tsv").lines().filter_map(|l| l.split_once('\t')).collect());
+    let p = pkg.to_ascii_lowercase();
+    ALL.iter().find(|(k, _)| p.contains(k)).map(|a| a.1)
+}
+
 /// Name and outline of every icon, on a sheet of 24 × 24.
 pub fn icons() -> impl Iterator<Item = (&'static str, &'static str)> {
     include_str!("../words/icons.tsv").lines().filter_map(|l| l.split_once('\t'))
@@ -32,6 +48,20 @@ mod tests {
         let a = include_str!("../words/words.tsv").trim();
         assert_eq!(a, include_str!("../words/ready.tsv").replace('\u{200b}', "").trim());
         assert_eq!(a.lines().count(), WORDS.len());
+    }
+
+    #[test]
+    fn every_app_has_a_drawing() {
+        for g in glyphs() {
+            assert!(crate::raster::path_data(glyph(g).unwrap(), 1.0, 1.0).is_some_and(|p| p.bounds().left() >= 1.5 && p.bounds().right() <= 22.5 && p.bounds().top() >= 1.5 && p.bounds().bottom() <= 22.5), "{g}");
+        }
+        for l in include_str!("../words/apps.tsv").lines() {
+            assert!(glyph(l.split_once('\t').unwrap().1).is_some(), "{l}");
+        }
+        for (p, g) in [("jp.naver.line.android", "chat"), ("com.google.android.apps.youtube.music", "note"), ("com.instagram.android", "camera"), ("com.scb.phone", "bank"), ("com.sec.android.gallery3d", "photo"), ("app.mewander.cat", "paw")] {
+            assert_eq!(glyph_for(p), Some(g), "{p}");
+        }
+        assert_eq!(glyph_for("com.example.zzz"), None);
     }
 
     #[test]

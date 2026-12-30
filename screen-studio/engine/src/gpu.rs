@@ -50,7 +50,7 @@ pub struct Quad {
     pub size: [f32; 4],
     /// from a place on the target to a place on the mask
     pub mm: [f32; 4],
-    /// the rest of that, and 1 when there is a mask
+    /// the rest of that, then 1 + how round its corners are when there is a mask (else 0), as a part of its width, and of its height
     pub ma: [f32; 4],
 }
 
@@ -70,14 +70,14 @@ pub const MIXES: [&str; 16] =
 const QUAD: &str = r#"
 struct V {
   @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) c: vec4f, @location(2) k: vec2f,
-  @location(3) q: vec2f, @location(4) @interpolate(flat) size: vec4f, @location(5) mu: vec3f
+  @location(3) q: vec2f, @location(4) @interpolate(flat) size: vec4f, @location(5) mu: vec4f
 }
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) m: vec4f, @location(1) at: vec4f, @location(2) uv: vec4f, @location(3) c0: vec4f, @location(4) c1: vec4f,
   @location(5) size: vec4f, @location(6) mm: vec4f, @location(7) ma: vec4f) -> V {
   let q = vec2f(f32(i & 1u), f32(i >> 1u)); let u = q - 0.5; var o: V;
   o.p = vec4f(m.x * u.x + m.y * u.y + at.x, m.z * u.x + m.w * u.y + at.y, 0.0, 1.0);
   o.uv = mix(uv.xy, uv.zw, q); o.c = mix(c0, c1, q.y); o.k = at.zw; o.q = u; o.size = size;
-  o.mu = vec3f(mm.x * o.p.x + mm.y * o.p.y + ma.x, mm.z * o.p.x + mm.w * o.p.y + ma.y, ma.z);
+  o.mu = vec4f(mm.x * o.p.x + mm.y * o.p.y + ma.x, mm.z * o.p.x + mm.w * o.p.y + ma.y, ma.z, ma.w);
   return o;
 }
 @group(0) @binding(0) var t: texture_2d<f32>; @group(0) @binding(1) var s: sampler;
@@ -88,7 +88,9 @@ fn shade(v: V) -> vec4f {
   let c = clamp(v.c + vec4f(n / 255.0) * step(0.001, v.c.a), vec4f(0.0), vec4f(1.0));
   var o = select(a, vec4f(min(c.rgb, vec3f(c.a)), c.a), v.k.y > 0.5);
   let mask = textureSample(tm, sm, v.mu.xy).a;
-  if (v.mu.z > 0.5) { let i = step(vec2f(0.0), v.mu.xy) * step(v.mu.xy, vec2f(1.0)); o *= mask * i.x * i.y; }
+  let mr = max(vec2f(v.mu.z - 1.0, v.mu.w), vec2f(1e-5));
+  let md = length(max(abs(v.mu.xy - 0.5) - 0.5 + mr, vec2f(0.0)) / mr) - 1.0; let mw = max(fwidth(md), 1e-5);
+  if (v.mu.z > 0.5) { let i = step(vec2f(0.0), v.mu.xy) * step(v.mu.xy, vec2f(1.0)); o *= mask * i.x * i.y * clamp(0.5 - md / mw, 0.0, 1.0); }
   if (v.size.z >= 0.0) {
     let h = v.size.xy * 0.5; let r = min(v.size.z, min(h.x, h.y));
     let p = abs(v.q * (v.size.xy + 2.0)) - h + r;

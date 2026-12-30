@@ -48,7 +48,7 @@ class KotlinPaper : Paper {
         val p = now ?: return false; val s = s ?: return false; if (!s.isValid) return false
         val c = runCatching { s.lockHardwareCanvas() }.getOrNull() ?: return false
         try { c.drawColor(-1); p.stage.draw(c, p.doc, ms, p.doc.wrap(ms), Eye.cover(p.doc, w.toFloat(), h.toFloat()), Shell.now()) } finally { s.unlockCanvasAndPost(c) }
-        return p.stage.fresh
+        return p.stage.fresh && p.stage.whole
     }
     override fun close() { now?.stage?.forget(); before?.stage?.forget(); now = null; before = null }
 }

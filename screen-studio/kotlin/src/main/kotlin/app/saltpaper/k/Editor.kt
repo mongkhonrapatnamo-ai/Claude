@@ -140,7 +140,7 @@ class Editor(val id: String, private val s: Salt) {
             val c = e.changes.find { it.id.value == id } ?: e.changes.first(); val q = c.position / k
             if (c.pressed && !c.previousPressed && grab == Grab.None) { id = c.id.value; from = q; since = c.uptimeMillis; begin(f, q) }
             else if (c.pressed && c.id.value == id) { if (grab == Grab.Brush) for (h in c.historical) more(f, h.position / k); drag(f, q) }
-            else if (!c.pressed && down.isEmpty()) { if (grab != Grab.None) end(f, q, c.id.value == id && (q - from).getDistance() < 9 && c.uptimeMillis - since < 500); id = -1 }
+            else if (!c.pressed && down.isEmpty()) { val mine = c.id.value == id; val tap = mine && (q - from).getDistance() < 9 && c.uptimeMillis - since < 500; if (mine && (!tap || grab == Grab.Brush)) drag(f, q); if (grab != Grab.None) end(f, q, tap); id = -1 }
             e.changes.forEach { it.consume() }
         }
     }
@@ -179,7 +179,7 @@ class Editor(val id: String, private val s: Salt) {
 
     private fun end(f: Fit, at: Offset, tap: Boolean) {
         val g = grab; grab = Grab.None; snapX = false; snapY = false
-        if (g == Grab.Brush) { more(f, at); finish() } else if (tap && g !is Grab.Size && g !is Grab.Turn && g != Grab.Rest) {
+        if (g == Grab.Brush) finish() else if (tap && g !is Grab.Size && g !is Grab.Turn && g != Grab.Rest) {
             // tapping the same spot again reaches the next layer below
             val all = doc.layers.asReversed().filter { hit(it, f.at(at), 8 / f.s, false) }; val i = all.indexOfFirst { it.id == sel }; val next = if (i >= 0) all[(i + 1) % all.size] else all.firstOrNull(); if (next?.id != sel) choose(next)
         }

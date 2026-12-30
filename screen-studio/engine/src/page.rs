@@ -1,0 +1,627 @@
+//! Draws a whole project at one moment: background, then every layer from the back to the front.
+
+use crate::{
+    doc::{Bind, Doc, Ink, Layer, Place},
+    gpu::{FORMAT, Gpu, MIXES, Mix, Quad, Tex},
+    live::{self, Facts},
+    model,
+    raster::{self, Pic},
+};
+use std::{
+    borrow::Cow,
+    collections::HashMap,
+    hash::{Hash, Hasher},
+    path::{Path, PathBuf},
+    sync::{Arc, mpsc},
+};
+
+/// Page units to target pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Eye {
+    pub scale: f32,
+    pub x: f32,
+    pub y: f32,
+}
+impl Eye {
+    /// Fills the target; what does not fit is cut off evenly.
+    pub fn cover(d: &Doc, w: f32, h: f32) -> Eye {
+        let s = (w / d.w).max(h / d.h);
+        Eye { scale: s, x: (w - d.w * s) / 2.0, y: (h - d.h * s) / 2.0 }
+    }
+    pub fn fit(d: &Doc, w: f32, h: f32) -> Eye {
+        let s = (w / d.w).min(h / d.h);
+        Eye { scale: s, x: (w - d.w * s) / 2.0, y: (h - d.h * s) / 2.0 }
+    }
+}
+
+/// Where and how something is drawn.
+pub struct Target<'a> {
+    pub view: &'a wgpu::TextureView,
+    pub format: wgpu::TextureFormat,
+    pub size: (u32, u32),
+    /// colour beside the page
+    pub clear: Ink,
+    /// only this part of it: x, y, width, height
+    pub clip: Option<[u32; 4]>,
+}
+impl<'a> Target<'a> {
+    pub fn canvas(t: &'a Tex) -> Target<'a> {
+        Target { view: &t.v, format: FORMAT, size: (t.w, t.h), clear: Ink::CLEAR, clip: None }
+    }
+}
+
+type Films = Result<Vec<Pic>, String>;
+
+enum Kept {
+    /// drawn by us: shapes, words, strokes
+    Still {
+        sig: u64,
+        scale: f32,
+        pad: f32,
+        tex: Tex,
+    },
+    /// pictures from files; `pad` is the room for their shadow
+    Film {
+        sig: u64,
+        pad: f32,
+        tex: Vec<Tex>,
+    },
+    /// is being read on another thread
+    Soon {
+        sig: u64,
+        from: mpsc::Receiver<Films>,
+        old: Option<Vec<Tex>>,
+    },
+    Solid(Box<model::Shot>),
+    Broken(u64),
+}
+
+pub struct Stage {
+    pub dir: PathBuf,
+    /// pictures that belong to the phone, not to the project: song cover, icons of apps
+    pub extra: PathBuf,
+    kept: HashMap<u32, Kept>,
+    pub models: HashMap<String, Result<Arc<model::Model>, String>>,
+    quads: Option<wgpu::Buffer>,
+    /// layer that is being drawn on right now: its picture is kept up to date by the brush
+    pub brush: Option<u32>,
+    /// reads files on other threads and shows them when they are there
+    pub lazy: bool,
+    aside: Option<(Tex, Tex)>,
+}
+
+fn sig(l: &Layer, text: &str, facts: &Facts) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (&l.kind, &l.src, &l.shape, &l.d, text, l.fill, l.fill2, l.line, l.weight, l.strokes.len(), l.sides, l.round_fade).hash(&mut h);
+    (&l.font, &l.align, &l.wrap).hash(&mut h);
+    for v in [l.w, l.h, l.lw, l.round, l.size, l.inner, l.ga, l.t0, l.t1, l.blur, l.space, l.lead] {
+        v.to_bits().hash(&mut h);
+    }
+    for v in &l.dash {
+        v.to_bits().hash(&mut h);
+    }
+    if let Some(s) = &l.shadow {
+        ([s.x, s.y, s.b].map(f32::to_bits), s.c).hash(&mut h);
+    }
+    for f in &l.frames {
+        f.0.hash(&mut h);
+    }
+    if let Some(s) = l.strokes.last() {
+        (s.c, s.w.to_bits(), s.e, &s.b, s.p.len()).hash(&mut h);
+        for v in s.p.iter().take(64).chain(s.p.iter().rev().take(64)) {
+            v.to_bits().hash(&mut h);
+        }
+    }
+    if l.kind == "month" {
+        (facts.now.y, facts.now.mo, facts.now.d, facts.monday).hash(&mut h);
+    }
+    if l.src == "live:cover" {
+        facts.song.as_ref().map(|s| s.stamp).hash(&mut h);
+    }
+    h.finish()
+}
+
+/// Largest size a layer reaches, so its picture stays sharp.
+fn biggest(l: &Layer) -> f32 {
+    let m = |p: &str, b: f32| l.keys.get(p).map_or(b.abs(), |k| k.iter().fold(0f32, |a, q| a.max(q.1.abs())));
+    m("sx", l.sx).max(m("sy", l.sy)).max(0.01)
+}
+
+fn step(v: f32) -> f32 {
+    2f32.powf((v.log2() * 2.0).ceil() / 2.0)
+}
+
+/// `edge`: how round its corners are in pixels, or below 0 when the picture brings its own soft edge.
+fn quad(p: &Place, w: f32, h: f32, e: &Eye, tw: f32, th: f32, edge: f32) -> Quad {
+    let (s, c) = p.r.to_radians().sin_cos();
+    let (w, h) = (w * p.sx * e.scale, h * p.sy * e.scale);
+    // the middle of the box
+    let (dx, dy) = (w * (0.5 - p.ax), h * (0.5 - p.ay));
+    let (x, y) = (p.x * e.scale + e.x + dx * c - dy * s, p.y * e.scale + e.y + dx * s + dy * c);
+    let (kx, ky) = (2.0 / tw, -2.0 / th);
+    let grow: f32 = if edge < 0.0 { 0.0 } else { 2.0 };
+    let (gw, gh) = (w + grow.copysign(w), h + grow.copysign(h));
+    let (ux, uy) = (grow / 2.0 / w.abs().max(0.01), grow / 2.0 / h.abs().max(0.01));
+    Quad {
+        m: [gw * c * kx, -gh * s * kx, gw * s * ky, gh * c * ky],
+        at: [x * kx - 1.0, y * ky + 1.0],
+        o: p.o.clamp(0.0, 1.0),
+        fade: 0.0,
+        uv: [-ux, -uy, 1.0 + ux, 1.0 + uy],
+        c0: [0.0; 4],
+        c1: [0.0; 4],
+        size: [w.abs(), h.abs(), edge, 0.0],
+        mm: [0.0; 4],
+        ma: [0.0; 4],
+    }
+}
+
+impl Quad {
+    /// Shows it only where `on` is.
+    fn masked(&mut self, on: &Quad) {
+        let [a, b, c, d] = on.m;
+        let det = a * d - b * c;
+        if det.abs() < 1e-12 {
+            self.o = 0.0;
+            return;
+        }
+        let i = [d / det, -b / det, -c / det, a / det];
+        self.mm = i;
+        self.ma = [0.5 - i[0] * on.at[0] - i[1] * on.at[1], 0.5 - i[2] * on.at[0] - i[3] * on.at[1], 1.0, 0.0];
+    }
+    /// Shows only a part of its picture, 0..1.
+    fn cut(&mut self, [l, t, r, b]: [f32; 4]) {
+        let m = |v: f32, a: f32, b: f32| a + (b - a) * v;
+        self.uv = [m(self.uv[0], l, r), m(self.uv[1], t, b), m(self.uv[2], l, r), m(self.uv[3], t, b)];
+    }
+}
+
+pub fn pre(c: Ink) -> [f32; 4] {
+    let a = c.3 as f32 / 255.0;
+    [c.0 as f32 / 255.0 * a, c.1 as f32 / 255.0 * a, c.2 as f32 / 255.0 * a, a]
+}
+
+/// The layer with every value that follows something alive as it is now.
+pub fn bound<'a>(l: &'a Layer, f: &Facts) -> Cow<'a, Layer> {
+    if l.bind.is_empty() {
+        return Cow::Borrowed(l);
+    }
+    let mut o = l.clone();
+    for (p, Bind { src, a, b }) in &l.bind {
+        o.keys.remove(p);
+        o.set_base(p, a + (b - a) * f.part(src));
+    }
+    Cow::Owned(o)
+}
+
+/// Reads pictures, a few at a time, each no larger than needed.
+fn films(paths: Vec<PathBuf>, w: u32, h: u32, cover: bool) -> Films {
+    // a long film gets smaller pictures: all of them together stay below 160 MB
+    let most = (160 << 20) / 4 / paths.len().max(1) as u64;
+    let k = (most as f32 / (w as u64 * h as u64).max(1) as f32).sqrt().min(1.0);
+    let (w, h) = (((w as f32 * k) as u32).max(8), ((h as f32 * k) as u32).max(8));
+    let read = |p: &PathBuf| std::fs::read(p).map_err(|e| e.to_string()).and_then(|b| Pic::from_file(&b)).map(|p| if cover { p.cover(w, h) } else { p.shrink(w, h) });
+    let mut out: Vec<Result<Pic, String>> = Vec::with_capacity(paths.len());
+    std::thread::scope(|sc| {
+        let jobs: Vec<_> = paths.chunks(paths.len().div_ceil(4).max(1)).map(|c| sc.spawn(move || c.iter().map(read).collect::<Vec<_>>())).collect();
+        for j in jobs {
+            out.extend(j.join().unwrap_or_default());
+        }
+    });
+    let bad = out.iter().find_map(|p| p.as_ref().err().cloned());
+    let good: Vec<Pic> = out.into_iter().flatten().collect();
+    if good.is_empty() { Err(bad.unwrap_or_else(|| "nothing to read".into())) } else { Ok(good) }
+}
+
+struct Draw {
+    id: u32,
+    frame: usize,
+    mask: Option<(u32, usize)>,
+    mix: Mix,
+}
+
+impl Stage {
+    pub fn new(dir: impl AsRef<Path>) -> Self {
+        let dir: PathBuf = dir.as_ref().into();
+        let extra = dir.parent().and_then(|p| p.parent()).unwrap_or(&dir).join("extra");
+        Stage { dir, extra, kept: HashMap::new(), models: HashMap::new(), quads: None, brush: None, lazy: false, aside: None }
+    }
+
+    /// Where a file lies that a layer names.
+    pub fn find(&self, name: &str) -> Result<PathBuf, String> {
+        let plain = |n: &str| !n.is_empty() && !n.contains("..") && !n.contains(['/', '\\']);
+        if name == "live:cover" {
+            Ok(self.extra.join("cover.png"))
+        } else if let Some(p) = name.strip_prefix("app:").filter(|p| plain(p)) {
+            Ok(self.extra.join(format!("app-{p}.png")))
+        } else if plain(name) {
+            Ok(self.dir.join("assets").join(name))
+        } else {
+            Err("bad name".into())
+        }
+    }
+    pub fn file(&self, name: &str) -> Result<Vec<u8>, String> {
+        std::fs::read(self.find(name)?).map_err(|e| format!("{name}: {e}"))
+    }
+
+    pub fn model(&mut self, gpu: &Gpu, src: &str) -> Result<Arc<model::Model>, String> {
+        if let Some(m) = self.models.get(src) {
+            return m.clone();
+        }
+        let m = self.file(src).and_then(|b| model::Model::load(gpu, &b)).map(Arc::new);
+        if let Err(e) = &m {
+            log::warn!("model {src}: {e}");
+        }
+        self.models.insert(src.into(), m.clone());
+        m
+    }
+
+    pub fn forget(&mut self, id: u32) {
+        self.kept.remove(&id);
+    }
+    /// Some picture is still being read.
+    pub fn waiting(&self) -> bool {
+        self.kept.values().any(|k| matches!(k, Kept::Soon { .. }))
+    }
+
+    fn films(&mut self, gpu: &Gpu, l: &Layer, s: u64, scale: f32) {
+        let done = match self.kept.get_mut(&l.id) {
+            Some(Kept::Film { sig, .. } | Kept::Broken(sig)) if *sig == s => return,
+            Some(Kept::Soon { sig, from, .. }) if *sig == s => match from.try_recv() {
+                Ok(p) => Some(p),
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(_) => Some(Err("stopped".into())),
+            },
+            _ => None,
+        };
+        let done = done.unwrap_or_else(|| {
+            let names: Vec<&str> = if l.frames.is_empty() { vec![&l.src] } else { l.frames.iter().map(|f| f.0.as_str()).collect() };
+            let paths: Vec<PathBuf> = names.iter().filter_map(|n| self.find(n).ok()).collect();
+            let k = biggest(l) * scale * l.crop.map_or(1.0, |c| c[2].max(1.0));
+            let cover = l.crop.is_some();
+            let (w, h) = (((l.w * k) as u32).clamp(8, 4096), ((l.h * k) as u32).clamp(8, 4096));
+            if !self.lazy || paths.is_empty() {
+                return films(paths, w, h, cover);
+            }
+            let (tx, from) = mpsc::channel();
+            let old = match self.kept.remove(&l.id) {
+                Some(Kept::Film { tex, .. }) => Some(tex),
+                Some(Kept::Soon { old, .. }) => old,
+                _ => None,
+            };
+            self.kept.insert(l.id, Kept::Soon { sig: s, from, old });
+            std::thread::spawn(move || {
+                let _ = tx.send(films(paths, w, h, cover));
+            });
+            Ok(vec![])
+        });
+        let kept = match done {
+            Ok(p) if p.is_empty() => return,
+            Ok(p) => {
+                let (mut pad, mut tex) = (0.0, vec![]);
+                for p in p {
+                    // shadow and softness are drawn into a picture that is alone
+                    if (l.shadow.is_some() || l.blur > 0.0) && l.frames.len() < 2 {
+                        let k = p.w as f32 / l.w;
+                        let mut p = p;
+                        if l.round > 0.0 {
+                            corners(&mut p, l.round * k);
+                        }
+                        if let Some((p, e)) = raster::framed(p, l, k) {
+                            pad = e as f32 / k;
+                            tex.push(gpu.tex(&p));
+                        }
+                    } else {
+                        tex.push(gpu.tex(&p));
+                    }
+                }
+                Kept::Film { sig: s, pad, tex }
+            }
+            Err(e) => {
+                log::warn!("picture: {e}");
+                Kept::Broken(s)
+            }
+        };
+        self.kept.insert(l.id, kept);
+    }
+
+    fn prepare(&mut self, gpu: &Gpu, l: &Layer, text: &str, scale: f32, at: i32, facts: &Facts) {
+        let s = sig(l, text, facts);
+        match l.kind.as_str() {
+            "image" => self.films(gpu, l, s, scale),
+            "model" => {
+                let Some(m) = &l.model else { return };
+                let k = step(biggest(l) * scale).min(2048.0 / l.w.max(l.h));
+                let (w, h) = ((l.w * k).round() as u32, (l.h * k).round() as u32);
+                let ok = matches!(self.kept.get(&l.id), Some(Kept::Solid(x)) if x.fits(w, h, &m.src));
+                if ok {
+                    return;
+                }
+                let made = self.model(gpu, &m.src).map(|x| model::Shot::new(gpu, x, &m.src, w, h));
+                self.kept.insert(
+                    l.id,
+                    match made {
+                        Ok(x) => Kept::Solid(Box::new(x)),
+                        Err(_) => Kept::Broken(s),
+                    },
+                );
+            }
+            _ => {
+                let cel = l.cel(at);
+                let s = s ^ (cel as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                let k = step(biggest(l) * scale).min(4000.0 / l.w.max(l.h));
+                match self.kept.get(&l.id) {
+                    Some(Kept::Still { scale, .. }) if self.brush == Some(l.id) && *scale == k => return,
+                    Some(Kept::Still { sig, scale, .. }) if *sig == s && (*scale == k || (*scale > k && *scale < k * 3.0)) => return,
+                    Some(Kept::Broken(sig)) if *sig == s => return,
+                    _ => {}
+                }
+                let kept = match raster::layer(l, text, k, strokes(l, at), facts) {
+                    Some((p, pad)) => {
+                        let pad = pad as f32 / k;
+                        match self.kept.remove(&l.id) {
+                            // while it changes from picture to picture the same room is used again
+                            Some(Kept::Still { tex, .. }) if tex.w == p.w && tex.h == p.h => {
+                                gpu.patch(&tex, &p, 0, 0);
+                                Kept::Still { sig: s, scale: k, pad, tex }
+                            }
+                            _ => Kept::Still { sig: s, scale: k, pad, tex: gpu.tex(&p) },
+                        }
+                    }
+                    None => Kept::Broken(s),
+                };
+                self.kept.insert(l.id, kept);
+            }
+        }
+    }
+
+    /// Gets a drawing layer ready for the brush: its picture as it is now, how big it is drawn and the clear edge.
+    pub fn begin(&mut self, gpu: &Gpu, l: &Layer, scale: f32, at: i32) -> Option<(Pic, f32, u32)> {
+        let f = Facts::default();
+        self.brush = None;
+        self.prepare(gpu, l, &l.text, scale, at, &f);
+        self.brush = Some(l.id);
+        let Some(Kept::Still { scale, .. }) = self.kept.get(&l.id) else { return None };
+        let k = *scale;
+        raster::layer(l, &l.text, k, strokes(l, at), &f).map(|(p, pad)| (p, k, pad))
+    }
+    /// Lets the brush paint straight onto the kept picture.
+    pub fn patch(&self, gpu: &Gpu, id: u32, p: &Pic, x: u32, y: u32) {
+        if let Some(Kept::Still { tex, .. }) = self.kept.get(&id) {
+            gpu.patch(tex, p, x, y);
+        }
+    }
+    /// The brush line is part of the layer now: its picture is already right.
+    pub fn settle(&mut self, l: &Layer, at: i32) {
+        self.brush = None;
+        if let Some(Kept::Still { sig: s, .. }) = self.kept.get_mut(&l.id) {
+            *s = sig(l, &l.text, &Facts::default()) ^ (l.cel(at) as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        }
+    }
+
+    fn tex(&self, id: u32, n: usize) -> Option<&Tex> {
+        match self.kept.get(&id)? {
+            Kept::Still { tex, .. } => Some(tex),
+            Kept::Film { tex, .. } => tex.get(n),
+            Kept::Soon { old, .. } => old.as_ref().and_then(|o| o.get(n)),
+            Kept::Solid(s) => Some(&s.out),
+            Kept::Broken(_) => None,
+        }
+    }
+
+    /// Draws everything. `ms` is how long the project has been playing, `at` the place on its timeline.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, to: &Target, d: &Doc, ms: i64, at: i32, eye: Eye, facts: &Facts) {
+        let (tw, th) = (to.size.0 as f32, to.size.1 as f32);
+        let mut quads: Vec<Quad> = Vec::with_capacity(d.layers.len() + 2);
+        let mut draws: Vec<Draw> = Vec::with_capacity(d.layers.len() + 1);
+        let solid = d.bg.first().is_some_and(|c| c.3 == 255) && d.bg.get(1).is_none_or(|c| c.3 == 255);
+        if let Some(a) = d.bg.first().filter(|c| c.3 > 0) {
+            let b = d.bg.get(1).unwrap_or(a);
+            let p = Place { x: d.w / 2.0, y: d.h / 2.0, sx: 1.0, sy: 1.0, r: 0.0, o: 1.0, ax: 0.5, ay: 0.5 };
+            quads.push(Quad { fade: 1.0, c0: pre(*a), c1: pre(*b), ..quad(&p, d.w, d.h, &eye, tw, th, -1.0) });
+            draws.push(Draw { id: 0, frame: usize::MAX, mask: None, mix: Mix::Over });
+        }
+        let mut seen = Vec::with_capacity(d.layers.len());
+        // the layer that the ones above it with a mask are cut to
+        let mut base: Option<(u32, usize, Quad)> = None;
+        for l in &d.layers {
+            seen.push(l.id);
+            if !l.mask {
+                base = None;
+            }
+            if !l.on || (l.mask && base.is_none()) {
+                continue;
+            }
+            let l = bound(l, facts);
+            let p = l.place(at);
+            if p.o <= 0.003 || p.sx == 0.0 || p.sy == 0.0 {
+                continue;
+            }
+            let l = match &l {
+                Cow::Borrowed(l) => l.look(at),
+                Cow::Owned(l) => Cow::Owned(l.look(at).into_owned()),
+            };
+            let l = &*l;
+            let words: Cow<str> = if l.live.is_empty() || l.kind == "month" { l.text.as_str().into() } else { live::words(&l.live, facts).into() };
+            self.prepare(gpu, l, &words, eye.scale, at, facts);
+            let px = eye.scale * (p.sx.abs() * p.sy.abs()).sqrt();
+            let (pad, i, edge) = match self.kept.get_mut(&l.id) {
+                Some(Kept::Still { pad, .. }) => (*pad, 0, -1.0),
+                Some(Kept::Film { tex, pad, .. }) => (*pad, l.frame(ms).min(tex.len() - 1), if *pad > 0.0 { -1.0 } else { l.round * px }),
+                Some(Kept::Soon { old: Some(o), .. }) if !o.is_empty() => (0.0, l.frame(ms).min(o.len() - 1), l.round * px),
+                Some(Kept::Solid(shot)) => {
+                    shot.draw(gpu, enc, l, at, ms);
+                    (0.0, 0, l.round * px)
+                }
+                _ => continue,
+            };
+            // the turning point stays where it is when the picture has room around it
+            let (w, h) = (l.w + pad * 2.0, l.h + pad * 2.0);
+            let q = Place { ax: (p.ax * l.w + pad) / w, ay: (p.ay * l.h + pad) / h, ..p };
+            let mut q = quad(&q, w, h, &eye, tw, th, edge);
+            if l.crop.is_some()
+                && pad == 0.0
+                && let Some(t) = self.tex(l.id, i)
+            {
+                q.cut(l.cut(t.w as f32, t.h as f32));
+            }
+            let mut mix = Mix::Over;
+            if !l.blend.is_empty()
+                && let Some(n) = MIXES.iter().position(|m| *m == l.blend)
+            {
+                q.size[3] = n as f32 + 1.0;
+                mix = match n {
+                    0 if solid => Mix::Multiply,
+                    1 if solid => Mix::Screen,
+                    2 if solid => Mix::Add,
+                    _ => Mix::Read,
+                };
+            }
+            let mask = if l.mask {
+                base.as_ref().map(|(id, n, on)| {
+                    q.masked(on);
+                    (*id, *n)
+                })
+            } else {
+                base = Some((l.id, i, q));
+                None
+            };
+            quads.push(q);
+            draws.push(Draw { id: l.id, frame: i, mask, mix });
+        }
+        self.kept.retain(|k, _| seen.contains(k));
+        // some ways of mixing look at what lies behind: then everything is drawn beside the target first
+        let aside = draws.iter().any(|d| d.mix == Mix::Read);
+        if aside {
+            if self.aside.as_ref().is_none_or(|a| (a.0.w, a.0.h) != to.size) {
+                self.aside = Some((gpu.canvas(to.size.0, to.size.1), gpu.canvas(to.size.0, to.size.1)));
+            }
+            quads.push(quad(
+                &Place { x: tw / 2.0, y: th / 2.0, sx: 1.0, sy: 1.0, r: 0.0, o: 1.0, ax: 0.5, ay: 0.5 },
+                tw,
+                th,
+                &Eye { scale: 1.0, x: 0.0, y: 0.0 },
+                tw,
+                th,
+                -1.0,
+            ));
+        } else {
+            self.aside = None;
+        }
+        if !quads.is_empty() {
+            let bytes: &[u8] = bytemuck::cast_slice(&quads);
+            if self.quads.as_ref().is_none_or(|b| b.size() < bytes.len() as u64) {
+                self.quads = Some(gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: None,
+                    size: (bytes.len() as u64).next_power_of_two().max(4096),
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }));
+            }
+            gpu.queue.write_buffer(self.quads.as_ref().unwrap(), 0, bytes);
+        }
+        let begin = |enc: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, clear: Option<Ink>| {
+            let c = pre(clear.unwrap_or(Ink::CLEAR));
+            let load =
+                if clear.is_some() { wgpu::LoadOp::Clear(wgpu::Color { r: c[0] as f64, g: c[1] as f64, b: c[2] as f64, a: c[3] as f64 }) } else { wgpu::LoadOp::Load };
+            enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("page"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            })
+            .forget_lifetime()
+        };
+        let clip = to.clip.unwrap_or([0, 0, to.size.0, to.size.1]);
+        let none = quads.is_empty() || clip[2] == 0 || clip[3] == 0;
+        let (view, format, clear) = match &self.aside {
+            Some((a, _)) => (&a.v, FORMAT, Ink::CLEAR),
+            None => (to.view, to.format, to.clear),
+        };
+        let mut pass = begin(enc, view, Some(clear));
+        if none {
+            return;
+        }
+        let buf = self.quads.as_ref().unwrap();
+        let mut on = None;
+        for (i, q) in draws.iter().enumerate() {
+            let tex = if q.frame == usize::MAX {
+                &gpu.white
+            } else if let Some(t) = self.tex(q.id, q.frame) {
+                t
+            } else {
+                continue;
+            };
+            let mask = q.mask.and_then(|(id, n)| self.tex(id, n)).unwrap_or(&gpu.white);
+            if q.mix == Mix::Read
+                && let Some((a, b)) = &self.aside
+            {
+                drop(pass);
+                let whole = |t| wgpu::TexelCopyTextureInfo { texture: t, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All };
+                enc.copy_texture_to_texture(whole(&a.t), whole(&b.t), wgpu::Extent3d { width: a.w, height: a.h, depth_or_array_layers: 1 });
+                pass = begin(enc, view, None);
+                on = None;
+            }
+            if on != Some(q.mix) {
+                if on.is_none() {
+                    pass.set_scissor_rect(clip[0], clip[1], clip[2], clip[3]);
+                    pass.set_vertex_buffer(0, buf.slice(..));
+                }
+                pass.set_pipeline(gpu.quad_pipe(format, q.mix));
+                on = Some(q.mix);
+            }
+            pass.set_bind_group(0, &tex.bind, &[]);
+            pass.set_bind_group(1, &mask.bind, &[]);
+            if q.mix == Mix::Read {
+                pass.set_bind_group(2, &self.aside.as_ref().unwrap().1.bind, &[]);
+            }
+            pass.draw(0..4, i as u32..i as u32 + 1);
+        }
+        if let Some((a, _)) = &self.aside {
+            drop(pass);
+            let mut pass = begin(enc, to.view, Some(to.clear));
+            pass.set_scissor_rect(clip[0], clip[1], clip[2], clip[3]);
+            pass.set_vertex_buffer(0, buf.slice(..));
+            pass.set_pipeline(gpu.quad_pipe(to.format, Mix::Over));
+            pass.set_bind_group(0, &a.bind, &[]);
+            pass.set_bind_group(1, &gpu.white.bind, &[]);
+            pass.draw(0..4, quads.len() as u32 - 1..quads.len() as u32);
+        }
+    }
+}
+
+/// What is drawn on a layer at this moment.
+pub fn strokes(l: &Layer, at: i32) -> &[crate::doc::Stroke] {
+    if l.cels.is_empty() { &l.strokes } else { &l.cels[l.cel(at)].strokes }
+}
+
+/// Rounds off the corners of a picture.
+fn corners(p: &mut Pic, r: f32) {
+    let (w, h) = (p.w as f32 / 2.0, p.h as f32 / 2.0);
+    let r = r.min(w).min(h);
+    for (i, q) in p.px.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (x, y) = ((i as u32 % p.w) as f32 + 0.5, (i as u32 / p.w) as f32 + 0.5);
+        let (u, v) = ((x - w).abs() - w + r, (y - h).abs() - h + r);
+        if u > 0.0 && v > 0.0 {
+            let a = (0.5 - (u.hypot(v) - r)).clamp(0.0, 1.0);
+            for c in q {
+                *c = (*c as f32 * a).round() as u8;
+            }
+        }
+    }
+}
+
+/// One still picture of a project.
+pub fn picture(gpu: &Gpu, dir: &Path, d: &Doc, w: u32, h: u32, ms: i64, facts: &Facts) -> Result<Pic, String> {
+    let mut s = Stage::new(dir);
+    let t = gpu.canvas(w, h);
+    let mut e = gpu.device.create_command_encoder(&Default::default());
+    s.draw(gpu, &mut e, &Target::canvas(&t), d, ms, d.wrap(ms), Eye::cover(d, w as f32, h as f32), facts);
+    gpu.submit([e.finish()]);
+    gpu.read(&t)
+}

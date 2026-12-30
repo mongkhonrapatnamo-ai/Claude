@@ -3,5 +3,6 @@ local.properties
 build/
 .kotlin/
 rust/engine/target/
+engine/target/
 **/src/main/jniLibs/
 *.keystore

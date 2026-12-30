@@ -9,11 +9,11 @@ use crate::{
     live::{self, Facts},
     model,
     page::{Eye, Stage, Target},
-    raster, store,
+    raster, store, words,
 };
 use egui::{Align2, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use serde_json::json;
-use std::{path::Path, sync::Arc};
+use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Tool {
@@ -186,6 +186,21 @@ impl Editor {
         }
         self.commit();
         true
+    }
+    /// A drawing with several layers: they lie in folders of their own, above everything else.
+    pub fn bring_all(&mut self, mut v: Vec<Layer>, bands: BTreeMap<u32, String>) {
+        self.commit();
+        (self.tool, self.tab) = (Tool::Move, "place".into());
+        let mine: BTreeMap<u32, u32> = bands.iter().map(|(n, name)| (*n, self.doc.new_band(name))).collect();
+        let rest = v.iter().any(|l| l.band == 0).then(|| self.doc.new_band(&words::plain("new_layers")));
+        for l in &mut v {
+            l.id = self.doc.next_id();
+            l.band = mine.get(&l.band).copied().or(rest).unwrap_or(0);
+            self.doc.layers.push(l.clone());
+        }
+        // a list tells best what has come
+        (self.sel, self.list) = (v.last().map(|l| l.id), true);
+        self.commit();
     }
     /// The words that are chosen are written in this font from now on.
     pub fn font(&mut self, name: &str) {

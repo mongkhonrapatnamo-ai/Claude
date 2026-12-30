@@ -109,7 +109,7 @@ pub fn ask(card: Card, q: &Value) -> Result<Value, String> {
         "bring" => Ok(match take(card, &h, Path::new(t("path")), t("name"))? {
             bring::Got::Design(id) => json!({"id": id}),
             bring::Got::Font(n) => json!({"font": n}),
-            bring::Got::Layer(_) => json!({}),
+            _ => json!({}),
         }),
         // the screen went off: the next one may be due
         "wake" => {
@@ -126,6 +126,8 @@ pub fn ask(card: Card, q: &Value) -> Result<Value, String> {
             let again = if store::dir(f, &id).join("lives").exists() { OLD + 5000 } else { 0 };
             Ok(json!({"path": p.to_string_lossy(), "id": id, "again": again}))
         }
+        // the small picture of a design
+        "thumb" => Ok(json!({"path": thumb(&*card()?, f, t("id"))?.to_string_lossy()})),
         "widget" => {
             let o: widget::Order = serde_json::from_value(q.clone()).map_err(|e| e.to_string())?;
             let (mut v, pics) = widget::plan(&*card()?, f, &o, &live::facts())?;

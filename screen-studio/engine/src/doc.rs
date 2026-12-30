@@ -379,6 +379,9 @@ pub struct Layer {
     /// for a path: the outline as in SVG, 0..1 across the box; for a scene the weather
     #[serde(skip_serializing_if = "String::is_empty")]
     pub d: String,
+    /// for a path: what lies inside is told by the way the outline winds, not by how often it is crossed
+    #[serde(skip_serializing_if = "plain")]
+    pub wind: bool,
     #[serde(skip_serializing_if = "plain")]
     pub sides: u8,
     /// for stars and rings: the inner size, 0..1
@@ -476,6 +479,7 @@ impl Default for Layer {
             speed: 1.0,
             shape: String::new(),
             d: String::new(),
+            wind: false,
             sides: 0,
             inner: 0.0,
             fill: Ink::CLEAR,
@@ -790,6 +794,51 @@ impl Layer {
         self.on && (!self.live.is_empty() || !self.bind.is_empty() || matches!(self.kind.as_str(), "month" | "scene" | "dots" | "moon") || self.src.starts_with("live:"))
     }
 
+    /// Moves the point that it turns and grows around to `ax`, `ay` of its box. As it is at `t`, nothing moves on the page.
+    pub fn recentre(&mut self, ax: f32, ay: f32, t: i32) {
+        let q = self.place(t);
+        let (dx, dy) = ((ax - q.ax) * self.val("w", t) * q.sx, (ay - q.ay) * self.val("h", t) * q.sy);
+        let (s, c) = q.r.to_radians().sin_cos();
+        self.shift(dx * c - dy * s, dx * s + dy * c);
+        (self.ax, self.ay) = (ax, ay);
+    }
+    /// The whole way of the layer moves by so much.
+    pub fn shift(&mut self, dx: f32, dy: f32) {
+        for (p, d) in [("x", dx), ("y", dy)] {
+            self.set_base(p, self.base(p) + d);
+            self.keys.get_mut(p).into_iter().flatten().for_each(|k| k.1 += d);
+        }
+    }
+    /// Puts `new` where the part `b` (left, top, right, bottom, 0..1) of this layer is, so that it goes along the same way.
+    pub fn piece(&self, new: Layer, b: [f32; 4]) -> Layer {
+        let (w, h) = ((b[2] - b[0]).max(1e-5), (b[3] - b[1]).max(1e-5));
+        let keys = self.keys.iter().filter(|(p, _)| matches!(p.as_str(), "x" | "y" | "sx" | "sy" | "r" | "o")).map(|(p, k)| (p.clone(), k.clone())).collect();
+        Layer {
+            x: self.x,
+            y: self.y,
+            sx: self.sx,
+            sy: self.sy,
+            r: self.r,
+            o: self.o * new.o,
+            w: self.w * w,
+            h: self.h * h,
+            ax: (self.ax - b[0]) / w,
+            ay: (self.ay - b[1]) / h,
+            band: self.band,
+            tap: self.tap.clone(),
+            keys,
+            ..new
+        }
+    }
+
+    /// After how many ms a moving picture begins again.
+    pub fn round_ms(&self) -> Option<i32> {
+        let ms = match self.kind.as_str() {
+            "lottie" | "clip" if self.speed > 0.0 => (self.len as f32 / self.speed) as i32,
+            _ => self.frames.iter().map(|f| f.1.max(10)).sum(),
+        };
+        (ms > 0).then_some(ms)
+    }
     /// Which picture of a moving image shows at `t` (it keeps its own rhythm).
     pub fn frame(&self, t: i64) -> usize {
         let all: i64 = self.frames.iter().map(|f| f.1.max(10) as i64).sum();
@@ -856,6 +905,9 @@ pub struct Doc {
     /// what a ready-made widget was made from, see [crate::ready::Made]; gone once it was changed by hand
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub made: String,
+    /// The names of folders of layers; a layer tells the number of the one it lies in ("band").
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bands: BTreeMap<u32, String>,
     #[serde(default)]
     pub layers: Vec<Layer>,
 }
@@ -874,6 +926,7 @@ impl Doc {
             tap: String::new(),
             from: String::new(),
             made: String::new(),
+            bands: BTreeMap::new(),
             layers: vec![],
         }
     }
@@ -905,6 +958,7 @@ impl Doc {
             l.keys.retain(|_, k| !k.is_empty());
             l.cels.sort_by_key(|c| c.t);
         }
+        d.bands.retain(|b, _| d.layers.iter().any(|l| l.band == *b));
         Ok(d)
     }
     pub fn text(&self) -> String {
@@ -913,12 +967,24 @@ impl Doc {
     pub fn next_id(&self) -> u32 {
         self.layers.iter().map(|l| l.id).max().unwrap_or(0).saturating_add(1)
     }
+    /// A folder of its own for some layers.
+    pub fn new_band(&mut self, name: &str) -> u32 {
+        let n = self.bands.keys().copied().chain(self.layers.iter().map(|l| l.band)).max().unwrap_or(0) + 1;
+        self.bands.insert(n, name.chars().take(40).collect());
+        n
+    }
     pub fn moves(&self) -> bool {
         self.layers.iter().any(Layer::moves)
     }
     /// How long a picture of it stands at most, in ms: 0 = it always moves, None = it stands still.
     pub fn pace(&self) -> Option<i64> {
-        self.layers.iter().filter(|l| l.moves()).map(|l| if l.kind == "scene" { 100 } else { 0 }).min()
+        let own = |l: &Layer| match l.kind.as_str() {
+            "scene" => 100,
+            // these have no more pictures in a second than that
+            "image" | "lottie" | "draw" if l.keys.values().all(|k| k.len() < 2) => 33,
+            _ => 0,
+        };
+        self.layers.iter().filter(|l| l.moves()).map(own).min()
     }
     /// The drawn scene in it, if there is one.
     pub fn scene(&self) -> Option<&Layer> {
@@ -996,6 +1062,21 @@ mod tests {
         l.drop_moment(500);
         assert!(l.keys.is_empty());
         assert_eq!(l.x, 220.0);
+    }
+
+    #[test]
+    fn turns_around_another_point() {
+        let mut l = Layer::new(1, "shape", "arm", 100.0, 100.0, 40.0, 20.0);
+        (l.r, l.sx) = (90.0, 2.0);
+        // the right end of a bar that stands on its head lies 40 below the middle
+        l.recentre(1.0, 0.5, 0);
+        assert!((l.x - 100.0).abs() < 1e-3 && (l.y - 140.0).abs() < 1e-3 && l.ax == 1.0, "{} {}", l.x, l.y);
+        l.set("x", 1000, 200.0, true);
+        l.recentre(0.5, 0.5, 0);
+        assert!((l.y - 100.0).abs() < 1e-3 && (l.val("x", 1000) - 200.0).abs() < 1e-3);
+        // a part keeps its place on the way of the whole
+        let p = l.piece(Layer::new(0, "svg", "hand", 0.0, 0.0, 1.0, 1.0), [0.5, 0.0, 1.0, 0.5]);
+        assert_eq!((p.w, p.h, p.ax, p.ay, p.val("x", 1000), p.r), (20.0, 10.0, 0.0, 1.0, 200.0, 90.0));
     }
 
     #[test]

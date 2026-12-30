@@ -257,6 +257,11 @@ pub fn letters(text: &str, t: &Type) -> (Option<sk::Path>, f32, f32) {
     (pen.b.finish(), widest, rows.max(1) as f32 * s.step)
 }
 
+/// How far the foot of the first line lies below its top.
+pub fn foot(t: &Type) -> f32 {
+    Set::new(t).up
+}
+
 /// How far the words bring a line on: with the spaces at their end.
 pub fn advance(text: &str, t: &Type) -> f32 {
     // a letter behind them, so that nothing at the end is left out

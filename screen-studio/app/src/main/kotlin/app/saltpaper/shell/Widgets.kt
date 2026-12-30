@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -69,7 +70,15 @@ object Widgets {
         val m = AppWidgetManager.getInstance(c); if (!m.isRequestPinAppWidgetSupported) return false
         val i = Intent(c, PinnedReceiver::class.java).putExtra("project", project).putExtra("app", app).putExtra("label", label).putExtra("kind", kind)
         val done = PendingIntent.getBroadcast(c, (System.nanoTime() and 0xFFFFFF).toInt(), i, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return m.requestPinAppWidget(ComponentName(c, KINDS[kind] ?: ClockWidget::class.java), null, done)
+        return m.requestPinAppWidget(ComponentName(c, KINDS[kind] ?: ClockWidget::class.java), look(c, project), done)
+    }
+    /** What the phone's question shows: the design itself and not the picture that stands for its size. */
+    private fun look(c: Context, project: String): Bundle? {
+        val p = runCatching { BitmapFactory.decodeFile(Native.slip("thumb", "id" to project)["path"] as String) }.getOrNull() ?: return null
+        val k = minOf(1f, 480f / maxOf(p.width, p.height))
+        val b = if (k < 1f) Bitmap.createScaledBitmap(p, (p.width * k).toInt().coerceAtLeast(1), (p.height * k).toInt().coerceAtLeast(1), true) else p
+        val v = RemoteViews(c.packageName, R.layout.w_one); v.setImageViewBitmap(R.id.pic, b)
+        return Bundle().apply { putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, v) }
     }
 
     fun sizes(c: Context, id: Int): List<SizeF> {

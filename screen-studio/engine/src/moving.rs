@@ -281,6 +281,11 @@ impl<'m, 'a> Program<'m, 'a> {
         let t = self.named("arr", json!(table));
         self.sum(if whole { sum![t, n, last, "DIV", "SPLINE", 0.5, "ADD", "FLOOR"] } else { sum![t, n, last, "DIV", "SPLINE"] })
     }
+    /// 0..1 through something that begins again after so many ms.
+    fn round(&mut self, ms: i32) -> Value {
+        let sec = ms.max(1) as f32 / 1000.0;
+        self.sum(sum!["SEC", sec, "MOD", sec, "DIV"])
+    }
     /// 0..1 through the design's own loop; there and back takes twice as long.
     fn along(&mut self) -> Value {
         let sec = self.m.doc.dur.max(1) as f32 / 1000.0;
@@ -407,12 +412,17 @@ impl<'m, 'a> Program<'m, 'a> {
             let (cw, ch) = (((own.w * cell).ceil() as u32).max(1), ((own.h * cell).ceil() as u32).max(1));
             let mut sheet = Pic::new(cw * 6, ch * 4);
             let size = (own.w, own.h);
+            // moving pictures begin again when they are over, whatever else the design does
+            let ms = own.round_ms().filter(|_| own.keys.is_empty() && own.cels.len() < 2);
             for i in 0..CELLS {
-                let p = self.m.some(vec![own.clone()], vec![Ink::CLEAR], size, cell, d.dur as i64 * i / CELLS)?;
+                let p = self.m.some(vec![own.clone()], vec![Ink::CLEAR], size, cell, ms.unwrap_or(d.dur) as i64 * i / CELLS)?;
                 sheet.put(&p, (i % 6) as u32 * cw, (i / 6) as u32 * ch);
             }
             let n = self.m.keep(sheet);
-            let t = self.along();
+            let t = match ms {
+                Some(ms) => self.round(ms),
+                None => self.along(),
+            };
             let a = self.sum(sum![t, CELLS, "MUL", "FLOOR", CELLS - 1, "MIN"]);
             self.cell(n, &a, (6.0, 4.0), (cw as f32, ch as f32), &json!(x0), y0, (w, h));
         }

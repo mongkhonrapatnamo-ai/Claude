@@ -36,7 +36,7 @@ class Hand(private val a: Activity, private val tell: (JSONObject) -> Unit) {
             "changed" -> Phone.nudge()
             "saved" -> { val id = j.optString("id"); work { Widgets.changed(a, id) }; Phone.nudge() }
             "paper" -> runCatching { PaperService.ask(a) }.onFailure { Log.w(TAG, "wallpaper page", it) }
-            "pin" -> if (!Widgets.pin(a, j.getString("kind"), j.getString("project"), j.optString("app"), j.optString("label"))) say("no_pin")
+            "pin" -> work { if (!Widgets.pin(a, j.getString("kind"), j.getString("project"), j.optString("app"), j.optString("label"))) say("no_pin") }
             "share" -> { val f = j.getJSONArray("files"); Give.share(a, List(f.length()) { Out.uri(a, File(f.getString(it))) }, j.getString("mime")) }
             "save" -> work { val u = Give.save(a, File(j.getString("path")), j.getString("mime")); j.optString("tell").let { if (it.isNotEmpty()) say(it) }; if (j.optBoolean("share")) a.runOnUiThread { Give.share(a, listOf(u), j.getString("mime")) } }
             "pick" -> pick(j.getString("for"), j.optString("what"), j.optBoolean("many"))

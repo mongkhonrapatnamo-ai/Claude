@@ -186,6 +186,14 @@ pub fn paint(c: Ink) -> sk::Paint<'static> {
     p
 }
 
+/// Gives a picture one colour and keeps its form.
+pub fn tint(px: &mut [u8], c: Ink) {
+    for q in px.as_chunks_mut::<4>().0 {
+        let a = q[3] as u32 * c.3 as u32 / 255;
+        *q = [c.0, c.1, c.2, 255].map(|v| (v as u32 * a / 255) as u8);
+    }
+}
+
 fn colour(c: Ink) -> sk::Color {
     sk::Color::from_rgba8(c.0, c.1, c.2, c.3)
 }
@@ -561,7 +569,7 @@ fn draw_shape(m: &mut sk::PixmapMut, l: &Layer, t: sk::Transform, scale: f32) ->
         return Some(());
     }
     if l.fill.3 > 0 || l.fill2.3 > 0 {
-        m.fill_path(&p, &filling(l), sk::FillRule::EvenOdd, t, None);
+        m.fill_path(&p, &filling(l), if l.wind { sk::FillRule::Winding } else { sk::FillRule::EvenOdd }, t, None);
     }
     if l.lw > 0.0 && l.line.3 > 0 {
         let mut s = sk::Stroke { width: l.lw, line_cap: cap, line_join: sk::LineJoin::Round, ..Default::default() };

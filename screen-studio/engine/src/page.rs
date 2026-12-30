@@ -5,9 +5,10 @@ use crate::{
     doc::{Bind, Doc, Ink, Layer, Place},
     gpu::{FORMAT, Gpu, MIXES, Mix, Quad, Tex, Video},
     live::{self, Facts},
-    model,
+    lottie, model,
     raster::{self, Pic},
     scene::{Moment, NAMES, Scene},
+    svg,
 };
 use std::{
     borrow::Cow,
@@ -77,7 +78,18 @@ enum Kept {
     Solid(Box<model::Shot>),
     Clip(Box<Play>),
     Scene(Box<Show>),
+    Flick(Box<Flick>),
     Broken(u64),
+}
+
+/// A moving drawing: one picture of it is drawn whenever the next one is due.
+struct Flick {
+    src: String,
+    run: Option<Result<Arc<lottie::Film>, String>>,
+    soon: Option<mpsc::Receiver<Result<Arc<lottie::Film>, String>>>,
+    tex: Option<Tex>,
+    /// which picture of it that is, and everything else that decides how it looks
+    now: (f32, u64),
 }
 
 /// A drawn scene; the first time it is painted on another thread.
@@ -114,7 +126,7 @@ pub struct Stage {
 
 fn sig(l: &Layer, text: &str, facts: &Facts) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (&l.kind, &l.src, &l.shape, &l.d, text, l.fill, l.fill2, l.line, l.weight, l.strokes.len(), l.sides, l.round_fade).hash(&mut h);
+    (&l.kind, &l.src, &l.shape, &l.d, text, l.fill, l.fill2, l.line, l.weight, l.sides, l.round_fade).hash(&mut h);
     (&l.font, &l.align, &l.wrap).hash(&mut h);
     for v in [l.w, l.h, l.lw, l.round, l.size, l.inner, l.ga, l.t0, l.t1, l.blur, l.space, l.lead] {
         v.to_bits().hash(&mut h);
@@ -128,17 +140,22 @@ fn sig(l: &Layer, text: &str, facts: &Facts) -> u64 {
     for f in &l.frames {
         f.0.hash(&mut h);
     }
-    if let Some(s) = l.strokes.last() {
-        (s.c, s.w.to_bits(), s.e, &s.b, s.p.len()).hash(&mut h);
-        for v in s.p.iter().take(64).chain(s.p.iter().rev().take(64)) {
-            v.to_bits().hash(&mut h);
-        }
-    }
     if matches!(l.kind.as_str(), "month" | "dots" | "moon") {
         (&l.live, facts.now.y, facts.now.mo, facts.now.d, facts.now.h, facts.monday).hash(&mut h);
     }
     if l.src == "live:cover" {
         facts.song.as_ref().map(|s| s.stamp).hash(&mut h);
+    }
+    h.finish()
+}
+/// The same for the brush lines that show at `at`.
+fn drawn(l: &Layer, at: i32) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for s in strokes(l, at) {
+        (s.c, s.w.to_bits(), s.e, &s.b, s.p.len(), &s.rings).hash(&mut h);
+        for v in s.p.iter().take(4).chain(s.p.iter().rev().take(16)) {
+            v.to_bits().hash(&mut h);
+        }
     }
     h.finish()
 }
@@ -330,6 +347,7 @@ impl Stage {
                 Kept::Soon { .. } => true,
                 Kept::Clip(p) => p.video.is_none() && p.run.as_ref().is_some_and(|r| r.error().is_none()),
                 Kept::Scene(p) => p.soon.is_some() && p.tex.is_none(),
+                Kept::Flick(p) => p.soon.is_some() && p.tex.is_none(),
                 _ => false,
             })
     }
@@ -417,9 +435,66 @@ impl Stage {
         }
     }
 
+    fn flick(&mut self, gpu: &Gpu, l: &Layer, scale: f32, ms: i64) {
+        if !matches!(self.kept.get(&l.id), Some(Kept::Flick(p)) if p.src == l.src) {
+            self.kept.insert(l.id, Kept::Flick(Box::new(Flick { src: l.src.clone(), run: None, soon: None, tex: None, now: (f32::NAN, 0) })));
+        }
+        let path = self.find(&l.src);
+        let lazy = self.lazy;
+        let Some(Kept::Flick(p)) = self.kept.get_mut(&l.id) else { return };
+        if p.run.is_none() {
+            if let Some(r) = &p.soon {
+                match r.try_recv() {
+                    Ok(f) => (p.run, p.soon) = (Some(f), None),
+                    Err(mpsc::TryRecvError::Empty) => return,
+                    Err(_) => (p.run, p.soon) = (Some(Err("stopped".into())), None),
+                }
+            } else if lazy && path.is_ok() {
+                let (tx, rx) = mpsc::channel();
+                p.soon = Some(rx);
+                std::thread::spawn(move || {
+                    let _ = tx.send(path.and_then(|p| lottie::open(&p)));
+                });
+                return;
+            } else {
+                p.run = Some(path.and_then(|p| lottie::open(&p)));
+            }
+            if let Some(Err(e)) = &p.run {
+                log::warn!("drawing {}: {e}", l.src);
+            }
+        }
+        let Some(Ok(film)) = &p.run else { return };
+        let (only, cut) = lottie_piece(&l.d);
+        let cut = if l.crop.is_some() { l.cut(film.w, film.h) } else { cut };
+        // no more than thirty pictures a second, and none larger than a phone is wide
+        let every = (film.rate / 30.5).ceil().max(1.0);
+        let at = if l.speed == 0.0 { film.at(l.from as i64) } else { film.at((ms as f64 * l.speed as f64) as i64) };
+        let at = film.from + ((at - film.from) / every + 1e-3).floor() * every;
+        let k = step(biggest(l) * scale).min(1100.0 / l.w.max(l.h));
+        let (w, h) = (((l.w * k).round() as u32).max(1), ((l.h * k).round() as u32).max(1));
+        let mut look = std::collections::hash_map::DefaultHasher::new();
+        (w, h, &l.d, l.fill).hash(&mut look);
+        let now = (at, look.finish());
+        if p.now == now && p.tex.is_some() {
+            return;
+        }
+        let Some(mut pic) = film.draw(at, w, h, cut, only) else { return };
+        if l.fill.3 > 0 {
+            raster::tint(&mut pic.px, l.fill);
+        }
+        p.now = now;
+        match &p.tex {
+            Some(t) if (t.w, t.h) == (w, h) => gpu.patch(t, &pic, 0, 0),
+            _ => p.tex = Some(gpu.tex(&pic)),
+        }
+    }
+
     fn films(&mut self, gpu: &Gpu, l: &Layer, s: u64, scale: f32) {
+        // outlines are drawn anew when they are shown larger than before
+        let sharp = (l.kind == "svg").then(|| step(biggest(l) * scale).min(4096.0 / l.w.max(l.h)));
+        let small = sharp.is_some_and(|k| matches!(self.kept.get(&l.id), Some(Kept::Film { tex, .. }) if tex.first().is_some_and(|t| (t.w as f32) < l.w * k * 0.98)));
         let done = match self.kept.get_mut(&l.id) {
-            Some(Kept::Film { sig, .. } | Kept::Broken(sig)) if *sig == s => return,
+            Some(Kept::Film { sig, .. } | Kept::Broken(sig)) if *sig == s && !small => return,
             Some(Kept::Soon { sig, from, .. }) if *sig == s => match from.try_recv() {
                 Ok(p) => Some(p),
                 Err(mpsc::TryRecvError::Empty) => return,
@@ -427,13 +502,36 @@ impl Stage {
             },
             _ => None,
         };
+        let (l_w, l_h) = (l.w, l.h);
         let done = done.unwrap_or_else(|| {
             let names: Vec<&str> = if l.frames.is_empty() { vec![&l.src] } else { l.frames.iter().map(|f| f.0.as_str()).collect() };
             let paths: Vec<PathBuf> = names.iter().filter_map(|n| self.find(n).ok()).collect();
             let k = biggest(l) * scale * l.crop.map_or(1.0, |c| c[2].max(1.0));
             let cover = l.crop.is_some();
             let (w, h) = (((l.w * k) as u32).clamp(8, 4096), ((l.h * k) as u32).clamp(8, 4096));
-            if !self.lazy || paths.is_empty() {
+            let (piece, tint, crop) = (l.d.clone(), l.fill, l.crop.map(|_| Layer { crop: l.crop, w: l.w, h: l.h, ..Default::default() }));
+            let films = move |paths: Vec<PathBuf>, w, h, cover| -> Films {
+                let mut all = match sharp {
+                    Some(k) => {
+                        let (w, h) = (((l_w * k).ceil() as u32).max(1), ((l_h * k).ceil() as u32).max(1));
+                        svg::open(&paths[0])
+                            .and_then(|t| {
+                                let cut = crop.map_or([0.0, 0.0, 1.0, 1.0], |c| c.cut(t.size().width(), t.size().height()));
+                                svg::draw(&t, &piece, w, h, cut).ok_or("nothing to see".into())
+                            })
+                            .map(|p| vec![p])
+                    }
+                    None => films(paths, w, h, cover),
+                }?;
+                if tint.3 > 0 {
+                    all.iter_mut().for_each(|p| raster::tint(&mut p.px, tint));
+                }
+                Ok(all)
+            };
+            if paths.is_empty() {
+                return Err("nothing to read".into());
+            }
+            if !self.lazy {
                 return films(paths, w, h, cover);
             }
             let (tx, from) = mpsc::channel();
@@ -481,7 +579,7 @@ impl Stage {
     fn prepare(&mut self, gpu: &Gpu, l: &Layer, text: &str, scale: f32, at: i32, facts: &Facts) {
         let s = sig(l, text, facts);
         match l.kind.as_str() {
-            "image" => self.films(gpu, l, s, scale),
+            "image" | "svg" => self.films(gpu, l, s, scale),
             "model" => {
                 let Some(m) = &l.model else { return };
                 let k = step(biggest(l) * scale).min(2048.0 / l.w.max(l.h));
@@ -502,8 +600,7 @@ impl Stage {
                 );
             }
             _ => {
-                let cel = l.cel(at);
-                let s = s ^ (cel as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                let s = s ^ drawn(l, at);
                 let k = step(biggest(l) * scale).min(4000.0 / l.w.max(l.h));
                 match self.kept.get(&l.id) {
                     Some(Kept::Still { scale, .. }) if self.brush == Some(l.id) && *scale == k => return,
@@ -550,7 +647,7 @@ impl Stage {
     pub fn settle(&mut self, l: &Layer, at: i32) {
         self.brush = None;
         if let Some(Kept::Still { sig: s, .. }) = self.kept.get_mut(&l.id) {
-            *s = sig(l, &l.text, &Facts::default()) ^ (l.cel(at) as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            *s = sig(l, &l.text, &Facts::default()) ^ drawn(l, at);
         }
     }
 
@@ -562,6 +659,7 @@ impl Stage {
             Kept::Solid(s) => Some(&s.out),
             Kept::Clip(p) => p.video.as_ref().map(|v| &v.out),
             Kept::Scene(p) => p.tex.as_ref(),
+            Kept::Flick(p) => p.tex.as_ref(),
             Kept::Broken(_) => None,
         }
     }
@@ -605,6 +703,8 @@ impl Stage {
                 self.clip(gpu, enc, l, eye.scale, ms);
             } else if l.kind == "scene" {
                 self.scene(gpu, l, eye.scale, facts);
+            } else if l.kind == "lottie" {
+                self.flick(gpu, l, eye.scale, ms);
             } else {
                 self.prepare(gpu, l, &words, eye.scale, at, facts);
             }
@@ -628,6 +728,7 @@ impl Stage {
                     part = p.run.as_ref().map(|s| s.part(l.crop.map(|c| c[1])));
                     (0.0, 0, l.round * px)
                 }
+                Some(Kept::Flick(p)) if p.tex.is_some() => (0.0, 0, l.round * px),
                 _ => continue,
             };
             // the turning point stays where it is when the picture has room around it
@@ -637,6 +738,7 @@ impl Stage {
             if let Some((t, b)) = part {
                 q.cut([0.0, t, 1.0, b]);
             } else if l.crop.is_some()
+                && !matches!(l.kind.as_str(), "svg" | "lottie")
                 && pad == 0.0
                 && let Some(t) = self.tex(l.id, i)
             {
@@ -809,6 +911,14 @@ pub fn over(gpu: &Gpu, enc: &mut wgpu::CommandEncoder, to: &Target, pics: &[(&Te
         p.set_bind_group(0, &t.bind, &[]);
         p.draw(0..4, i as u32..i as u32 + 1);
     }
+}
+
+/// Which layer of a moving drawing is meant, and which part of its page: "3 .1 .2 .5 .8". Nothing written = all of it.
+pub fn lottie_piece(d: &str) -> (Option<usize>, [f32; 4]) {
+    let mut n = d.split_ascii_whitespace();
+    let only = n.next().and_then(|n| n.parse().ok());
+    let v: Vec<f32> = n.filter_map(|v| v.parse().ok()).collect();
+    (only, v.try_into().unwrap_or([0.0, 0.0, 1.0, 1.0]))
 }
 
 /// What is drawn on a layer at this moment.

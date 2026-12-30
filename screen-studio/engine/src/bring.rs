@@ -4,12 +4,13 @@
 use crate::{
     clip,
     doc::{Doc, Ink, Layer, Model},
-    fonts,
+    fonts, layered, lottie,
     raster::Pic,
-    store,
+    store, svg, words, zip,
 };
 use image::{AnimationDecoder, ImageDecoder};
 use std::{
+    collections::BTreeMap,
     fs::File,
     io::{BufReader, Read},
     path::Path,
@@ -25,6 +26,14 @@ pub enum Sort {
     Film,
     Clip(&'static str),
     Font,
+    /// a drawing of another app with its layers
+    Layers,
+    /// a drawing made of outlines
+    Lines,
+    /// a moving drawing made of outlines
+    Motion(&'static str),
+    /// a file that only its own program reads: the word that tells how to save it there
+    Foreign(&'static str),
     /// nothing we read ourselves; the phone may be able to turn it into a picture
     Odd,
 }
@@ -41,7 +50,21 @@ pub fn sort(path: &Path) -> Sort {
     }
     let has = |s: &[u8]| h.windows(s.len()).any(|w| w == s);
     match h.as_slice() {
-        [b'P', b'K', 3, 4, ..] => Sort::Design,
+        [b'P', b'K', 3, 4, ..] => packed(path),
+        [b'8', b'B', b'P', b'S', ..] => Sort::Layers,
+        [b'B', b'L', b'E', b'N', b'D', b'E', b'R', ..] | [0x28, 0xB5, 0x2F, 0xFD, ..] | [b'K', b'a', b'y', b'd', b'a', b'r', b'a', ..] => Sort::Foreign("from_blender"),
+        [0x1F, 0x8B, ..] => {
+            let mut b = vec![];
+            let _ = flate2::read::GzDecoder::new(h.as_slice()).take(4096).read_to_end(&mut b);
+            if b.starts_with(b"BLENDER") {
+                Sort::Foreign("from_blender")
+            } else if b.windows(4).any(|w| w == b"<svg") {
+                Sort::Lines
+            } else {
+                Sort::Odd
+            }
+        }
+        [0xFF, 0xFE, b'<', 0, ..] | [0xFE, 0xFF, 0, b'<', ..] => Sort::Lines,
         [b'g', b'l', b'T', b'F', ..] => Sort::Model("glb"),
         [b'G', b'I', b'F', b'8', ..] => Sort::Film,
         [0x89, b'P', b'N', b'G', ..] => {
@@ -72,12 +95,35 @@ pub fn sort(path: &Path) -> Sort {
         t => {
             let t = t.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(t);
             let first = t.iter().find(|c| !c.is_ascii_whitespace());
-            if first == Some(&b'{') && (has(b"\"asset\"") || has(b"\"scenes\"") || has(b"\"buffers\"") || has(b"\"accessors\"")) {
-                Sort::Model("gltf")
-            } else {
-                Sort::Odd
+            match first {
+                Some(b'{') if has(b"\"asset\"") || has(b"\"scenes\"") || has(b"\"buffers\"") || has(b"\"accessors\"") => Sort::Model("gltf"),
+                // what tells it may stand anywhere in the file
+                Some(b'{') if all_of(path, &[b"\"layers\"", b"\"op\"", b"\"fr\""]) => Sort::Motion("json"),
+                Some(b'<') if has(b"<svg") || all_of(path, &[b"<svg"]) => Sort::Lines,
+                _ => Sort::Odd,
             }
         }
+    }
+}
+fn all_of(path: &Path, words: &[&[u8]]) -> bool {
+    let mut b = vec![];
+    let read = File::open(path).and_then(|f| f.take(40 << 20).read_to_end(&mut b));
+    read.is_ok() && words.iter().all(|w| b.windows(w.len()).any(|q| q == *w))
+}
+/// Many programs pack their files the same way: what lies inside tells whose it is.
+fn packed(path: &Path) -> Sort {
+    let Some(all) = File::open(path).ok().and_then(|mut f| zip::list(&mut f).ok()) else { return Sort::Design };
+    let has = |n: &str| all.iter().any(|e| e.name == n);
+    if has("project.json") {
+        Sort::Design
+    } else if has("stack.xml") || has("mergedimage.png") {
+        Sort::Layers
+    } else if all.iter().any(|e| e.name.ends_with(".json") && (e.name.starts_with("a/") || e.name.starts_with("animations/"))) {
+        Sort::Motion("lottie")
+    } else if has("Document.archive") {
+        Sort::Foreign("from_procreate")
+    } else {
+        Sort::Design
     }
 }
 
@@ -106,6 +152,8 @@ pub enum Got {
     /// a new design in the library
     Design(String),
     Layer(Box<Layer>),
+    /// a drawing with several layers, and the names of its folders
+    Many(Vec<Layer>, BTreeMap<u32, String>),
     Font(String),
 }
 
@@ -131,6 +179,10 @@ pub fn design(files: &Path, path: &Path, name: &str, screen: (f32, f32)) -> Resu
     let r = (|| {
         let a = dir.join("assets");
         std::fs::create_dir_all(&a).map_err(|e| e.to_string())?;
+        if kind == Sort::Layers {
+            let d = pile(&a, path, name, screen)?;
+            return store::save(files, &id, &d);
+        }
         let (mut l, mean) = read(&a, path, kind)?;
         l.id = 1;
         if !name.is_empty() {
@@ -158,12 +210,24 @@ fn around(mut l: Layer, mean: Ink, name: &str, screen: (f32, f32)) -> Doc {
         d.layers.push(l);
         return d;
     }
-    let sheet = if l.kind == "image" { fitting(l.w, l.h) } else { None };
+    let drawn = matches!(l.kind.as_str(), "svg" | "lottie");
+    let sheet = if l.kind == "image" || drawn { fitting(l.w, l.h) } else { None };
     let (w, h, kind) = sheet.unwrap_or((screen.0, screen.1, "paper"));
+    if drawn && sheet.is_none() {
+        // such a drawing is seldom made for the whole screen: it stands in the middle of a white page
+        let mut d = Doc::new(&name, kind, w, h);
+        let full = (l.w / l.h / (w / h) - 1.0).abs() < 0.04;
+        let k = if full { (w / l.w).max(h / l.h) } else { (w / l.w).min(h / l.h) * 0.86 };
+        (l.x, l.y, l.w, l.h) = (w / 2.0, h / 2.0, l.w * k, l.h * k);
+        d.dur = if l.len > 0 { l.len.clamp(500, 30_000) } else { d.dur };
+        d.layers.push(l);
+        return d;
+    }
     let mut d = Doc::new(&name, kind, w, h);
     (l.x, l.y) = (w / 2.0, h / 2.0);
     if sheet.is_some() {
         d.bg = vec![Ink::CLEAR];
+        d.dur = if l.kind == "lottie" { l.len.clamp(500, 30_000) } else { d.dur };
     } else {
         d.bg = vec![if mean.3 == 255 { mean } else { Ink::WHITE }];
         d.from = "shot".into();
@@ -172,6 +236,74 @@ fn around(mut l: Layer, mean: Ink, name: &str, screen: (f32, f32)) -> Doc {
     (l.w, l.h) = (w, h);
     d.layers.push(l);
     d
+}
+
+/// A page with all layers of a drawing.
+fn pile(assets: &Path, path: &Path, name: &str, screen: (f32, f32)) -> Result<Doc, String> {
+    let (w, h, dots) = layered::size(path)?;
+    let (w, h) = (w as f32, h as f32);
+    let sheet = fitting(w, h);
+    let (pw, ph, kind) = sheet.unwrap_or((screen.0, screen.1, "paper"));
+    // it fills the page if that hides little of it, otherwise all of it is to be seen
+    let (small, large) = ((pw / w).min(ph / h), (pw / w).max(ph / h));
+    let k = if small / large > 0.72 { large } else { small };
+    let (mut v, bands) = sheets(assets, path, k, dots)?;
+    let whole = |l: &Layer| (l.x - w / 2.0).abs() < 1.0 && (l.y - h / 2.0).abs() < 1.0 && l.w >= w * 0.99 && l.h >= h * 0.99;
+    if v.len() == 1 && v[0].kind == "image" && whole(&v[0]) {
+        // it has only one picture: that is a wallpaper like any other
+        return Ok(around(v.remove(0), Ink::CLEAR, name, screen));
+    }
+    let mut d = Doc::new(if name.is_empty() { &v[0].name } else { name }, kind, pw, ph);
+    d.bg = vec![if sheet.is_some() { Ink::CLEAR } else { Ink::WHITE }];
+    if v.len() > 1 && v[0].kind == "shape" && v[0].on && v[0].o == 1.0 && v[0].blend.is_empty() {
+        d.bg = vec![v.remove(0).fill];
+    }
+    for (i, l) in v.iter_mut().enumerate() {
+        l.id = i as u32 + 1;
+        fit(l, k, pw / 2.0 - w / 2.0 * k, ph / 2.0 - h / 2.0 * k);
+    }
+    (d.layers, d.bands) = (v, bands);
+    Ok(d)
+}
+fn fit(l: &mut Layer, k: f32, x: f32, y: f32) {
+    (l.x, l.y, l.w, l.h) = (l.x * k + x, l.y * k + y, l.w * k, l.h * k);
+}
+
+/// The layers of a drawing, in its own units. `k`: how much larger than there it will be shown; `dots`: of all its layers together.
+fn sheets(assets: &Path, path: &Path, k: f32, dots: f32) -> Result<(Vec<Layer>, BTreeMap<u32, String>), String> {
+    // somewhat finer than it is shown, but all of them have to fit into the memory of a phone
+    let s = (1.5 * k).min((70e6 / dots.max(1.0)).sqrt().max(k * 0.6)).min(1.0);
+    // behind the last number in use: there may be gaps before it
+    let start = taken(assets).iter().filter_map(|n| n.strip_prefix('p')?.parse::<usize>().ok()).max().unwrap_or(0) + 1;
+    let (mut out, mut bands): (Vec<Layer>, BTreeMap<u32, String>) = Default::default();
+    layered::read(path, &mut |q| {
+        let n = out.len();
+        let clean = |s: &str| s.trim().chars().filter(|c| !c.is_control()).take(40).collect::<String>();
+        let name = Some(clean(&q.name)).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("{} {}", words::plain("layer"), n + 1));
+        let mut l = match q.face {
+            layered::Face::Plain(c, (w, h)) => {
+                let l = Layer::new(0, "shape", &name, w as f32 / 2.0, h as f32 / 2.0, w as f32, h as f32);
+                Layer { shape: "rect".into(), fill: c, ..l }
+            }
+            layered::Face::Pic(p, x, y) => {
+                let Some((p, cx, cy)) = p.cropped() else { return Ok(()) };
+                let (w, h) = (p.w as f32, p.h as f32);
+                let mut l = Layer::new(0, "image", &name, (x + cx as i32) as f32 + w / 2.0, (y + cy as i32) as f32 + h / 2.0, w, h);
+                let p = if s < 0.95 { p.sized(((w * s).ceil() as u32).max(1), ((h * s).ceil() as u32).max(1)) } else { p };
+                l.src = format!("p{}.png", start + n);
+                std::fs::write(assets.join(&l.src), p.png()?).map_err(|_| "no_room")?;
+                l
+            }
+        };
+        (l.o, l.on, l.blend, l.mask, l.band) = (q.o, q.on, q.blend.into(), q.mask, q.band);
+        if q.band > 0 {
+            let f = clean(&q.folder);
+            bands.insert(q.band, if f.is_empty() { format!("{} {}", words::plain("folder"), q.band) } else { f });
+        }
+        out.push(l);
+        Ok(())
+    })?;
+    if out.is_empty() { Err("empty".into()) } else { Ok((out, bands)) }
 }
 
 /// A drawing made on one of our sheets goes back to the page it was made for.
@@ -199,6 +331,16 @@ pub fn layer_in(dir: &Path, page: (f32, f32), path: &Path, name: &str) -> Result
     }
     let a = dir.join("assets");
     std::fs::create_dir_all(&a).map_err(|e| e.to_string())?;
+    let (pw, ph) = page;
+    if kind == Sort::Layers {
+        let (w, h, dots) = layered::size(path)?;
+        let (w, h) = (w as f32, h as f32);
+        let same = (w / h - pw / ph).abs() < 0.004;
+        let k = if same { pw / w } else { (pw / w).min(ph / h).min(1.0 / 0.9) * 0.9 };
+        let (mut v, bands) = sheets(&a, path, k, dots)?;
+        v.iter_mut().for_each(|l| fit(l, k, pw / 2.0 - w / 2.0 * k, ph / 2.0 - h / 2.0 * k));
+        return Ok(if v.len() == 1 { Got::Layer(Box::new(v.remove(0))) } else { Got::Many(v, bands) });
+    }
     let (mut l, _) = read(&a, path, kind)?;
     if !name.is_empty() {
         l.name = name.into();
@@ -222,14 +364,14 @@ pub fn swap(old: &mut Layer, new: &Layer) -> bool {
         }
         return true;
     }
-    let flat = |l: &Layer| matches!(l.kind.as_str(), "image" | "clip");
+    let flat = |l: &Layer| matches!(l.kind.as_str(), "image" | "clip" | "svg" | "lottie");
     if !flat(old) || !flat(new) {
         return false;
     }
     if old.crop.is_none() {
         old.h = old.w * new.h / new.w;
     }
-    (old.kind, old.src, old.frames, old.len) = (new.kind.clone(), new.src.clone(), new.frames.clone(), new.len);
+    (old.kind, old.src, old.frames, old.len, old.d) = (new.kind.clone(), new.src.clone(), new.frames.clone(), new.len, new.d.clone());
     (old.from, old.to) = (0, 0);
     true
 }
@@ -242,10 +384,13 @@ fn font(path: &Path, name: &str) -> Result<Got, String> {
     fonts::add(b, name).map(Got::Font).map_err(|_| "bad_file".into())
 }
 
+/// The names in use, without their endings.
+fn taken(dir: &Path) -> std::collections::HashSet<String> {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|f| Some(f.file_name().to_str()?.split(['.', '_']).next()?.to_string())).collect()
+}
 /// The first free name: p1, p2 …
 fn free(dir: &Path, start: &str) -> String {
-    let used: std::collections::HashSet<String> =
-        std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|f| Some(f.file_name().to_str()?.split(['.', '_']).next()?.to_string())).collect();
+    let used = taken(dir);
     (1..).map(|i| format!("{start}{i}")).find(|n| !used.contains(n)).unwrap_or_default()
 }
 
@@ -284,7 +429,37 @@ fn read(assets: &Path, path: &Path, kind: Sort) -> Result<(Layer, Ink), String> 
             (l.src, l.len) = (n, i.ms.min(i32::MAX as i64) as i32);
             Ok((l, mean))
         }
+        Sort::Lines => {
+            let b = std::fs::read(path).map_err(|e| e.to_string())?;
+            if b.len() > 24 << 20 {
+                return Err("too_big".into());
+            }
+            let t = svg::text(&b)?;
+            let size = svg::parse(&t)?.size();
+            let mut l = Layer::new(0, "svg", &words::plain("a_drawing"), 0.0, 0.0, size.width(), size.height());
+            l.src = format!("{}.svg", free(assets, "v"));
+            std::fs::write(assets.join(&l.src), t).map_err(|_| "no_room")?;
+            Ok((l, Ink::CLEAR))
+        }
+        Sort::Motion(end) => {
+            let f = lottie::Film::read(path)?;
+            let mut l = Layer::new(0, "lottie", &words::plain("a_motion"), 0.0, 0.0, f.w, f.h);
+            (l.src, l.len) = (format!("{}.{end}", free(assets, "l")), f.ms());
+            copy(&l.src)?;
+            Ok((l, Ink::CLEAR))
+        }
+        Sort::Foreign(how) => Err(how.into()),
         _ => Err("bad_file".into()),
+    }
+}
+
+/// What the user should know about a layer that was just brought in: the word that says it.
+pub fn hint(dir: &Path, l: &Layer) -> Option<&'static str> {
+    let file = dir.join("assets").join(&l.src);
+    match l.kind.as_str() {
+        "svg" => svg::has_words(&std::fs::read_to_string(file).ok()?).then_some("words_left"),
+        "lottie" => lottie::open(&file).ok()?.code.then_some("code_left"),
+        _ => None,
     }
 }
 
@@ -531,5 +706,50 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn takes_drawings_of_other_apps() {
+        let f = std::env::temp_dir().join(format!("salt-drawn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&f);
+        std::fs::create_dir_all(&f).unwrap();
+        let screen = (1080.0, 2340.0);
+        let p = f.join("some.bin");
+        let made = |b: &[u8]| {
+            std::fs::write(&p, b).unwrap();
+            assert!(!needs_help(&p));
+            match design(&f, &p, "Mine", screen).unwrap() {
+                Got::Design(i) => (store::load(&f, &i).unwrap(), i),
+                o => panic!("{o:?}"),
+            }
+        };
+        // every layer of a Photoshop file at its place, the plain one behind them all is the page
+        let (d, id) = made(&layered::tests::sample(true, 8));
+        let names: Vec<_> = d.layers.iter().map(|l| (l.name.as_str(), l.kind.as_str(), l.band, l.on)).collect();
+        assert_eq!(names, [("Body", "image", 1, true), ("Shine", "image", 1, true), ("Draft", "image", 0, false)]);
+        assert_eq!((d.bg.as_slice(), d.bands.get(&1).map(String::as_str), d.from.as_str()), (&[Ink(250, 240, 230, 255)][..], Some("แมว"), ""));
+        // 30 × 40 in a page of 1080 × 2340: all of it is to be seen, 36 times as large
+        assert_eq!((d.layers[1].blend.as_str(), d.layers[1].mask, d.layers[0].w, d.layers[0].x), ("screen", true, 10.0 * 36.0, (2.0 + 5.0) * 36.0));
+        assert!(d.layers.iter().all(|l| store::dir(&f, &id).join("assets").join(&l.src).is_file()));
+        // into an open design they come with their folder
+        std::fs::write(&p, layered::tests::sample(false, 16)).unwrap();
+        let Got::Many(v, b) = layer(&f, &id, (1080.0, 2340.0), &p, "x").unwrap() else { panic!("one only") };
+        assert_eq!((v.len(), b.len(), v[0].kind.as_str()), (4, 1, "shape"));
+        assert!(v[1].src != d.layers[0].src, "it must not write over the first one");
+        // outlines stay outlines
+        let (d, id) = made(br##"<?xml version="1.0"?><!-- a cat --><svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><text>hi</text><path d="M0 0h40v20z" fill="#f00"/></svg>"##);
+        let l = &d.layers[0];
+        assert_eq!((l.kind.as_str(), l.w.round(), l.h.round(), l.x, d.bg[0]), ("svg", 929.0, 464.0, 540.0, Ink::WHITE));
+        assert_eq!(hint(&store::dir(&f, &id), l), Some("words_left"));
+        // a moving drawing keeps its length
+        let (d, _) = made(lottie::tests::sample().to_string().as_bytes());
+        assert_eq!((d.layers[0].kind.as_str(), d.dur, d.layers[0].len, d.moves(), d.pace()), ("lottie", 2000, 2000, true, Some(33)));
+        for (b, why) in
+            [(&b"BLENDER-v402"[..], "from_blender"), (b"Kaydara FBX Binary  ", "from_blender"), (b"<html><body>", "bad_file"), (b"{\"layers\": 1}", "bad_file")]
+        {
+            std::fs::write(&p, b).unwrap();
+            assert_eq!(design(&f, &p, "", screen), Err(why.into()));
+        }
+        std::fs::remove_dir_all(&f).unwrap();
     }
 }

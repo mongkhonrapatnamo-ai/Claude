@@ -325,3 +325,13 @@ music_title	Music	เพลง
 music_note	Play, pause and next work with every player. Song names come from players that announce them, such as Spotify with Device Broadcast Status switched on.	ปุ่มเล่น หยุด และเพลงถัดไปใช้ได้กับทุกแอปเพลง ส่วนชื่อเพลงขึ้นเฉพาะแอปที่ประกาศชื่อ เช่น Spotify ที่เปิด Device Broadcast Status
 simple_title	Simple clocks	นาฬิกาแบบง่าย
 simple_note	Switch this on if a widget stays empty on your home screen. Clocks then use the phone's own letters.	เปิดไว้ถ้าวิดเจ็ตขึ้นว่างเปล่าบนหน้าโฮม นาฬิกาจะใช้ตัวอักษรของเครื่องแทน
+layer	Layer	เลเยอร์
+folder	Folder	โฟลเดอร์
+new_layers	New layers	เลเยอร์ที่เพิ่งใส่
+a_drawing	Drawing	ภาพวาด
+a_motion	Moving drawing	ภาพวาดเคลื่อนไหว
+from_blender	This file is for its own 3D program. There, choose File > Export > glTF 2.0 (.glb), then bring in the .glb.	ไฟล์นี้เปิดได้เฉพาะในโปรแกรม 3D ของมันเอง ในโปรแกรมนั้นเลือก File > Export > glTF 2.0 (.glb) แล้วนำไฟล์ .glb เข้ามา
+from_procreate	This is a Procreate file. In Procreate, choose Share > PSD, then bring in the PSD.	ไฟล์นี้เป็นของ Procreate ใน Procreate เลือก แชร์ > PSD แล้วนำไฟล์ PSD เข้ามา
+words_left	The written words in this drawing were left out. In the app it comes from, turn text into outlines first.	ตัวหนังสือในภาพนี้ไม่ได้มาด้วย ในแอปที่วาดให้แปลงตัวหนังสือเป็นเส้น (outlines) ก่อนส่งออก
+too_many_parts	This has too many parts to take it apart.	ภาพนี้มีชิ้นส่วนมากเกินไป แยกเป็นชิ้นไม่ได้
+code_left	Part of this file moves by code (expressions). That part stands still here.	บางส่วนของไฟล์นี้ขยับด้วยโค้ด (expressions) ส่วนนั้นจะอยู่นิ่งในแอปนี้

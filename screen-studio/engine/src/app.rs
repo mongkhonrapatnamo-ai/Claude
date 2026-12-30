@@ -777,10 +777,26 @@ impl App {
                         self.count(None, (!ok).then(|| "other_kind".into()));
                     }
                     Ok(Got::Layer(l)) => {
+                        let hint = self.editor.as_ref().and_then(|e| bring::hint(&self.dir(&e.id), &l));
                         let ok = self.editor.as_mut().is_none_or(|e| e.bring(*l, swap));
                         self.count(None, (!ok).then(|| "other_kind".into()));
+                        if let Some(h) = hint.filter(|_| ok) {
+                            self.tell(h);
+                        }
                     }
-                    Ok(Got::Design(id)) => self.count(Some(id), None),
+                    Ok(Got::Many(v, bands)) => {
+                        if let Some(e) = &mut self.editor {
+                            e.bring_all(v, bands);
+                        }
+                        self.count(None, None);
+                    }
+                    Ok(Got::Design(id)) => {
+                        let hint = store::load(&self.files, &id).ok().and_then(|d| d.layers.iter().find_map(|l| bring::hint(&self.dir(&id), l)));
+                        self.count(Some(id), None);
+                        if let Some(h) = hint {
+                            self.tell(h);
+                        }
+                    }
                     Ok(Got::Font(n)) => {
                         if let Some(e) = &mut self.editor {
                             e.font(&n);

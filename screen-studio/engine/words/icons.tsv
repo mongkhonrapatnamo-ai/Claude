@@ -4,6 +4,8 @@ studio	M5 19l1-4L16 5l3 3L9 18zM14 7l3 3
 connect	M5 18C5 9 19 15 19 6M3 16h4v4H3zM17 4h4v4h-4z
 back	M14 6l-6 6 6 6
 next	M10 6l6 6-6 6
+back2	M18 6l-6 6 6 6M11 6l-6 6 6 6
+next2	M6 6l6 6-6 6M13 6l6 6-6 6
 undo	M8 6L4 10l4 4M4 10h10a5 5 0 0 1 0 10h-3
 redo	M16 6l4 4-4 4M20 10H10a5 5 0 0 0 0 10h3
 play	M8 5.500l10.500 6.500L8 18.500z

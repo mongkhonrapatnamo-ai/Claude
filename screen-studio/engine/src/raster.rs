@@ -86,6 +86,29 @@ impl Pic {
         let out = image::imageops::resize(&src, w, h, image::imageops::FilterType::Triangle);
         Pic { w, h, px: out.into_raw() }
     }
+    /// The part with something in it and where that begins. None = nothing in it.
+    pub fn cropped(self) -> Option<(Pic, u32, u32)> {
+        let (w, h) = (self.w as usize, self.h as usize);
+        let (mut x0, mut x1, mut y0, mut y1) = (w, 0, h, 0);
+        for (y, row) in self.px.chunks_exact(w * 4).enumerate() {
+            let Some(a) = row.chunks_exact(4).position(|p| p[3] > 0) else { continue };
+            let b = row.chunks_exact(4).rposition(|p| p[3] > 0).unwrap_or(a);
+            (x0, x1, y0, y1) = (x0.min(a), x1.max(b + 1), y0.min(y), y + 1);
+        }
+        if x0 >= x1 {
+            return None;
+        }
+        // a clear line around it stays, so that its edge is as soft as before
+        let (x0, y0, x1, y1) = (x0.saturating_sub(1), y0.saturating_sub(1), (x1 + 1).min(w), (y1 + 1).min(h));
+        if (x1 - x0) * (y1 - y0) * 5 > w * h * 4 {
+            return Some((self, 0, 0));
+        }
+        let mut out = Pic::new((x1 - x0) as u32, (y1 - y0) as u32);
+        for (o, row) in out.px.chunks_exact_mut((x1 - x0) * 4).zip(self.px.chunks_exact(w * 4).skip(y0)) {
+            o.copy_from_slice(&row[x0 * 4..x1 * 4]);
+        }
+        Some((out, x0 as u32, y0 as u32))
+    }
     /// Copies a smaller picture into this one.
     pub fn put(&mut self, p: &Pic, x: u32, y: u32) {
         let (w, h) = (p.w.min(self.w.saturating_sub(x)) as usize * 4, p.h.min(self.h.saturating_sub(y)));
@@ -773,24 +796,36 @@ pub fn finish(p: &mut Pic, l: &Layer, scale: f32) {
     if l.blur > 0.0 {
         blur(&mut p.px, p.w as usize, p.h as usize, 4, l.blur * scale * 0.55);
     }
-    let Some(s) = l.shadow.filter(|s| s.c.3 > 0) else { return };
+    let Some(s) = shade(p, l, scale) else { return };
+    for (q, s) in p.px.chunks_exact_mut(4).zip(s.px.chunks_exact(4)) {
+        let left = 255 - q[3] as u32;
+        for (q, s) in q.iter_mut().zip(s) {
+            *q = (*q as u32 + *s as u32 * left / 255).min(255) as u8;
+        }
+    }
+}
+
+/// Only the shadow of a picture.
+fn shade(p: &Pic, l: &Layer, scale: f32) -> Option<Pic> {
+    let s = l.shadow.filter(|s| s.c.3 > 0)?;
     let (w, h) = (p.w as usize, p.h as usize);
     let mut a: Vec<u8> = p.px.iter().skip(3).step_by(4).copied().collect();
     blur(&mut a, w, h, 1, s.b * scale * 0.55);
     let (dx, dy) = ((s.x * scale).round() as i64, (s.y * scale).round() as i64);
+    let mut out = Pic::new(p.w, p.h);
     for y in 0..h {
         for x in 0..w {
             let (u, v) = (x as i64 - dx, y as i64 - dy);
             if u < 0 || v < 0 || u >= w as i64 || v >= h as i64 {
                 continue;
             }
-            let q = &mut p.px[(y * w + x) * 4..][..4];
-            let k = a[v as usize * w + u as usize] as u32 * s.c.3 as u32 / 255 * (255 - q[3] as u32) / 255;
-            for (i, c) in [s.c.0, s.c.1, s.c.2, 255].into_iter().enumerate() {
-                q[i] = (q[i] as u32 + c as u32 * k / 255).min(255) as u8;
+            let k = a[v as usize * w + u as usize] as u32 * s.c.3 as u32 / 255;
+            for (q, c) in out.px[(y * w + x) * 4..][..4].iter_mut().zip([s.c.0, s.c.1, s.c.2, 255]) {
+                *q = (c as u32 * k / 255) as u8;
             }
         }
     }
+    Some(out)
 }
 
 /// How a text layer is to be written.
@@ -816,7 +851,18 @@ fn fitted<'a>(l: &Layer, text: &'a str) -> std::borrow::Cow<'a, str> {
 
 /// Draws a layer `scale` times its natural size with a clear edge around it, wide enough for outline and shadow. Gives the picture and the edge in pixels.
 pub fn layer(l: &Layer, text: &str, scale: f32, strokes: &[Stroke], facts: &Facts) -> Option<(Pic, u32)> {
-    let pad = 2 + (edge(l) * scale).ceil() as u32;
+    let x = match l.align.as_str() {
+        "left" => 0.0,
+        "right" => l.w,
+        _ => l.w / 2.0,
+    };
+    let words = (l.kind == "text").then(|| fonts::letters(&fitted(l, text), &typed(l))).and_then(|(p, _, h)| Some((p?, (l.h - h) / 2.0)));
+    // marks above tall Thai letters, tails and words that are too long reach beyond the box
+    let over = words.as_ref().map_or(0.0, |(p, y)| {
+        let b = p.bounds();
+        (-x - b.left()).max(x + b.right() - l.w).max(-y - b.top()).max(y + b.bottom() - l.h).clamp(0.0, l.w.max(l.h) / 2.0)
+    });
+    let pad = 2 + ((edge(l) + over) * scale).ceil() as u32;
     let (w, h) = ((l.w * scale).ceil() as u32 + pad * 2, (l.h * scale).ceil() as u32 + pad * 2);
     if w == 0 || h == 0 || w > 8192 || h > 8192 {
         return None;
@@ -826,20 +872,14 @@ pub fn layer(l: &Layer, text: &str, scale: f32, strokes: &[Stroke], facts: &Fact
     match l.kind.as_str() {
         "shape" => draw_shape(&mut m.as_mut(), l, t, scale)?,
         "text" => {
-            let (p, _, th) = fonts::letters(&fitted(l, text), &typed(l));
-            if let Some(p) = p {
-                let x = match l.align.as_str() {
-                    "left" => 0.0,
-                    "right" => l.w,
-                    _ => l.w / 2.0,
-                };
-                let t = t.pre_translate(x, (l.h - th) / 2.0);
+            if let Some((p, y)) = words {
+                let t = t.pre_translate(x, y);
                 if l.lw > 0.0 && l.line.3 > 0 {
                     m.stroke_path(&p, &paint(l.line), &sk::Stroke { width: l.lw * 2.0, line_join: sk::LineJoin::Round, ..Default::default() }, t, None);
                 }
                 // a fade goes across the box, not across every letter
                 let mut f = filling(l);
-                f.shader.transform(sk::Transform::from_translate(-x, -(l.h - th) / 2.0));
+                f.shader.transform(sk::Transform::from_translate(-x, -y));
                 m.fill_path(&p, &f, sk::FillRule::Winding, t, None);
             }
         }
@@ -856,6 +896,61 @@ pub fn layer(l: &Layer, text: &str, scale: f32, strokes: &[Stroke], facts: &Fact
     let mut p = Pic { w, h, px: m.take() };
     finish(&mut p, l, scale);
     Some((p, pad))
+}
+
+/// Words that take turns at one place, side by side on one sheet: `across` in a row, each in a cell of the same size.
+pub struct Cells {
+    pub face: Pic,
+    /// their shadows, on a sheet of the same shape that may be smaller
+    pub shade: Option<Pic>,
+    pub across: u32,
+    /// the size of a cell and where a line begins and has its top in it, in page units
+    pub cell: (f32, f32),
+    pub at: (f32, f32),
+    /// how far each word brings the line on
+    pub wide: Vec<f32>,
+}
+
+/// Draws them as the text of `l`. `at`: where they stand in the layer's box, for a fade that goes across all of it.
+pub fn cells(l: &Layer, words: &[String], scale: f32, at: (f32, f32)) -> Option<Cells> {
+    let ty = Type { align: "left", ..typed(l) };
+    let drawn: Vec<_> = words.iter().map(|w| if w.is_empty() { (None, 0.0, 0.0) } else { fonts::letters(w, &ty) }).collect();
+    let gap = l.space * l.size / 100.0;
+    let wide = words.iter().zip(&drawn).map(|(w, d)| if w.is_empty() { 0.0 } else { fonts::advance(w, &ty).max(d.1) + gap }).collect();
+    let all = drawn
+        .iter()
+        .filter_map(|d| Some(d.0.as_ref()?.bounds()))
+        .reduce(|a, b| sk::Rect::from_ltrb(a.left().min(b.left()), a.top().min(b.top()), a.right().max(b.right()), a.bottom().max(b.bottom())).unwrap_or(a));
+    // only spaces: nothing to draw
+    let Some(all) = all else { return Some(Cells { face: Pic::new(1, 1), shade: None, across: 1, cell: (0.0, 0.0), at: (0.0, 0.0), wide }) };
+    let edge = edge(l) + 1.5 / scale;
+    let (cw, ch) = (((all.width() + edge * 2.0) * scale).ceil().max(1.0), ((all.height() + edge * 2.0) * scale).ceil().max(1.0));
+    // as square as it gets
+    let n = words.len() as f32;
+    let across = (n * ch / cw).sqrt().ceil().clamp(1.0, n);
+    let down = (n / across).ceil();
+    if cw * across > 8192.0 || ch * down > 8192.0 {
+        return None;
+    }
+    let (x0, y0) = (edge - all.left(), edge - all.top());
+    let mut m = sk::Pixmap::new((cw * across) as u32, (ch * down) as u32)?;
+    for (i, (p, ..)) in drawn.iter().enumerate() {
+        let Some(p) = p else { continue };
+        let (x, y) = (i as f32 % across * cw, (i as f32 / across).floor() * ch);
+        let t = sk::Transform::from_row(scale, 0.0, 0.0, scale, x + x0 * scale, y + y0 * scale);
+        if l.lw > 0.0 && l.line.3 > 0 {
+            m.stroke_path(p, &paint(l.line), &sk::Stroke { width: l.lw * 2.0, line_join: sk::LineJoin::Round, ..Default::default() }, t, None);
+        }
+        let mut f = filling(l);
+        f.shader.transform(sk::Transform::from_translate(-at.0, -at.1));
+        m.fill_path(p, &f, sk::FillRule::Winding, t, None);
+    }
+    let mut face = Pic { w: m.width(), h: m.height(), px: m.take() };
+    if l.blur > 0.0 {
+        blur(&mut face.px, face.w as usize, face.h as usize, 4, l.blur * scale * 0.55);
+    }
+    let shade = shade(&face, l, scale).map(|s| if l.shadow.is_some_and(|q| q.b * scale > 8.0) { s.sized(face.w.div_ceil(2), face.h.div_ceil(2)) } else { s });
+    Some(Cells { face, shade, across: across as u32, cell: (cw / scale, ch / scale), at: (x0, y0), wide })
 }
 
 /// A picture that already exists, with the room and the effects its layer wants.

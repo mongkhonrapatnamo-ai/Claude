@@ -33,6 +33,8 @@ pub enum Did {
 
 pub struct Kit {
     icons: HashMap<&'static str, Vec<Vec<Pos2>>>,
+    /// the drawings for apps
+    glyphs: HashMap<&'static str, Vec<Vec<Pos2>>>,
     pub thai: bool,
     rows: RefCell<HashMap<(u64, u32), Arc<str>>>,
 }
@@ -147,16 +149,28 @@ fn passes_on(ui: &Ui) -> bool {
 impl Kit {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Kit {
-        Kit { icons: words::icons().map(|(k, d)| (k, path(d))).collect(), thai: crate::state::thai(), rows: Default::default() }
+        Kit {
+            icons: words::icons().map(|(k, d)| (k, path(d))).collect(),
+            glyphs: words::glyphs().filter_map(|k| Some((k, path(words::glyph(k)?)))).collect(),
+            thai: crate::state::thai(),
+            rows: Default::default(),
+        }
     }
     pub fn w<'a>(&self, k: &'a str) -> &'a str {
         words::get(k, self.thai)
     }
 
     pub fn icon(&self, p: &egui::Painter, name: &str, c: Pos2, size: f32, color: Color32) {
+        self.lines(p, self.icons.get(name), c, size, color);
+    }
+    /// One of the drawings for apps.
+    pub fn glyph(&self, p: &egui::Painter, name: &str, c: Pos2, size: f32, color: Color32) {
+        self.lines(p, self.glyphs.get(name), c, size, color);
+    }
+    fn lines(&self, p: &egui::Painter, all: Option<&Vec<Vec<Pos2>>>, c: Pos2, size: f32, color: Color32) {
         let k = size / 24.0;
         let o = c - Vec2::splat(size / 2.0);
-        for l in self.icons.get(name).into_iter().flatten() {
+        for l in all.into_iter().flatten() {
             let pts: Vec<Pos2> = l.iter().map(|q| o + q.to_vec2() * k).collect();
             let s = Stroke::new(1.7 * k.max(0.8), color);
             if pts.len() == 2 && pts[0].distance(pts[1]) < 0.1 {

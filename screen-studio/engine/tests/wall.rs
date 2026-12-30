@@ -7,10 +7,11 @@ use salt::{
     page::{self, Eye, Stage, Target},
     paper::{Next, Paper, See},
     raster::Pic,
+    ready::{self, Look, Own},
     state::{self, Place as Where, Turn},
     store, widget,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
@@ -193,7 +194,13 @@ fn goes_from_one_to_the_other() {
         }
         st.take(Turn::Times, now);
         for o in &mut st.set {
-            o.time = if o.id == red { 0 } else if o.id == green { 1 } else { 2 };
+            o.time = if o.id == red {
+                0
+            } else if o.id == green {
+                1
+            } else {
+                2
+            };
         }
         st.lock = String::new();
     });
@@ -237,15 +244,28 @@ fn plans_the_widgets() {
     let (_one, f) = (one(), home("widgets"));
     let g = gpu();
     let facts = Facts { now: moment(10, 9, 0), battery: Some(76), ..Default::default() };
-    let order = |id: i32, kind: &str, plays: bool| widget::Order { id, kind: kind.into(), sizes: vec![(320.0, 170.0), (240.0, 130.0)], density: 2.0, most: 3_000_000.0, plays, fine: 1.0 };
-    // the white clock: the phone writes the time itself
+    let order = |id: i32, kind: &str, plays: bool| widget::Order {
+        id,
+        kind: kind.into(),
+        sizes: vec![(320.0, 170.0), (240.0, 130.0)],
+        density: 2.0,
+        most: 3_000_000.0,
+        plays,
+        fine: 1.0,
+    };
+    // the white clock goes on by itself; on older phones the phone writes the time with its own letters
     let (v, pics) = widget::plan(&g, &f, &order(1, "wide", true), &facts).unwrap();
+    assert!(v["views"][0]["play"].is_array() && !pics.is_empty() && v["lives"] == false && v["taps"][0]["tap"] == "alarms", "{v}");
+    let (v, pics) = widget::plan(&g, &f, &order(1, "wide", false), &facts).unwrap();
     let parts = v["views"][0]["parts"].as_array().unwrap();
     assert!(parts.iter().any(|p| p["time"] == "HH':'mm" || p["time"] == "H':'mm"), "{parts:?}");
-    assert!(parts[0]["pic"] == 0 && !pics.is_empty() && v["lives"] == false && v["tap"]["alarms"] == 1, "{v}");
+    assert!(parts[0]["pic"] == 0 && !pics.is_empty() && v["lives"] == false, "{v}");
     for (i, p) in pics.iter().enumerate() {
         save(p, &format!("plan-clock-{i}.png"));
     }
+    state::change(|s| s.notes.insert("simple".into(), "1".into()));
+    assert!(widget::plan(&g, &f, &order(1, "wide", true), &facts).unwrap().0["views"][0]["parts"].is_array(), "the simple way is a choice");
+    state::change(|s| s.notes.remove("simple"));
     // the little sea moves by itself on new phones and as a few pictures on older ones
     state::change(|s| s.widgets.insert(2, state::Widget { project: "sway".into(), kind: "small".into(), ..Default::default() }));
     let (v, pics) = widget::plan(&g, &f, &order(2, "small", true), &facts).unwrap();
@@ -261,5 +281,29 @@ fn plans_the_widgets() {
     let (v, pics) = widget::plan(&g, &f, &order(3, "wide", true), &facts).unwrap();
     assert!(v["lives"] == true && v["views"][0]["parts"].as_array().unwrap().len() == 1 && pics.len() == 2, "{v}");
     save(&pics[0], "plan-scene.png");
+    // several places to tap; a calendar that may not be read yet leads to where it is allowed
+    let d = ready::find("today").unwrap().make("wide", &Look::default(), &Own::default());
+    let id = store::create(&f, &d).unwrap();
+    state::change(|s| s.widgets.insert(4, state::Widget { project: id, kind: "wide".into(), ..Default::default() }));
+    let told = |v: &Value| v["taps"].as_array().unwrap().iter().map(|t| t["tap"].as_str().unwrap_or_default().to_string()).collect::<Vec<_>>();
+    let (v, _) = widget::plan(&g, &f, &order(4, "wide", true), &facts).unwrap();
+    assert_eq!(told(&v), ["alarms", "battery", "allow.calendar"]);
+    let may = Facts { events: Some(vec![]), ..facts.clone() };
+    for plays in [true, false] {
+        let (v, _) = widget::plan(&g, &f, &order(4, "wide", plays), &may).unwrap();
+        assert_eq!(told(&v), ["alarms", "battery", "calendar"]);
+        assert!(v["views"][0]["taps"].as_array().unwrap().iter().filter(|t| t[0] == 1).count() == 1 && v["lives"] == true, "{v}");
+    }
+    // it is made anew when the battery is another one, not every minute
+    let mark = |f2: &Facts| widget::mark(&f, 4, "wide", true, f2).unwrap();
+    assert_eq!(mark(&may), mark(&Facts { now: moment(22, 41, 7), ..may.clone() }));
+    assert_ne!(mark(&may), mark(&Facts { battery: Some(75), ..may.clone() }));
+    // music: three keys, and the rest opens the player
+    let d = ready::find("music").unwrap().make("wide", &Look::default(), &Own::default());
+    let id = store::create(&f, &d).unwrap();
+    state::change(|s| s.widgets.insert(5, state::Widget { project: id, kind: "wide".into(), ..Default::default() }));
+    let (v, _) = widget::plan(&g, &f, &order(5, "wide", true), &facts).unwrap();
+    let t = told(&v);
+    assert!(t[0] == "music.open" && ["music.prev", "music.play", "music.next"].iter().all(|k| t.contains(&k.to_string())), "{t:?}");
     let _ = (Eye::cover(&d, 10.0, 10.0), Stage::new(&f), FORMAT);
 }

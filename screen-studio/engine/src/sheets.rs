@@ -207,6 +207,7 @@ impl App {
         let turning = self.st.set.iter().any(|o| o.id == i.id);
         let rows = [
             ("frame", "size", i.shot),
+            ("change_look", "drop", i.made),
             ("edit", "brush", true),
             (if turning { "turns_out" } else { "turns_in" }, "loop", paper && self.st.turn != Turn::Never),
             ("copy", "copy", true),
@@ -222,6 +223,7 @@ impl App {
             self.sheets.clear();
             match k {
                 "frame" => self.framer = crate::framer::Framer::open(self, &which, false),
+                "change_look" => self.gallery = crate::gallery::Gallery::change(self, &which),
                 "edit" => self.open(&which),
                 "copy" => self.copy(&which),
                 "send" => self.send(vec![which]),

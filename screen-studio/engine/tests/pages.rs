@@ -124,6 +124,32 @@ impl Phone {
         self.tap(at.0, at.1);
         self.settle();
     }
+    /// Moves the lower part of the page until something with this name can be pressed there.
+    #[track_caller]
+    fn reach(&mut self, name: &str) {
+        for by in [-150.0; 12].into_iter().chain([150.0; 24]) {
+            if self.find(name).is_some_and(|q| q.1 < 750.0) {
+                return self.press(name);
+            }
+            self.drag((200.0, 580.0), (200.0, 580.0 + by), 6);
+            self.now += 2.0;
+            self.settle();
+        }
+        self.press(name);
+    }
+    /// Chooses a group of the ready-made widgets, which may stand outside the row.
+    #[track_caller]
+    fn group(&mut self, name: &str) {
+        for by in [-220.0; 4].into_iter().chain([220.0; 8]) {
+            if self.find(name).is_some_and(|q| q.0 > 10.0 && q.0 < 400.0) {
+                break;
+            }
+            self.drag((200.0, 188.0), (200.0 + by * 0.8, 188.0), 6);
+            self.now += 1.0;
+            self.settle();
+        }
+        self.press(name);
+    }
     /// Pulls the row this stands in to the left.
     fn row(&mut self, name: &str) {
         let y = self.find(name).expect(name).1;
@@ -625,27 +651,27 @@ fn brings_in_many_and_lets_them_take_turns() {
     let c = p.a.items.iter().find(|i| i.clip > 0).unwrap().clone();
     assert_eq!((c.name.as_str(), c.clip), ("two", 12_000));
     p.press("Screen");
-    p.press("Every day");
+    p.reach("Every day");
     let s = state::get();
     assert_eq!((s.turn, s.set.len()), (Turn::Day, 4), "the three and the one that was there: {s:?}");
     p.settle();
     p.shot("t-2.png");
-    p.press("By time of day");
+    p.reach("By time of day");
     p.settle();
     p.shot("t-3.png");
-    p.press("two");
+    p.reach("two");
     p.shot("t-4.png");
     p.press("Night");
     assert_eq!(state::get().set.iter().find(|o| o.id == c.id).unwrap().time, 3);
-    p.press("two");
+    p.reach("two");
     p.press("Take it out of the turns");
     assert_eq!(state::get().set.len(), 3);
-    p.press("Choose");
+    p.reach("Choose");
     p.shot("t-5.png");
     p.press("two");
     assert_eq!(state::get().set.len(), 4);
     p.press("Close");
-    p.press("Off");
+    p.reach("Off");
     assert_eq!(state::get().turn, Turn::Never);
     // several from the library
     p.press("Library");
@@ -666,7 +692,7 @@ fn takes_over_the_older_library() {
     p.shot("o-1.png");
     p.press("Copy everything here (2)");
     assert!(p.said().iter().any(|v| v["do"] == "walls"));
-    let list = json!({"back": "aa", "lockBack": "bb", "turn": "Hour", "shots": [
+    let list = json!({"back": "aa", "lockBack": "bb", "turn": "Hour", "weather": "Rain", "shots": [
         {"id": "aa", "kind": "Still", "x": 0.3, "y": 0.5, "zoom": 2.0, "time": 0}, {"id": "bb", "kind": "Clip", "x": 0.5, "y": 0.5, "zoom": 1.0, "time": 3}]})
     .to_string();
     p.a.event(&json!({"walls": list}).to_string());
@@ -685,6 +711,7 @@ fn takes_over_the_older_library() {
     assert_eq!((s.turn, s.set.len()), (Turn::Hour, 2));
     assert_eq!(p.doc(&s.home).layers[0].crop, Some([0.3, 0.5, 2.0]));
     assert_eq!(p.doc(&s.lock).layers[0].kind, "clip");
+    assert_eq!(p.doc("town").scene().unwrap().d, "rain");
     // asked again: nothing comes twice
     let n = p.a.items.len();
     p.a.event(&json!({"walls": list}).to_string());
@@ -699,6 +726,8 @@ fn sets_up_a_widget() {
     p.a.event(r#"{"setup":{"id":42,"kind":"clock","w":320,"h":150}}"#);
     p.settle();
     p.shot("u-1.png");
+    p.press("จากคลังของฉัน");
+    p.shot("u-2.png");
     p.press("White clock");
     assert_eq!(state::get().widgets[&42].project, "clock");
     assert!(p.said().iter().any(|v| v["do"] == "setup" && v["ok"] == true && v["id"] == 42));
@@ -706,14 +735,203 @@ fn sets_up_a_widget() {
     p.a.event(r#"{"apps":[["com.a","Alpha",0]]}"#);
     p.settle();
     p.press("Alpha");
+    p.shot("u-3.png");
+    p.press("จากคลังของฉัน");
     p.press("Coral");
     let w = state::get().widgets[&43].clone();
     assert_eq!((w.app.as_str(), w.label.as_str(), w.project.as_str()), ("com.a", "Alpha", "coral"));
-    p.a.event(r#"{"setup":{"id":44,"kind":"clock"}}"#);
+    // back from the look of an icon to its app, then out
+    p.said();
+    p.a.event(r#"{"setup":{"id":44,"kind":"icon"}}"#);
+    p.a.event(r#"{"apps":[["com.a","Alpha",0]]}"#);
     p.settle();
+    p.press("Alpha");
+    assert!(p.a.gallery.is_some());
+    p.a.event(r#"{"back":true}"#);
+    p.settle();
+    assert!(p.a.gallery.is_none() && p.a.setup.is_some() && !p.said().iter().any(|v| v["do"] == "setup"));
     p.a.event(r#"{"back":true}"#);
     p.frame();
     assert!(p.said().iter().any(|v| v["do"] == "setup" && v["ok"] == false));
+    // a ready-made one in the size of the place that waits for it
+    p.a.event(r#"{"setup":{"id":45,"kind":"bar"}}"#);
+    p.settle();
+    p.shot("u-4.png");
+    assert!(p.find("โน้ต").is_none(), "only what fits");
+    p.press("นาฬิกาตัวใหญ่");
+    p.shot("u-5.png");
+    p.press("ใช้แบบนี้");
+    let w = state::get().widgets[&45].clone();
+    let d = p.doc(&w.project);
+    assert_eq!((d.w, d.h, d.kind.as_str()), (1010.0, 270.0, "widget"));
+    assert!(p.said().iter().any(|v| v["do"] == "setup" && v["ok"] == true && v["id"] == 45));
+    assert!(p.a.gallery.is_none());
+}
+
+/// Chooses one of the ready-made widgets, dresses it, puts it on the home screen, and changes its look afterwards.
+#[test]
+fn makes_a_widget_from_a_ready_one() {
+    let mut p = Phone::new("gallery", false);
+    p.press("New widget");
+    p.shot("w-1.png");
+    p.drag((200.0, 700.0), (200.0, 200.0), 6);
+    p.settle();
+    p.shot("w-2.png");
+    p.group("Your own");
+    p.group("Clocks");
+    p.press("Big clock");
+    p.shot("w-3.png");
+    p.press("Ink");
+    p.press("2 × 2");
+    p.shot("w-4.png");
+    p.reach("12 hours");
+    p.shot("w-5.png");
+    p.reach("ไทย");
+    p.shot("w-6.png");
+    p.said();
+    p.press("Put on home screen");
+    let s = p.said();
+    let pin = s.iter().find(|v| v["do"] == "pin").expect("asked for a place").clone();
+    assert_eq!(pin["kind"], "small");
+    let id = pin["project"].as_str().unwrap().to_string();
+    let d = p.doc(&id);
+    let m = salt::ready::Made::read(&d.made).unwrap();
+    assert_eq!((m.key.as_str(), m.size.as_str(), salt::ready::STYLES[m.look.style].key, m.look.thai, m.own.twelve), ("time", "small", "ink", true, true));
+    // once more before it has a place: still the same design
+    p.press("Put on home screen");
+    assert_eq!(p.said().iter().find(|v| v["do"] == "pin").unwrap()["project"], id.as_str());
+    state::change(|s| s.widgets.entry(7).or_default().project = id.clone());
+    p.press("Put on home screen");
+    assert_ne!(p.said().iter().find(|v| v["do"] == "pin").unwrap()["project"], id.as_str(), "the one on the home screen stays as it is");
+    p.a.event(r#"{"back":true}"#);
+    p.settle();
+    p.a.event(r#"{"back":true}"#);
+    p.settle();
+    assert!(p.a.gallery.is_none());
+    p.press("Library");
+    p.row("All");
+    p.press("Widgets");
+    p.shot("w-7.png");
+    let name = d.name.clone();
+    p.press(&name);
+    p.press("Change the look");
+    p.press("Sand");
+    p.press("Save");
+    assert!(p.a.gallery.is_none());
+    let s = p.said();
+    let saved = s.iter().find(|v| v["do"] == "saved").unwrap()["id"].as_str().unwrap().to_string();
+    let m = salt::ready::Made::read(&p.doc(&saved).made).unwrap();
+    assert_eq!((salt::ready::STYLES[m.look.style].key, m.own.twelve), ("sand", true));
+    // changed by hand it is a design like any other
+    p.open(&saved);
+    p.at(tool(3));
+    p.tap(60.0, tool(3).1 + 80.0);
+    assert!(p.close(&saved).made.is_empty());
+}
+
+/// Everything the user can put into the ready-made ones.
+#[test]
+fn fills_ready_ones_with_the_users_own_things() {
+    let mut p = Phone::new("fill", false);
+    let apps = json!({"apps": (0..14).map(|i| json!([format!("com.a{i}"), format!("App {i}"), 0])).chain([json!(["com.sec.android.app.camera", "Camera", 0]), json!(["com.spotify.music", "Spotify", 0])]).collect::<Vec<_>>()}).to_string();
+    // a countdown: what for, and the day
+    p.press("New widget");
+    p.group("Days");
+    p.shot("x-1.png");
+    p.press("Countdown");
+    p.reach("Write here");
+    let s = p.said();
+    assert!(s.iter().any(|v| v["do"] == "type" && v["one"] == true), "{s:?}");
+    p.a.event(r#"{"typed":"Songkran trip","done":true}"#);
+    p.settle();
+    p.shot("x-2.png");
+    p.reach("A month on");
+    p.shot("x-3.png");
+    p.reach("13");
+    p.shot("x-4.png");
+    p.press("Edit");
+    let e = p.a.editor.as_ref().expect("in the studio").id.clone();
+    let d = p.doc(&e);
+    let m = salt::ready::Made::read(&d.made).unwrap();
+    assert_eq!((d.name.as_str(), m.own.date.2), ("Songkran trip", 13));
+    p.a.event(r#"{"back":true}"#);
+    p.settle();
+    assert!(p.a.editor.is_none());
+
+    // apps in a row
+    p.press("New widget");
+    p.group("Apps");
+    p.press("App shelf");
+    p.a.event(&apps);
+    p.settle();
+    p.shot("x-5.png");
+    p.reach("Camera, Spotify");
+    p.shot("x-6.png");
+    p.press("App 3");
+    p.press("Camera");
+    p.press("App 0");
+    p.press("Done");
+    p.shot("x-7.png");
+    p.said();
+    p.press("Put on home screen");
+    let id = p.said().iter().find(|v| v["do"] == "pin").unwrap()["project"].as_str().unwrap().to_string();
+    let d = p.doc(&id);
+    let taps: std::collections::BTreeSet<&str> = d.layers.iter().map(|l| l.tap.as_str()).filter(|t| !t.is_empty()).collect();
+    assert_eq!(taps.into_iter().collect::<Vec<_>>(), ["app:com.a0", "app:com.a3", "app:com.spotify.music"]);
+    p.a.event(r#"{"back":true}"#);
+    p.settle();
+
+    // one icon
+    p.press("App icon");
+    p.shot("x-8.png");
+    p.press("Spotify");
+    p.shot("x-9.png");
+    p.reach("Spotify");
+    p.reach("heart");
+    p.shot("x-10.png");
+    p.said();
+    p.press("Put on home screen");
+    let s = p.said();
+    let v = s.iter().find(|v| v["do"] == "pin").unwrap();
+    assert_eq!((v["kind"].as_str(), v["app"].as_str(), v["label"].as_str()), (Some("icon"), Some("com.spotify.music"), Some("Spotify")));
+    p.a.event(r#"{"back":true}"#);
+    p.settle();
+
+    // the user's own picture
+    p.group("Your own");
+    p.press("Picture and time");
+    p.reach("Choose a picture");
+    assert!(p.said().iter().any(|v| v["do"] == "pick" && v["for"] == "ready" && v["what"] == "image"));
+    p.give("ready", &[("sea.png", photo(900, 700))]);
+    p.settle();
+    p.shot("x-11.png");
+    p.press("Put on home screen");
+    let id = p.said().iter().find(|v| v["do"] == "pin").unwrap()["project"].as_str().unwrap().to_string();
+    let d = p.doc(&id);
+    assert!(d.files().iter().all(|f| p.files.join("library").join(&id).join("assets").join(f).is_file()) && d.files().len() == 1, "{:?}", d.files());
+    p.a.event(r#"{"back":true}"#);
+    p.settle();
+
+    // cities, and an app for the tap
+    p.group("Clocks");
+    p.reach("World clock");
+    p.shot("x-12.png");
+    p.reach("London");
+    p.shot("x-13.png");
+    p.reach("Paris");
+    p.reach("As usual for this one");
+    p.reach("Spotify");
+    p.shot("x-14.png");
+    p.said();
+    p.press("Put on home screen");
+    let id = p.said().iter().find(|v| v["do"] == "pin").unwrap()["project"].as_str().unwrap().to_string();
+    let d = p.doc(&id);
+    assert!(
+        d.tap == "app:com.spotify.music" && d.layers.iter().any(|l| l.live.contains("Europe/Paris")),
+        "{} {:?}",
+        d.tap,
+        d.layers.iter().map(|l| &l.live).collect::<Vec<_>>()
+    );
 }
 
 #[test]

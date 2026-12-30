@@ -1,10 +1,12 @@
 package app.saltpaper.shell
 
 import android.app.ActivityManager
+import android.app.AlarmManager
 import android.app.Application
 import android.app.ApplicationExitInfo
 import android.app.KeyguardManager
 import android.app.WallpaperManager
+import android.app.usage.StorageStatsManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -12,11 +14,13 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
 import android.os.SystemClock
+import android.os.storage.StorageManager
 import android.provider.Settings
 import android.util.Log
 import android.view.WindowManager
 import app.saltpaper.rust.Native
 import org.json.JSONObject
+import java.util.Calendar
 import java.util.TimeZone
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
@@ -60,10 +64,19 @@ object Phone {
         val n = i?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1; if (n >= 0) level = n * 100 / max(1, i!!.getIntExtra(BatteryManager.EXTRA_SCALE, 100))
         if (i != null) plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
     }
+    /** Clocks of other places that designs can show; Rust names them. */
+    var zones: List<String> = emptyList()
+    /** Everything designs can follow. Takes a moment: not for the main thread. */
     fun facts(c: Context): JSONObject {
         if (level < 0) power(c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)))
-        val j = JSONObject().put("tz", TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000).put("charging", plugged)
+        val now = System.currentTimeMillis(); val here = TimeZone.getDefault(); fun <T : Any> or(f: () -> T?): Any = runCatching(f).getOrNull() ?: JSONObject.NULL
+        val j = JSONObject().put("tz", here.getOffset(now) / 1000).put("charging", plugged).put("monday", Calendar.getInstance().firstDayOfWeek == Calendar.MONDAY)
         if (level >= 0) j.put("battery", level)
+        j.put("zones", JSONObject().apply { for (z in zones) put(z, TimeZone.getTimeZone(z).getOffset(now) / 1000) })
+        j.put("alarm", or { c.getSystemService(AlarmManager::class.java).nextAlarmClock?.triggerTime?.let { it + here.getOffset(it) } })
+        j.put("events", Plans.next(c) ?: JSONObject.NULL).put("song", Music.facts())
+        j.put("storage", or { c.getSystemService(StorageStatsManager::class.java).run { val all = getTotalBytes(StorageManager.UUID_DEFAULT); ((all - getFreeBytes(StorageManager.UUID_DEFAULT)) * 100 / max(1L, all)).toInt() } })
+        j.put("memory", or { ActivityManager.MemoryInfo().let { c.getSystemService(ActivityManager::class.java).getMemoryInfo(it); ((it.totalMem - it.availMem) * 100 / max(1L, it.totalMem)).toInt() } })
         return j
     }
 
@@ -86,9 +99,15 @@ object Phone {
                     else -> { TimeZone.setDefault(null); told(c); nudge() }
                 }
             }
-        }, IntentFilter().apply { for (n in listOf(Intent.ACTION_SCREEN_OFF, Intent.ACTION_BATTERY_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_DATE_CHANGED)) addAction(n) })
+        }, IntentFilter().apply { for (n in listOf(Intent.ACTION_SCREEN_OFF, Intent.ACTION_BATTERY_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_DATE_CHANGED, AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED)) addAction(n) })
+        Music.begin(a) { told(a) }
     }
-    private fun told(c: Context) = later { val f = facts(c); val s = f.toString(); if (s != last) { last = s; Native.tell(f); nudge(); Widgets.lives(c) } }
+    private fun told(c: Context) = later { look(c) }
+    /** Looks at everything again. When something is new, the wallpaper and the widgets that show it follow. */
+    fun look(c: Context) {
+        power(runCatching { c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }.getOrNull())
+        val f = facts(c); val s = f.toString(); if (s != last) { last = s; Native.tell(f); nudge(); Widgets.lives(c) }
+    }
     @Volatile private var last = ""
 
     /** Is our wallpaper the one this phone shows on its home screen, and on its lock screen as well? */

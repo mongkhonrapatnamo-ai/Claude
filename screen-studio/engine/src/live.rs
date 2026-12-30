@@ -148,8 +148,14 @@ impl Facts {
         Facts { now: Now { y: 2026, mo: 12, d: 29, wd: 2, h: 17, mi: 36, s: 0, ms: 0 }, battery: Some(76), sample: true, ..Default::default() }
     }
     fn song(&self) -> Option<Song> {
-        self.song.clone().filter(|s| !s.title.is_empty()).or_else(|| {
-            let t = |e: &str, th: &str| if self.thai { th.to_string() } else { e.to_string() };
+        let t = |e: &str, th: &str| if self.thai { th.to_string() } else { e.to_string() };
+        // a player that doesn't tell its songs: at least one sees that music is on
+        let known = self
+            .song
+            .clone()
+            .filter(|s| !s.title.is_empty() || s.on)
+            .map(|s| if s.title.is_empty() { Song { title: t("Music is playing", "กำลังเล่นเพลง"), ..s } } else { s });
+        known.or_else(|| {
             self.sample.then(|| Song {
                 title: t("Song title", "ชื่อเพลง"), artist: t("Artist", "ศิลปิน"), on: true, len: 200_000, at: 84_000, when: 0, ..Default::default()
             })
@@ -192,9 +198,10 @@ impl Facts {
         let day = n.today() as f64 / 86_400_000.0;
         let month = |m: i32| (days(n.y + m / 12, m % 12 + 1, 1) - days(n.y, m, 1)) as f64;
         (match src {
-            "hour" => (day * 2.0).fract(),
-            "day" => day,
-            "minute" => (n.mi as f64 + n.s as f64 / 60.0) / 60.0,
+            // hands go on by the minute: a widget follows them without waking the phone more often
+            "hour" => ((n.h * 60 + n.mi) % 720) as f64 / 720.0,
+            "day" => (n.h * 60 + n.mi) as f64 / 1440.0,
+            "minute" => n.mi as f64 / 60.0,
             "second" => n.s as f64 / 60.0,
             "sweep" => (n.s as f64 + n.ms as f64 / 1000.0) / 60.0,
             "week" => (((n.wd - self.monday as i32).rem_euclid(7)) as f64 + day) / 7.0,
@@ -320,54 +327,83 @@ pub const DAY_TH_SHORT: [&str; 7] = ["อา.", "จ.", "อ.", "พ.", "พฤ.
 pub const MONTH_TH: [&str; 12] = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 pub const MONTH_TH_SHORT: [&str; 12] = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 
-/// A number up to 99 in words.
-pub fn spelled(n: i32, thai: bool) -> String {
+/// A number up to 99 in words: its tens and what comes after them.
+fn counted(n: i32, thai: bool) -> (String, &'static str) {
+    let (t, o) = ((n / 10 % 10) as usize, (n % 10) as usize);
     if thai {
         const D: [&str; 10] = ["ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"];
-        let (t, o) = ((n / 10) as usize, (n % 10) as usize);
-        return match (t, o) {
-            (0, o) => D[o].into(),
-            (t, o) => {
-                let tens = match t {
-                    1 => "สิบ".to_string(),
-                    2 => "ยี่สิบ".into(),
-                    t => format!("{}สิบ", D[t]),
-                };
-                tens + match o {
-                    0 => "",
-                    1 => "เอ็ด",
-                    o => D[o],
-                }
-            }
+        let tens = match t {
+            0 => return (String::new(), D[o]),
+            1 => "สิบ".to_string(),
+            2 => "ยี่สิบ".into(),
+            t => format!("{}สิบ", D[t]),
         };
+        return (tens, ["", "เอ็ด"].get(o).unwrap_or(&D[o]));
     }
-    const S: [&str; 20] = [
-        "zero",
-        "one",
-        "two",
-        "three",
-        "four",
-        "five",
-        "six",
-        "seven",
-        "eight",
-        "nine",
-        "ten",
-        "eleven",
-        "twelve",
-        "thirteen",
-        "fourteen",
-        "fifteen",
-        "sixteen",
-        "seventeen",
-        "eighteen",
-        "nineteen",
-    ];
+    const S: [&str; 10] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+    const E: [&str; 10] = ["ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
     const T: [&str; 10] = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
-    match n {
-        0..20 => S[n as usize].into(),
-        n if n % 10 == 0 => T[(n / 10 % 10) as usize].into(),
-        n => format!("{} {}", T[(n / 10 % 10) as usize], S[(n % 10) as usize]),
+    match (t, o) {
+        (0, o) => (String::new(), S[o]),
+        (1, o) => (E[o].into(), ""),
+        (t, 0) => (T[t].into(), ""),
+        (t, o) => (format!("{} ", T[t]), S[o]),
+    }
+}
+pub fn spelled(n: i32, thai: bool) -> String {
+    let (t, o) = counted(n, thai);
+    t + o
+}
+
+/// The number of the clock or the calendar that a letter follows, and how many different ones there are: h(our), m(inute), s(econd), w(eekday), d(ay), M(onth).
+pub fn follows(c: char) -> Option<(char, i32)> {
+    Some(match c {
+        'H' | 'h' | 'W' | 'a' => ('h', 24),
+        'm' | 'N' => ('m', 60),
+        's' => ('s', 60),
+        'E' => ('w', 7),
+        'd' => ('d', 31),
+        'M' => ('M', 12),
+        _ => return None,
+    })
+}
+/// What a part of a pattern says when its number is the `v`th, cut into pieces of which each has only a few different words.
+/// A clock on the home screen is put together from pictures of them. Always as many pieces, and together the same as [said].
+pub fn split(c: char, n: usize, v: i32, thai: bool) -> Vec<String> {
+    let Some((of, _)) = follows(c) else { return vec![] };
+    let mut t = Now { y: 2026, mo: 1, d: 1, ..Default::default() };
+    match of {
+        'h' => t.h = v,
+        'm' => t.mi = v,
+        's' => t.s = v,
+        'w' => t.wd = v,
+        'd' => t.d = v + 1,
+        _ => t.mo = v + 1,
+    }
+    let s = said(c, n, &t, thai);
+    match (c, thai) {
+        ('W', true) => {
+            let (a, b) = counted(v, true);
+            vec![a, b.into()]
+        }
+        ('N', true) if v == 0 => vec![s, String::new(), String::new()],
+        ('N', true) => {
+            let (a, b) = counted(v, true);
+            vec![a, b.into(), "นาที".into()]
+        }
+        ('N', false) => match v {
+            0 => vec![s, String::new()],
+            1..10 => vec!["oh ".into(), counted(v, false).1.into()],
+            v => {
+                let (a, b) = counted(v, false);
+                vec![a, b.into()]
+            }
+        },
+        _ if s.bytes().all(|b| b.is_ascii_digit()) => {
+            let at = s.len() - 1;
+            vec![s[..at].into(), s[at..].into()]
+        }
+        _ => vec![s],
     }
 }
 
@@ -464,14 +500,13 @@ fn fact(k: &str, f: &Facts) -> String {
     if let Some(r) = k.strip_prefix("event") {
         let (n, what) = r.split_once('.').unwrap_or((r, ""));
         let Some(e) = f.event(n.parse::<usize>().unwrap_or(1).saturating_sub(1)) else {
-            return if n == "1" && what.is_empty() {
-                if f.events.is_none() {
-                    t("Tap to connect the calendar", "แตะเพื่อเชื่อมปฏิทิน")
-                } else {
-                    t("Nothing planned", "ไม่มีนัด")
-                }
-            } else {
-                String::new()
+            return match (n, what, f.events.is_none()) {
+                ("1", "", true) => t("Tap to connect the calendar", "แตะเพื่อเชื่อมปฏิทิน"),
+                ("1", "", _) => t("Nothing planned", "ไม่มีนัด"),
+                // where there is little room
+                ("1", "short", true) => t("Calendar", "ปฏิทิน"),
+                ("1", "short", _) => t("No plans", "ไม่มีนัด"),
+                _ => String::new(),
             };
         };
         let a = Now::from(e.from);
@@ -538,7 +573,8 @@ fn fact(k: &str, f: &Facts) -> String {
         },
         "moon" => {
             const EN: [&str; 8] = ["New moon", "Waxing crescent", "First quarter", "Waxing gibbous", "Full moon", "Waning gibbous", "Last quarter", "Waning crescent"];
-            const TH: [&str; 8] = ["เดือนดับ", "ข้างขึ้น\u{200b}เสี้ยว", "ขึ้น\u{200b}ครึ่งดวง", "ข้างขึ้น\u{200b}ค่อนดวง", "เต็มดวง", "ข้างแรม\u{200b}ค่อนดวง", "แรม\u{200b}ครึ่งดวง", "ข้างแรม\u{200b}เสี้ยว"];
+            const TH: [&str; 8] =
+                ["เดือนดับ", "ข้างขึ้น\u{200b}เสี้ยว", "ขึ้น\u{200b}ครึ่งดวง", "ข้างขึ้น\u{200b}ค่อนดวง", "เต็มดวง", "ข้างแรม\u{200b}ค่อนดวง", "แรม\u{200b}ครึ่งดวง", "ข้างแรม\u{200b}เสี้ยว"];
             let i = (f.moon() * 8.0).round() as usize % 8;
             t(EN[i], TH[i])
         }
@@ -627,6 +663,10 @@ pub fn next(live: &str) -> i64 {
     n
 }
 
+/// Above a column of a calendar; 0 = Sunday.
+pub fn day_letter(w: usize, thai: bool) -> &'static str {
+    if thai { DAY_TH_SHORT[w % 7].trim_end_matches('.') } else { &DAY[w % 7][..1] }
+}
 /// The days of this month in rows, today with a dot behind it.
 pub fn month(m: &mut sk::PixmapMut, l: &Layer, t: sk::Transform, f: &Facts) {
     let n = f.now;
@@ -646,8 +686,7 @@ pub fn month(m: &mut sk::PixmapMut, l: &Layer, t: sk::Transform, f: &Facts) {
     let accent = if l.line.3 > 0 { l.line } else { Ink::rgb(0x0068b0) };
     for i in 0..7 {
         let w = ((i + f.monday as i64) % 7) as usize;
-        let s = if l.live == "th" { DAY_TH_SHORT[w].trim_end_matches('.') } else { &DAY[w][..1] };
-        put(s, i, 0, faint);
+        put(day_letter(w, l.live == "th"), i, 0, faint);
     }
     let mut dots = vec![];
     for d in 1..=count {
@@ -744,7 +783,14 @@ mod tests {
     fn knows_the_widest_words() {
         let f = Facts::still();
         let t = Type::plain(100.0, 600);
-        for (live, now) in [("HH:mm", "20:48"), ("{EEEE} {d}", "Wednesday 28"), ("{th:EEEE}", "พฤหัสบดี"), ("{battery}%", "100%"), ("{W}\n{N}", "eleven\ntwenty seven"), ("{en:greeting}", "Good afternoon")] {
+        for (live, now) in [
+            ("HH:mm", "20:48"),
+            ("{EEEE} {d}", "Wednesday 28"),
+            ("{th:EEEE}", "พฤหัสบดี"),
+            ("{battery}%", "100%"),
+            ("{W}\n{N}", "eleven\ntwenty seven"),
+            ("{en:greeting}", "Good afternoon"),
+        ] {
             let w = widest(live, &t, &f);
             assert!(fonts::width(&w, &t) >= fonts::width(now, &t) - 0.01, "{live}: {w}");
         }

@@ -37,6 +37,18 @@ pub struct Old {
     pub shots: Vec<Shot>,
 }
 
+impl Old {
+    /// The weather over the harbour as ours is called; "" = as the season has it.
+    fn sky(&self) -> &'static str {
+        const ALL: [&str; 4] = ["clear", "snow", "rain", "blossom"];
+        match &self.weather {
+            Some(serde_json::Value::String(s)) => ALL.into_iter().find(|w| s.eq_ignore_ascii_case(w)).unwrap_or(""),
+            Some(v) => v.as_u64().and_then(|n| ALL.get(n as usize).copied()).unwrap_or(""),
+            None => "",
+        }
+    }
+}
+
 pub fn read(list: &str) -> Old {
     let mut o: Old = serde_json::from_str(list).unwrap_or_default();
     o.shots.retain(|s| store::good(&s.id));
@@ -81,6 +93,16 @@ pub fn finish(files: &Path, now: i64) -> usize {
         }
     };
     let here = l.shots.iter().filter(|s| new(&s.id).is_some()).count();
+    // the weather that was chosen there, unless one was chosen here
+    if !l.sky().is_empty()
+        && let Ok(mut d) = store::load(files, "town")
+        && let Some(n) = d.layers.iter().position(|l| l.kind == "scene" && l.d.is_empty())
+    {
+        d.layers[n].d = l.sky().into();
+        if let Err(e) = store::save(files, "town", &d) {
+            log::warn!("weather: {e}");
+        }
+    }
     state::change(|s| {
         for o in &l.shots {
             if let Some(id) = new(&o.id)
@@ -123,9 +145,12 @@ mod tests {
 
     #[test]
     fn reads_the_older_list() {
-        let o = read(r#"{"back":"a1","lockBack":"","turn":"Times","since":638,"wakes":3,"weather":"Snow","shots":[{"id":"a1","kind":"Still","x":0.4,"y":0.6,"zoom":1.5,"time":2,"length":0},{"id":"../x"},{"id":"b2","kind":"Clip"}]}"#);
+        let o = read(
+            r#"{"back":"a1","lockBack":"","turn":"Times","since":638,"wakes":3,"weather":"Snow","shots":[{"id":"a1","kind":"Still","x":0.4,"y":0.6,"zoom":1.5,"time":2,"length":0},{"id":"../x"},{"id":"b2","kind":"Clip"}]}"#,
+        );
         assert_eq!((o.back.as_str(), o.turn.as_str(), o.shots.len()), ("a1", "Times", 2));
         assert_eq!((o.shots[0].x, o.shots[0].zoom, o.shots[1].zoom), (0.4, 1.5, 1.0));
         assert!(read("nonsense").shots.is_empty());
+        assert_eq!((o.sky(), read(r#"{"weather":3}"#).sky(), read(r#"{"weather":null}"#).sky(), read("{}").sky()), ("snow", "blossom", "", ""));
     }
 }

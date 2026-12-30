@@ -95,7 +95,6 @@ pub fn wait(d: &Doc, f: &Facts, saver: bool) -> Option<i64> {
             soon(match b.src.as_str() {
                 "sweep" if !saver => STEP,
                 "sweep" | "second" => 1000,
-                "minute" => 5000,
                 "song" if f.song.as_ref().is_some_and(|s| s.on) => 1000,
                 _ => 60_000,
             });
@@ -117,9 +116,11 @@ impl Paper {
             return Some(id.into());
         }
         // it is gone: something else from the library
-        [s.home.as_str(), "sea", "calm"].into_iter().find(|i| store::has(files, i)).map(String::from).or_else(|| {
-            store::Lib::default().list(files).into_iter().find(|i| i.kind == "paper").map(|i| i.id)
-        })
+        [s.home.as_str(), "sea", "calm"]
+            .into_iter()
+            .find(|i| store::has(files, i))
+            .map(String::from)
+            .or_else(|| store::Lib::default().list(files).into_iter().find(|i| i.kind == "paper").map(|i| i.id))
     }
 
     /// Sees to it that the right design is shown or being got ready.

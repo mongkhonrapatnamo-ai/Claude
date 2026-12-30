@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -42,13 +43,14 @@ abstract class Page : Activity() {
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }
     }
     /** Tells Rust how the phone is now. */
-    private fun tell() { view.event(JSONObject().put("facts", Phone.facts(this))); hand.phone() }
+    private fun tell() { Phone.later { val f = Phone.facts(this); runOnUiThread { view.event(JSONObject().put("facts", f)) } }; hand.phone() }
 
     override fun onResume() { super.onResume(); tell(); view.event(JSONObject().put("library", true)) }
     override fun onSaveInstanceState(b: Bundle) { super.onSaveInstanceState(b); hand.keep(b) }
     @Deprecated("needed below Android 13") override fun onBackPressed() = goBack()
     private fun goBack() { if (bar.visibility == View.VISIBLE) bar.end() else view.event(JSONObject().put("back", true)) }
     @Deprecated("fits a plain window") override fun onActivityResult(code: Int, result: Int, data: Intent?) { @Suppress("DEPRECATION") super.onActivityResult(code, result, data); hand.result(code, result, data) }
+    override fun onRequestPermissionsResult(code: Int, what: Array<out String>, got: IntArray) { super.onRequestPermissionsResult(code, what, got); hand.allowed(code, got.isNotEmpty() && got.all { it == PackageManager.PERMISSION_GRANTED }) }
     override fun onDestroy() { super.onDestroy(); view.close() }
 
     protected open fun act(j: JSONObject) {
@@ -65,7 +67,7 @@ abstract class Page : Activity() {
 class MainActivity : Page() {
     override fun onCreate(b: Bundle?) { super.onCreate(b); if (b == null) look(intent); Phone.later { Fetch.tidy(this) } }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); look(i) }
-    private fun look(i: Intent) { i.getStringExtra("open")?.let { view.event(JSONObject().put("open", it)) }; if (hand.shared(i)) setIntent(Intent(this, MainActivity::class.java)) }
+    private fun look(i: Intent) { for (k in listOf("open", "allow")) i.getStringExtra(k)?.let { view.event(JSONObject().put(k, it)); i.removeExtra(k) }; if (hand.shared(i)) setIntent(Intent(this, MainActivity::class.java)) }
 }
 
 /** A line to type in, right above the keyboard. Letters go to Rust as they are typed. */

@@ -26,7 +26,12 @@ impl App {
     pub(crate) fn pages(&mut self, ui: &mut Ui) {
         let all = ui.max_rect();
         ui.painter().rect_filled(all, 0.0, WHITE);
-        if let Some(mut s) = self.setup.take() {
+        if let Some(mut g) = self.gallery.take() {
+            let more = g.ui(ui, self, all);
+            if more && self.gallery.is_none() {
+                self.gallery = Some(g);
+            }
+        } else if let Some(mut s) = self.setup.take() {
             let more = s.ui(ui, self, all);
             if more && self.setup.is_none() {
                 self.setup = Some(s);
@@ -116,7 +121,9 @@ impl App {
                 ui.add_space(10.0);
                 a.kit.say(ui, a.kit.w("paper_note"), 13.5, 400, SOFT);
             }
-            ui.add_space(18.0);
+            ui.add_space(14.0);
+            a.new_widget(ui);
+            ui.add_space(14.0);
             a.turns(ui);
             a.kit.section(ui, "widgets");
             a.widgets(ui);
@@ -244,7 +251,13 @@ impl App {
                 let on = o.id == seen;
                 p.rect_stroke(q, radius(14.0), Stroke::new(if on { 2.5 } else { 1.0 }, if on { SEA } else { LINE }), StrokeKind::Inside);
                 if times {
-                    p.text(pos2(q.center().x, q.max.y + 15.0), Align2::CENTER_CENTER, self.kit.w(TIMES[o.time.min(3) as usize]), font(12.5, 500), if on { SEA } else { SOFT });
+                    p.text(
+                        pos2(q.center().x, q.max.y + 15.0),
+                        Align2::CENTER_CENTER,
+                        self.kit.w(TIMES[o.time.min(3) as usize]),
+                        font(12.5, 500),
+                        if on { SEA } else { SOFT },
+                    );
                 }
                 named(&a, &i.name);
                 if a.clicked() {
@@ -252,6 +265,35 @@ impl App {
                 }
             }
         });
+    }
+
+    /// The way to the ready-made ones.
+    pub(crate) fn new_widget(&mut self, ui: &mut Ui) {
+        let (r, a) = ui.allocate_exact_size(vec2(ui.available_width(), 84.0), Sense::click());
+        ui.painter().rect_filled(r, radius(20.0), if a.is_pointer_button_down_on() { LINE } else { FOAM });
+        // a little home screen: a wide widget, a small one, two icons
+        let o = r.left_center() + vec2(16.0, -24.0);
+        for (x, y, w, h, c) in [
+            (0.0, 0.0, 48.0, 22.0, SEA),
+            (0.0, 26.0, 22.0, 22.0, INK),
+            (26.0, 26.0, 9.0, 9.0, CORAL),
+            (39.0, 26.0, 9.0, 9.0, SOFT),
+            (26.0, 39.0, 9.0, 9.0, SOFT),
+            (39.0, 39.0, 9.0, 9.0, SEA),
+        ] {
+            ui.painter().rect_filled(Rect::from_min_size(o + vec2(x, y), vec2(w, h)), radius(if w > 10.0 { 6.0 } else { 3.0 }), c);
+        }
+        let x = o.x + 64.0;
+        let g = short(ui.painter(), self.kit.w("new_widget"), font(17.0, 600), INK, r.max.x - x - 48.0);
+        ui.painter().galley(pos2(x, r.min.y + 14.0), g, INK);
+        let t = self.kit.fit(ui, self.kit.w("ready_note"), &font(13.0, 400), r.max.x - x - 48.0);
+        let g = ui.painter().layout_no_wrap(t.to_string(), font(13.0, 400), SOFT);
+        ui.painter().galley(pos2(x, r.min.y + 38.0), g, SOFT);
+        self.kit.icon(ui.painter(), "next", pos2(r.max.x - 26.0, r.center().y), 22.0, SOFT);
+        named(&a, self.kit.w("new_widget"));
+        if a.clicked() {
+            self.gallery();
+        }
     }
 
     fn widgets(&mut self, ui: &mut Ui) {
@@ -372,7 +414,8 @@ impl App {
             self.walls_card(ui);
             ui.add_space(12.0);
         }
-        let names = [("all", "all"), ("paper", "papers"), ("shot", "shots"), ("widget", "widgets"), ("icon", "icons"), ("solid", "three")].map(|(k, w)| (k, self.kit.w(w)));
+        let names =
+            [("all", "all"), ("paper", "papers"), ("shot", "shots"), ("widget", "widgets"), ("icon", "icons"), ("solid", "three")].map(|(k, w)| (k, self.kit.w(w)));
         if let Some(k) = above(ui, "page", |ui| self.kit.chips_wide(ui, "filter", &names, &self.filter, SIDE)) {
             self.filter = k;
         }
@@ -389,6 +432,10 @@ impl App {
             .cloned()
             .collect();
         self.scrolled(ui, |a, ui| {
+            if !picking && matches!(a.filter.as_str(), "widget" | "icon") {
+                a.new_widget(ui);
+                ui.add_space(14.0);
+            }
             if list.is_empty() {
                 ui.add_space(30.0);
                 a.kit.say(ui, a.kit.w(if a.filter == "shot" { "empty_shots" } else { "empty" }), 15.0, 500, SOFT);
@@ -498,6 +545,8 @@ impl App {
                     a.open(&i.id);
                 }
             }
+            ui.add_space(12.0);
+            a.new_widget(ui);
             a.kit.section(ui, "start_new");
             let w = (full - 20.0) / 3.0;
             let all = [
@@ -570,12 +619,30 @@ impl App {
             a.kit.title(ui, "connect");
             let what = a.what.clone();
             let full = ui.available_width();
+            a.calendar_card(ui);
+            ui.add_space(12.0);
+            card(ui, 16.0, |ui| {
+                a.kit.say(ui, a.kit.w("music_title"), 16.0, 600, INK);
+                ui.add_space(4.0);
+                a.kit.say(ui, a.kit.w("music_note"), 13.5, 400, SOFT);
+            });
+            ui.add_space(12.0);
             card(ui, 18.0, |ui| {
                 a.kit.say(ui, a.kit.w("sheet_title"), 18.0, 600, INK);
                 ui.add_space(6.0);
                 a.kit.say(ui, a.kit.w("sheet_note"), 14.0, 400, SOFT);
                 ui.add_space(12.0);
-                let n = [("paper", "n_paper"), ("wide", "n_wide"), ("small", "n_small"), ("icon", "n_icon"), ("bar", "n_bar"), ("big", "n_big"), ("tall", "n_tall"), ("half", "n_half")].map(|(i, w)| (i, a.kit.w(w)));
+                let n = [
+                    ("paper", "n_paper"),
+                    ("wide", "n_wide"),
+                    ("small", "n_small"),
+                    ("icon", "n_icon"),
+                    ("bar", "n_bar"),
+                    ("big", "n_big"),
+                    ("tall", "n_tall"),
+                    ("half", "n_half"),
+                ]
+                .map(|(i, w)| (i, a.kit.w(w)));
                 if let Some(p) = a.kit.choices(ui, &n, &what) {
                     a.what = p;
                 }
@@ -611,6 +678,17 @@ impl App {
                 ui.add_space(12.0);
                 a.walls_card(ui);
             }
+            if a.phone.plays {
+                a.kit.section(ui, "widgets");
+                let on = a.st.notes.contains_key("simple");
+                if a.kit.switch(ui, a.kit.w("simple_title"), on) {
+                    a.change(|s| {
+                        let _ = if on { s.notes.remove("simple") } else { s.notes.insert("simple".into(), "1".into()) };
+                    });
+                    a.cmd(json!({"do": "saved", "id": ""}));
+                }
+                a.kit.say(ui, a.kit.w("simple_note"), 13.5, 400, SOFT);
+            }
             a.kit.section(ui, "language");
             if let Some(l) = a.kit.segments(ui, &[("en", "English"), ("th", "ไทย")], if a.kit.thai { "th" } else { "en" }, full) {
                 a.change(|s| s.lang = l);
@@ -628,6 +706,26 @@ impl App {
                 a.cmd(json!({"do": "notices"}));
             }
         });
+    }
+
+    /// Whether widgets may show the plans of the user, and the button that asks the phone for it.
+    pub(crate) fn calendar_card(&mut self, ui: &mut Ui) {
+        card(ui, 16.0, |ui| {
+            self.kit.say(ui, self.kit.w("cal_title"), 16.0, 600, INK);
+            ui.add_space(4.0);
+            self.kit.say(ui, self.kit.w(if self.phone.calendar { "cal_on" } else { "cal_note" }), 13.5, 400, SOFT);
+            if !self.phone.calendar {
+                ui.add_space(12.0);
+                let w = ui.available_width();
+                if self.kit.pill(ui, self.kit.w("cal_allow"), "check", true, w) {
+                    self.cmd(json!({"do": "allow", "what": "calendar"}));
+                }
+            }
+        });
+    }
+    /// Clocks with our own letters and hands go on by themselves on the home screen.
+    pub(crate) fn plays(&self) -> bool {
+        self.phone.plays && !self.st.notes.contains_key("simple")
     }
 
     /// Steps for another app, folded until they are wanted.
@@ -671,7 +769,13 @@ impl App {
 pub fn badge(p: &egui::Painter, corner: Pos2, t: &str) {
     let (play, t) = t.strip_prefix('\u{25b6}').map_or((false, t), |t| (true, t));
     let g = p.layout_no_wrap(t.into(), font(11.0, 600), WHITE);
-    let sign = if !play { 0.0 } else if t.is_empty() { 8.0 } else { 12.0 };
+    let sign = if !play {
+        0.0
+    } else if t.is_empty() {
+        8.0
+    } else {
+        12.0
+    };
     let h = g.size().y.max(13.0) + 6.0;
     let r = Rect::from_min_size(corner - vec2(0.0, h), vec2(g.size().x + sign + 13.0, h));
     p.rect_filled(r, radius(h / 2.0), Color32::from_black_alpha(130));

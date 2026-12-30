@@ -35,6 +35,9 @@ pub static STYLES: [Style; 8] = [
     style("mint", &[0xffe6f5ef], [0xff12362b, 0xff557a6e, 0xffc7e4d9, 0xff17896a, 0xffe07a38]),
 ];
 impl Style {
+    pub fn accent(&self) -> Ink {
+        argb(self.accent)
+    }
     /// Colours that stand for it on a button: the card and what is written on it.
     pub fn face(&self) -> ([Ink; 2], Ink) {
         let c = |i: usize| self.card.get(i).or(self.card.first()).map_or(Ink(120, 150, 175, 255), |c| argb(*c));
@@ -260,6 +263,10 @@ pub fn places(size: &str) -> usize {
 }
 
 impl Ready {
+    /// Only worth having where the home screen lets it go on by itself: hands that stand still tell the wrong time.
+    pub fn runs(&self) -> bool {
+        matches!(self.key, "hands" | "said" | "rings")
+    }
     /// The design: one of its sizes, in this look, with what the user put in.
     pub fn make(&self, size: &str, look: &Look, own: &Own) -> Doc {
         let size = self.sizes.iter().find(|s| **s == size).unwrap_or(&self.sizes[0]);
@@ -706,7 +713,11 @@ fn grid(b: &mut B, x: f32, y: f32, w: f32, h: f32) {
 fn today(b: &mut B) {
     b.card();
     let (ink, soft, accent) = (b.ink(), b.soft(), b.accent());
-    let rows = [("alarm", b.t("{en:alarm}", "{th:alarm}"), "alarms"), ("battery", "{battery}%", "battery"), ("calendar", b.t("{en:event1}", "{th:event1}"), "calendar")];
+    let rows = [
+        ("alarm", b.t("{en:alarm}", "{th:alarm}"), "alarms"),
+        ("battery", "{battery}%", "battery"),
+        ("calendar", b.t("{en:event1.short}", "{th:event1.short}"), "calendar"),
+    ];
     match b.size {
         "wide" => {
             b.say("l_time", b.clock(), M, 190.0, 150.0, 500.0, "left", 600, ink);
@@ -1080,7 +1091,16 @@ fn alarm(b: &mut B) {
 fn tools(b: &mut B) {
     b.card();
     let (ink, faint) = (b.ink(), b.faint());
-    let all = [("torch", "torch"), ("timer", "timer"), ("camera", "camera"), ("calculator", "calc"), ("alarm", "alarms"), ("wifi", "wifi"), ("bluetooth", "bluetooth"), ("gear", "settings")];
+    let all = [
+        ("torch", "torch"),
+        ("timer", "timer"),
+        ("camera", "camera"),
+        ("calculator", "calc"),
+        ("alarm", "alarms"),
+        ("wifi", "wifi"),
+        ("bluetooth", "bluetooth"),
+        ("gear", "settings"),
+    ];
     let (n, across, d) = match b.size {
         "bar" => (5, 5, 146.0),
         "small" => (4, 2, 168.0),
@@ -1174,22 +1194,29 @@ fn shelf(b: &mut B) {
         // so that one sees what it will be like
         apps = USUAL.iter().cycle().take(n).map(|(p, en, th)| (p.to_string(), b.t(en, th).to_string())).collect();
     }
-    let (across, down) = match b.size {
-        "small" => (2, 2),
-        "bar" => (apps.len().max(4), 1),
-        "wide" => (5, 2),
-        "tall" => (2, 4),
-        _ => (4, 5),
-    };
+    // a few apps share all the room there is
+    let n = apps.len();
+    let across = match b.size {
+        "small" => n.min(2),
+        "bar" => n,
+        "wide" if n <= 5 => n,
+        "wide" => n.div_ceil(2),
+        "tall" => 1 + n / 5,
+        _ if n <= 4 => n.min(2),
+        _ => 3 + n / 10,
+    }
+    .clamp(1, 5);
+    let down = n.div_ceil(across);
     let names = b.own.names && b.size != "small";
     let (cw, ch) = (b.w / across as f32, b.h / down as f32);
-    let d = (cw - 24.0).min(ch - if names { 74.0 } else { 24.0 }).min(172.0);
+    let d = (cw - 24.0).min(ch - if names { 74.0 } else { 24.0 }).min(if n == 1 { 280.0 } else { 172.0 });
     let r = d * (0.12 + b.l.round * 0.76).min(0.5);
     let plate = b.s.card.first().map_or(faint, |c| argb(*c));
     let two = b.s.card.get(1).map_or(Ink::CLEAR, |c| argb(*c));
     let how = if b.own.real { "own" } else { "" };
-    for (i, (pkg, label)) in apps.into_iter().take(across * down).enumerate() {
-        let x = cw * ((i % across) as f32 + 0.5);
+    for (i, (pkg, label)) in apps.into_iter().enumerate() {
+        let left = across - (n - i / across * across).min(across); // places the last row leaves empty
+        let x = cw * ((i % across) as f32 + 0.5 + left as f32 / 2.0);
         let y = ch * ((i / across) as f32 + 0.5) - if names { 25.0 } else { 0.0 };
         let tap = format!("app:{pkg}");
         let l = b.rect("l_plate", x, y, d, d, r, plate);
@@ -1282,7 +1309,11 @@ fn music(b: &mut B) {
 fn note(b: &mut B) {
     b.card();
     let (ink, accent) = (b.ink(), b.accent());
-    let said = if b.own.title.trim().is_empty() { b.t("Write something nice to yourself here", "เขียน\u{200b}อะไรดีๆ ถึง\u{200b}ตัวเอง\u{200b}ตรงนี้").to_string() } else { b.own.title.trim().replace(['{', '}'], "") };
+    let said = if b.own.title.trim().is_empty() {
+        b.t("Write something nice to yourself here", "เขียน\u{200b}อะไรดีๆ ถึง\u{200b}ตัวเอง\u{200b}ตรงนี้").to_string()
+    } else {
+        b.own.title.trim().replace(['{', '}'], "")
+    };
     let (w, h) = (b.w, b.h);
     if b.size == "bar" {
         b.rect("l_mark", 68.0, 135.0, 12.0, 146.0, 6.0, accent);
@@ -1394,8 +1425,25 @@ mod tests {
 
     #[test]
     fn a_recipe_can_be_written_down() {
-        let own = Own { title: "Trip".into(), date: (2027, 4, 13), places: vec![3, 4], apps: vec![("a.b".into(), "App".into())], photo: "p.png".into(), scene: "winter", hand: false, twelve: true, names: false, real: true, glyph: "abc".into() };
-        let m = Made { key: "count".into(), size: "bar".into(), look: Look { style: 3, accent: Some(Ink::rgb(0xff7657)), font: "Itim".into(), round: 0.25, thai: true }, own };
+        let own = Own {
+            title: "Trip".into(),
+            date: (2027, 4, 13),
+            places: vec![3, 4],
+            apps: vec![("a.b".into(), "App".into())],
+            photo: "p.png".into(),
+            scene: "winter",
+            hand: false,
+            twelve: true,
+            names: false,
+            real: true,
+            glyph: "abc".into(),
+        };
+        let m = Made {
+            key: "count".into(),
+            size: "bar".into(),
+            look: Look { style: 3, accent: Some(Ink::rgb(0xff7657)), font: "Itim".into(), round: 0.25, thai: true },
+            own,
+        };
         assert_eq!(Made::read(&m.text()), Some(m));
         let m = Made::read("{}").unwrap();
         assert_eq!((m.look, m.own), (Look::default(), Own::default()));
@@ -1403,7 +1451,8 @@ mod tests {
     }
     #[test]
     fn finds_the_usual_apps() {
-        let all = [("com.bank.app", "Bank"), ("com.sec.android.app.camera", "Camera"), ("com.samsung.android.dialer", "Phone"), ("com.android.dialer", "Phone 2")].map(|(a, b)| (a.to_string(), b.to_string()));
+        let all = [("com.bank.app", "Bank"), ("com.sec.android.app.camera", "Camera"), ("com.samsung.android.dialer", "Phone"), ("com.android.dialer", "Phone 2")]
+            .map(|(a, b)| (a.to_string(), b.to_string()));
         assert_eq!(usual(&all).iter().map(|a| a.1.as_str()).collect::<Vec<_>>(), ["Phone", "Camera"]);
     }
 

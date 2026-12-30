@@ -1,5 +1,6 @@
 package app.saltpaper.shell
 
+import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
@@ -8,7 +9,9 @@ import android.graphics.Canvas
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Log
 import app.saltpaper.rust.Native
 import org.json.JSONArray
@@ -42,6 +45,8 @@ class Hand(private val a: Activity, private val tell: (JSONObject) -> Unit) {
             "wall" -> { val n = j.getJSONArray("ids"); for (i in 0 until n.length()) { val id = n.getString(i); Phone.work.execute { event("wall", JSONObject().put("id", id).apply { try { put("path", Walls.file(a, id).path) } catch (e: Exception) { Log.w(TAG, "from the older app", e); put("error", (e as? Fetch.No)?.why ?: "bad_file") } }) } } }
             "apps" -> work { apps() }
             "notices" -> a.startActivity(Intent(a, NoticesActivity::class.java))
+            // a question of the phone's own, and only because the user has just asked for it here
+            "allow" -> if (j.optString("what") == "calendar") { asked = SystemClock.elapsedRealtime(); a.requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), CALENDAR) }
             else -> return false
         }
         return true
@@ -54,12 +59,21 @@ class Hand(private val a: Activity, private val tell: (JSONObject) -> Unit) {
     private fun pick(tag: String, what: String, many: Boolean) {
         into = tag
         val files = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, many)
+        val still = what == "image"
         val i = when {
-            what != "media" -> files
-            Build.VERSION.SDK_INT >= 33 -> Intent(MediaStore.ACTION_PICK_IMAGES).apply { if (many) putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, minOf(50, MediaStore.getPickImagesMaxLimit())) }
-            else -> files.putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+            what != "media" && !still -> files
+            Build.VERSION.SDK_INT >= 33 -> Intent(MediaStore.ACTION_PICK_IMAGES).apply { if (still) type = "image/*"; if (many) putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, minOf(50, MediaStore.getPickImagesMaxLimit())) }
+            else -> files.putExtra(Intent.EXTRA_MIME_TYPES, if (still) arrayOf("image/*") else arrayOf("image/*", "video/*"))
         }
         runCatching { ask(i, PICK) }.recoverCatching { ask(files, PICK) }.onFailure { say("bad_file") }
+    }
+
+    private var asked = 0L
+    /** The user has answered whether the calendar may be read. An answer that comes without a question being shown means that only the settings can change it now. */
+    fun allowed(code: Int, yes: Boolean) {
+        if (code != CALENDAR) return
+        if (yes) Watch.plans(a) else if (SystemClock.elapsedRealtime() - asked < 400) runCatching { a.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", a.packageName, null))) }
+        Phone.later { Phone.look(a.applicationContext); event("facts", Phone.facts(a)) }; phone()
     }
 
     fun result(code: Int, result: Int, data: Intent?) { if ((code == PICK || code == LINK) && result == Activity.RESULT_OK && data != null) take(uris(data.clipData, data.data), into) }
@@ -102,12 +116,12 @@ class Hand(private val a: Activity, private val tell: (JSONObject) -> Unit) {
 
     /** What the pages show about this phone. */
     fun phone() = Phone.work.execute {
-        val p = JSONObject().put("set", Phone.ours(a)).put("link", Phone.has(a, SAVER)).put("version", runCatching { a.packageManager.getPackageInfo(a.packageName, 0).versionName }.getOrNull() ?: "")
+        val p = JSONObject().put("set", Phone.ours(a)).put("link", Phone.has(a, SAVER)).put("calendar", Plans.may(a)).put("plays", Moving.works()).put("version", runCatching { a.packageManager.getPackageInfo(a.packageName, 0).versionName }.getOrNull() ?: "")
         if (Phone.has(a, Walls.APP)) p.put("walls", runCatching { JSONObject(Walls.list(a)).optJSONArray("shots")?.length() ?: 0 }.getOrDefault(0))
         event("phone", p)
     }
 
-    companion object { private const val PICK = 41; private const val LINK = 42; private const val SAVER = "app.mewander.saver" }
+    companion object { private const val PICK = 41; private const val LINK = 42; private const val CALENDAR = 43; private const val SAVER = "app.mewander.saver" }
 }
 
 /** The library of Mewander Walls. It opens only to apps signed with the same key. Nothing is changed or deleted there. */

@@ -6,6 +6,7 @@ use crate::{
     doc::{Doc, Layer},
     edit::Editor,
     framer::Framer,
+    gallery::{self, Gallery},
     gpu::{Gpu, Tex},
     kit::*,
     live,
@@ -45,7 +46,7 @@ pub enum After {
 }
 
 /// What the phone tells about itself.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(default)]
 pub struct Phone {
     /// the wallpaper on the home screen is ours
@@ -54,7 +55,17 @@ pub struct Phone {
     pub walls: Option<i32>,
     /// the app that loads from links is there
     pub link: bool,
+    /// the calendars on the phone may be read
+    pub calendar: bool,
+    /// the home screen can play small drawing programs, so that clocks with our own letters and hands go on by themselves
+    pub plays: bool,
     pub version: String,
+}
+
+impl Default for Phone {
+    fn default() -> Phone {
+        Phone { set: false, walls: None, link: false, calendar: false, plays: true, version: String::new() }
+    }
 }
 
 /// An app on this phone.
@@ -138,6 +149,7 @@ pub struct App {
     pub editor: Option<Editor>,
     pub framer: Option<Framer>,
     pub setup: Option<Setup>,
+    pub gallery: Option<Gallery>,
     toast: Option<(String, f64)>,
     work: mpsc::Sender<Work>,
     done: mpsc::Receiver<Did>,
@@ -159,11 +171,18 @@ pub struct App {
 
 // ------------------------------------------------------------------------------------------------ small pictures
 
+/// What a small picture is made from.
+pub(crate) enum From {
+    /// a design in the library
+    Design(String),
+    File(PathBuf),
+    /// a design that isn't written down: where its files are and how large the picture is, in dots
+    Doc(Box<(Doc, PathBuf, (u32, u32))>),
+}
 struct Job {
     key: String,
     stamp: u64,
-    /// a design, or simply a picture
-    from: Result<String, PathBuf>,
+    from: From,
 }
 type Ready = (String, u64, Option<Pic>);
 struct Thumb {
@@ -192,11 +211,18 @@ impl Thumbs {
             std::thread::spawn(move || {
                 loop {
                     let Ok(j) = i.lock().unwrap().recv() else { return };
-                    let path = match &j.from {
-                        Ok(id) => ask::thumb(&g, &f, id).ok(),
-                        Err(p) => Some(p.clone()),
+                    let file = |p: PathBuf| std::fs::read(p).ok().and_then(|b| Pic::from_file(&b).ok());
+                    let p = match j.from {
+                        From::Design(id) => ask::thumb(&g, &f, &id).ok().and_then(file),
+                        From::File(p) => file(p),
+                        From::Doc(d) => {
+                            let (doc, dir, (w, h)) = *d;
+                            let f = live::Facts { sample: true, ..live::facts() };
+                            crate::page::picture(&g, &dir, &doc, w.clamp(1, 2000), h.clamp(1, 2000), doc.dur as i64 / 5, &f)
+                                .map_err(|e| log::warn!("{}: {e}", j.key))
+                                .ok()
+                        }
                     };
-                    let p = path.and_then(|p| std::fs::read(p).ok()).and_then(|b| Pic::from_file(&b).ok());
                     if d.send((j.key, j.stamp, p)).is_err() {
                         return;
                     }
@@ -205,7 +231,7 @@ impl Thumbs {
         }
         Thumbs { jobs, ready, have: HashMap::new(), waiting: HashSet::new(), turn: 0, lights: HashMap::new() }
     }
-    pub fn get(&mut self, key: &str, stamp: u64, from: impl FnOnce() -> Result<String, PathBuf>) -> Option<(egui::TextureId, Vec2)> {
+    pub fn get(&mut self, key: &str, stamp: u64, from: impl FnOnce() -> From) -> Option<(egui::TextureId, Vec2)> {
         let t = self.turn;
         let e = self.have.get_mut(key);
         if e.as_ref().is_none_or(|e| e.stamp != stamp) && self.waiting.insert(key.into()) {
@@ -293,6 +319,7 @@ impl App {
             editor: None,
             framer: None,
             setup: None,
+            gallery: None,
             toast: None,
             work,
             done,
@@ -313,7 +340,7 @@ impl App {
         &self.files
     }
     pub fn dir(&self, id: &str) -> PathBuf {
-        store::dir(&self.files, id)
+        if id == gallery::NEW { gallery::table(&self.files) } else { store::dir(&self.files, id) }
     }
     pub fn cmd(&mut self, v: Value) {
         self.out.push_back(v.to_string());
@@ -334,6 +361,11 @@ impl App {
     /// Changes what is chosen; everybody who shows it hears about it.
     pub fn change(&mut self, f: impl FnOnce(&mut State)) {
         state::change(f);
+        self.look();
+    }
+    /// Something was written into the library.
+    pub fn refresh(&mut self) {
+        state::touch();
         self.look();
     }
     /// The library or the choice may be different now.
@@ -376,12 +408,25 @@ impl App {
         }
         if v["setup"].is_object() {
             self.look();
-            self.setup = Some(Setup::new(&v["setup"], self));
+            self.sheets.clear();
+            let v = &v["setup"];
+            let (n, kind) = (v["id"].as_i64().unwrap_or(0) as i32, v["kind"].as_str().unwrap_or("wide"));
+            // an icon first has to know which app it opens
+            (self.setup, self.gallery) = if kind == "icon" { (Some(Setup::new(n, self)), None) } else { (None, Some(Gallery::place(self, n, kind))) };
         }
         if v["open"].is_string() {
             state::touch();
             self.look();
             self.open(&t("open"));
+        }
+        // a widget with plans was tapped that may not look at them yet: the phone asks right away
+        if v["allow"].is_string() {
+            self.look();
+            self.sheets.clear();
+            (self.gallery, self.framer) = (None, None);
+            self.leave();
+            self.tab = 3;
+            self.cmd(json!({"do": "allow", "what": t("allow")}));
         }
         if v["came"].is_string() {
             state::touch();
@@ -398,10 +443,12 @@ impl App {
                     self.naming = None;
                     self.rename(&i, &t("typed"));
                 }
+            } else if let Some(g) = self.gallery.as_mut().filter(|g| g.typing()) {
+                g.typed(&t("typed"), done);
+            } else if self.gallery.is_some() || self.setup.is_some() {
+                self.search = t("typed");
             } else if let Some(e) = &mut self.editor {
                 e.typed(&t("typed"), done);
-            } else if self.setup.is_some() {
-                self.search = t("typed");
             }
         }
         if v["picked"].is_object() {
@@ -434,6 +481,12 @@ impl App {
 
     fn back(&mut self) {
         if self.sheets.pop().is_some() {
+        } else if let Some(mut g) = self.gallery.take() {
+            if g.back() {
+                self.gallery = Some(g);
+            } else {
+                g.leave(self);
+            }
         } else if self.framer.is_some() {
             self.framer = None;
         } else if let Some(s) = &mut self.setup {
@@ -458,6 +511,7 @@ impl App {
 
     pub fn open(&mut self, id: &str) {
         self.sheets.clear();
+        self.gallery = None;
         self.framer = None;
         if self.editor.as_ref().is_some_and(|e| e.id == id) {
             return;
@@ -682,10 +736,14 @@ impl App {
         };
         let name = v["name"].as_str().unwrap_or_default().to_string();
         let (files, screen, gpu) = (self.files.clone(), ask::home().screen, self.gpu.clone());
-        let into = self.editor.as_ref().filter(|_| tag.starts_with("layer")).map(|e| (e.id.clone(), e.page()));
+        let into = match &self.editor {
+            _ if tag == "ready" => Some((self.dir(gallery::NEW), (1000.0, 1000.0))),
+            Some(e) if tag.starts_with("layer") => Some((self.dir(&e.id), e.page())),
+            _ => None,
+        };
         self.job(move || {
             let r = match &into {
-                Some((id, page)) => bring::layer(&files, id, *page, &path, &bring::title(&name)),
+                Some((dir, page)) => bring::layer_in(dir, *page, &path, &bring::title(&name)),
                 None => bring::design(&files, &path, &bring::title(&name), screen),
             };
             let _ = std::fs::remove_file(&path);
@@ -714,6 +772,10 @@ impl App {
             Did::Got(tag, r) => {
                 let swap = tag.strip_prefix("layer:").and_then(|n| n.parse::<u32>().ok()).unwrap_or(0);
                 match r {
+                    Ok(Got::Layer(l)) if tag == "ready" => {
+                        let ok = self.gallery.as_mut().is_none_or(|g| g.photo(&l));
+                        self.count(None, (!ok).then(|| "other_kind".into()));
+                    }
                     Ok(Got::Layer(l)) => {
                         let ok = self.editor.as_mut().is_none_or(|e| e.bring(*l, swap));
                         self.count(None, (!ok).then(|| "other_kind".into()));
@@ -952,10 +1014,10 @@ impl App {
 
     /// Lets a design play in `r`. `key` is the place on the page; `doc` stands in for what is written in the file.
     pub fn play(&mut self, ui: &Ui, r: Rect, key: &'static str, which: &str, round: f32, doc: Option<&Doc>) -> bool {
-        let Some(stamp) = self.items.iter().find(|i| i.id == which).map(|i| i.changed) else { return false };
+        let Some(stamp) = self.items.iter().find(|i| i.id == which).map(|i| i.changed).or((which == gallery::NEW).then_some(0)) else { return false };
         let (w, h) = (((r.width() * self.density) as u32).max(1), ((r.height() * self.density) as u32).max(1));
         if self.shows.get(key).is_none_or(|s| s.id != which || s.stamp != stamp || (s.tex.w, s.tex.h) != (w, h)) {
-            let Ok(d) = store::load(&self.files, which) else { return false };
+            let Some(d) = doc.cloned().or_else(|| store::load(&self.files, which).ok()) else { return false };
             let tex = self.gpu.canvas(w, h);
             let tid = self.render.register_native_texture(&self.gpu.device, &tex.v, wgpu::FilterMode::Linear);
             let mut stage = Stage::new(self.dir(which));
@@ -983,7 +1045,7 @@ impl App {
     /// The small picture of a design: over the whole field, or whole inside it.
     pub fn thumb(&mut self, ui: &Ui, r: Rect, i: &Item, round: f32, fill: bool) {
         let id = i.id.clone();
-        if let Some((t, s)) = self.thumbs.get(&i.id, i.changed, || Ok(id)) {
+        if let Some((t, s)) = self.thumbs.get(&i.id, i.changed, || From::Design(id)) {
             picture(ui, r, t, s, round, fill);
         }
     }
@@ -997,7 +1059,7 @@ impl App {
             return;
         }
         let p = ask::home().cache.join("apps").join(format!("{pkg}.png"));
-        if let Some((t, s)) = self.thumbs.get(&format!("app:{pkg}"), stamp, || Err(p)) {
+        if let Some((t, s)) = self.thumbs.get(&format!("app:{pkg}"), stamp, || From::File(p)) {
             picture(ui, r, t, s, 0.0, false);
         }
     }

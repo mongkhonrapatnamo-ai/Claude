@@ -5,12 +5,16 @@ use crate::{
     doc::{Doc, Ink, Layer},
     gpu::Gpu,
     live::{self, Facts, Piece, Token},
+    moving::{self, Program},
     page::{self, Shots},
     raster::Pic,
     state, store,
 };
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{
+    hash::{Hash, Hasher},
+    path::Path,
+};
 
 /// What the phone asks for.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
@@ -47,25 +51,25 @@ pub fn design(files: &Path, id: i32, kind: &str) -> Option<(String, state::Widge
     Some((p, w))
 }
 
-fn argb(c: Ink) -> i64 {
+pub fn argb(c: Ink) -> i64 {
     ((c.3 as i64) << 24 | (c.0 as i64) << 16 | (c.1 as i64) << 8 | c.2 as i64) as i32 as i64
 }
 
-/// The words as the phone's own clock text understands them, or None when only we can write them.
-pub fn pattern(live: &str) -> Option<String> {
+/// The words as the phone's own clock text understands them and the zone they are meant for, or None when only we can write them.
+pub fn pattern(live: &str) -> Option<(String, String)> {
     let mut out = String::new();
     let quote = |s: &str| if s.is_empty() { String::new() } else { format!("'{}'", s.replace('\'', "''")) };
-    let mut any = false;
+    let mut place: Option<String> = None;
     for p in live::pieces(live) {
         match p {
             Piece::Said(s) => out += &quote(&s),
-            Piece::Time(p, false, z) if z.is_empty() => {
+            Piece::Time(p, false, z) if place.as_ref().is_none_or(|q| *q == z) => {
                 for t in live::tokens(&p) {
                     match t {
                         Token::Text(s) => out += &quote(&s),
                         Token::Part(c, n) if "yMdEHhmsa".contains(c) => {
                             out.extend(std::iter::repeat_n(c, n));
-                            any = true;
+                            place = Some(z.clone());
                         }
                         _ => return None,
                     }
@@ -74,170 +78,216 @@ pub fn pattern(live: &str) -> Option<String> {
             _ => return None,
         }
     }
-    any.then_some(out)
+    Some((out, place?))
 }
 
-struct Maker<'a> {
+/// Takes the pictures that a widget is put together from.
+pub struct Maker<'a> {
     gpu: &'a Gpu,
     shots: Shots,
-    doc: &'a Doc,
-    facts: &'a Facts,
-    pics: Vec<Pic>,
+    pub doc: &'a Doc,
+    pub facts: &'a Facts,
+    pub pics: Vec<Pic>,
 }
 
 impl Maker<'_> {
     /// Some layers alone on a see-through page.
-    fn some(&mut self, layers: Vec<Layer>, bg: Vec<Ink>, (w, h): (f32, f32), scale: f32, ms: i64) -> Result<Pic, String> {
+    pub fn some(&mut self, layers: Vec<Layer>, bg: Vec<Ink>, (w, h): (f32, f32), scale: f32, ms: i64) -> Result<Pic, String> {
         let d = Doc { bg, w, h, layers, ..Doc { layers: vec![], ..self.doc.clone() } };
-        self.shots.take(self.gpu, &d, ((w * scale).ceil() as u32).max(1), ((h * scale).ceil() as u32).max(1), ms, self.facts)
+        let dots = |v: f32| ((v * scale - 0.01).ceil() as u32).max(1);
+        self.shots.take(self.gpu, &d, dots(w), dots(h), ms, self.facts)
     }
-    fn keep(&mut self, p: Pic) -> usize {
+    pub fn keep(&mut self, p: Pic) -> usize {
         self.pics.push(p);
         self.pics.len() - 1
     }
+}
 
-    /// The design as a drawing program for a window of `pw` × `ph` dots.
-    fn program(&mut self, pw: f32, ph: f32, fine: f32) -> Result<Vec<Value>, String> {
-        const STEPS: i32 = 48;
-        const CELLS: i64 = 24;
-        let d = self.doc;
-        let k = (pw / d.w).min(ph / d.h);
-        let (ox, oy) = ((pw - d.w * k) / 2.0, (ph - d.h * k) / 2.0);
-        let whole = json!([ox, oy, ox + d.w * k, oy + d.h * k]);
-        let sec = d.dur as f32 / 1000.0;
-        // 0..1 through the loop; there and back takes twice as long
-        let t = if d.looping == "swing" { json!(["SEC", sec * 2.0, "MOD", sec, "SUB", "ABS", sec, "DIV", -1, "MUL", 1, "ADD"]) } else { json!(["SEC", sec, "MOD", sec, "DIV"]) };
-        let mut ops = vec![json!(["let", "t", t])];
-        let mut pile: Vec<Layer> = vec![];
-        let mut first = true;
-        let mut names = 0;
-        let layers: Vec<Layer> = d.layers.iter().filter(|l| l.on).cloned().chain([Layer { on: false, ..Default::default() }]).collect();
-        for l in layers {
-            if l.on && !l.moves() {
-                pile.push(l);
-                continue;
-            }
-            if !pile.is_empty() || (first && d.bg.iter().any(|c| c.3 > 0)) {
-                let bg = if first { d.bg.clone() } else { vec![Ink::CLEAR] };
-                let p = self.some(std::mem::take(&mut pile), bg, (d.w, d.h), k * fine, 0)?;
-                let n = self.keep(p);
-                ops.push(json!(["pic", n, whole[0], whole[1], whole[2], whole[3]]));
-            }
-            first = false;
-            if !l.on {
-                break;
-            }
-            let big = ["sx", "sy"].iter().map(|p| l.keys.get(*p).map_or(l.base(p).abs(), |k| k.iter().fold(0f32, |a, q| a.max(q.1.abs())))).fold(0.05f32, f32::max);
-            let mut own = Layer { x: l.w / 2.0, y: l.h / 2.0, sx: 1.0, sy: 1.0, r: 0.0, o: 1.0, ax: 0.5, ay: 0.5, mask: false, ..l.clone() };
-            for p in ["x", "y", "sx", "sy", "r", "o"] {
-                own.keys.remove(p);
-            }
-            let changes = own.moves();
-            let mut val = |p: &str, f: &dyn Fn(f32) -> f32| -> Value {
-                if l.keys.get(p).is_none_or(|k| k.len() < 2) {
-                    return json!(f(l.val(p, 0)));
-                }
-                names += 1;
-                let n = format!("a{names}");
-                let v: Vec<f32> = (0..=STEPS).map(|i| f(l.val(p, d.dur * i / STEPS))).collect();
-                ops.push(json!(["arr", n, v]));
-                json!([format!("@{n}"), "@t", "SPLINE"])
-            };
-            let place = (val("x", &|v| ox + v * k), val("y", &|v| oy + v * k), val("r", &|v| v), val("sx", &|v| v), val("sy", &|v| v), val("o", &|v| v.clamp(0.0, 1.0)));
-            let see = place.5.as_f64() != Some(1.0);
-            ops.push(json!(["save"]));
-            ops.push(json!(["move", place.0, place.1]));
-            ops.push(json!(["turn", place.2]));
-            ops.push(json!(["size", place.3, place.4]));
-            if see {
-                ops.push(json!(["see", place.5]));
-            }
-            let (w, h) = (l.w * k, l.h * k);
-            // the box lies around the point it turns about
-            let (x0, y0) = (-w * l.ax, -h * l.ay);
-            if !changes {
-                let p = self.some(vec![own], vec![Ink::CLEAR], (l.w, l.h), k * big * fine, 0)?;
-                let n = self.keep(p);
-                ops.push(json!(["pic", n, x0, y0, x0 + w, y0 + h]));
-            } else {
-                // what changes its looks becomes a sheet of 6 × 4 small pictures
-                let cell = (k * big).min(220.0 / l.w.max(l.h)) * fine;
-                let (cw, ch) = (((l.w * cell).ceil() as u32).max(1), ((l.h * cell).ceil() as u32).max(1));
-                let mut sheet = Pic::new(cw * 6, ch * 4);
-                for i in 0..CELLS {
-                    let p = self.some(vec![own.clone()], vec![Ink::CLEAR], (l.w, l.h), cell, d.dur as i64 * i / CELLS)?;
-                    sheet.put(&p, (i % 6) as u32 * cw, (i / 6) as u32 * ch);
-                }
-                let n = self.keep(sheet);
-                names += 1;
-                let (a, x, y) = (format!("n{names}"), format!("x{names}"), format!("y{names}"));
-                ops.push(json!(["let", a, ["@t", CELLS, "MUL", "FLOOR", CELLS - 1, "MIN"]]));
-                ops.push(json!(["let", x, [format!("@{a}"), 6, "MOD", cw, "MUL"]]));
-                ops.push(json!(["let", y, [format!("@{a}"), 6, "DIV", "FLOOR", ch, "MUL"]]));
-                let (x, y) = (format!("@{x}"), format!("@{y}"));
-                ops.push(json!(["part", n, x, y, [x, cw, "ADD"], [y, ch, "ADD"], x0, y0, x0 + w, y0 + h]));
-            }
-            if see {
-                ops.push(json!(["see", 1]));
-            }
-            ops.push(json!(["restore"]));
+type Spot = [f32; 4];
+fn over(a: &Spot, b: &Spot, more: f32) -> bool {
+    a[0] < b[2] + more && b[0] < a[2] + more && a[1] < b[3] + more && b[1] < a[3] + more
+}
+/// Where a tap does something of its own: what it does and the box (left, top, right, bottom) around everything that belongs to it, from the back to the front.
+fn spots(d: &Doc, f: &Facts) -> Vec<(String, Spot)> {
+    let mut out: Vec<(String, Spot)> = vec![];
+    for l in d.layers.iter().filter(|l| l.on && !l.tap.is_empty()) {
+        let l = page::bound(l, f);
+        let p = l.place(0);
+        let (s, c) = p.r.to_radians().sin_cos();
+        let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        for (u, v) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+            let (dx, dy) = ((u - p.ax) * l.w * p.sx, (v - p.ay) * l.h * p.sy);
+            let (x, y) = ((p.x + dx * c - dy * s).clamp(0.0, d.w), (p.y + dx * s + dy * c).clamp(0.0, d.h));
+            b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
         }
-        Ok(ops)
+        // a picture and the words under it are one thing
+        while let Some(i) = out.iter().position(|(t, o)| *t == l.tap && over(o, &b, 30.0)) {
+            let o = out.remove(i).1;
+            b = [b[0].min(o[0]), b[1].min(o[1]), b[2].max(o[2]), b[3].max(o[3])];
+        }
+        if b[2] - b[0] > 1.0 && b[3] - b[1] > 1.0 {
+            out.push((l.tap.clone(), b));
+        }
     }
+    out
+}
+/// Cuts boxes that lie on each other into pieces that don't: the one in front keeps all of its own.
+fn apart(all: Vec<(usize, Spot)>) -> Vec<(usize, Spot)> {
+    let mut out: Vec<(usize, Spot)> = vec![];
+    for (n, b) in all.into_iter().rev() {
+        let mut left = vec![b];
+        for (_, t) in &out {
+            left = left
+                .into_iter()
+                .flat_map(|b| {
+                    if !over(&b, t, 0.0) {
+                        return vec![b];
+                    }
+                    let (y0, y1) = (b[1].max(t[1]), b[3].min(t[3]));
+                    vec![[b[0], b[1], b[2], y0], [b[0], y1, b[2], b[3]], [b[0], y0, t[0], y1], [t[2], y0, b[2], y1]]
+                })
+                .filter(|b| b[2] - b[0] >= 1.0 && b[3] - b[1] >= 1.0)
+                .collect();
+        }
+        out.extend(left.into_iter().map(|b| (n, b)));
+    }
+    out
+}
+
+/// A drawn scene stands still in a widget; its light is new whenever the widget is.
+fn quiet(mut d: Doc) -> Doc {
+    for l in d.layers.iter_mut().filter(|l| l.kind == "scene") {
+        l.speed = 0.0;
+    }
+    d
+}
+/// Whether the home screen plays it by itself. An icon is worth that only when something in it goes on all the time.
+fn plays(d: &Doc, f: &Facts, can: bool, icon: bool) -> bool {
+    can && !state::get().notes.contains_key("simple") && (d.moves() || d.layers.iter().any(|l| if icon { moving::often(l, f) } else { moving::goes(l, f) }))
+}
+/// The phone's own clock can write simple times: such texts need nobody.
+fn clock(l: &Layer) -> bool {
+    l.on && l.kind == "text" && l.keys.is_empty() && l.bind.is_empty() && pattern(&l.live).is_some()
+}
+/// Changes when a widget has to be made anew: a number for everything in it that nobody keeps up on the home screen.
+pub fn mark(files: &Path, id: i32, kind: &str, can: bool, f: &Facts) -> Option<u64> {
+    let (project, w) = design(files, id, kind)?;
+    let d = quiet(store::load(files, &project).ok()?);
+    let plays = plays(&d, f, can, kind == "icon" || !w.app.is_empty());
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (&project, plays, f.thai).hash(&mut h);
+    let n = f.now;
+    for l in d.layers.iter().filter(|l| l.lives()) {
+        match l.kind.as_str() {
+            "scene" => (n.d, n.h, n.mi / 15).hash(&mut h),
+            "month" | "moon" => (n.y, n.mo, n.d, f.monday).hash(&mut h),
+            "dots" => (n.y, n.mo, n.d, n.h, f.monday).hash(&mut h),
+            _ => {}
+        }
+        if l.src.starts_with("live:") {
+            f.song.as_ref().map(|s| s.stamp).hash(&mut h);
+        }
+        if plays {
+            moving::rest(l, f).hash(&mut h);
+        } else if !clock(l) {
+            live::words(&l.live, f).hash(&mut h);
+            for b in l.bind.values() {
+                ((f.part(&b.src) * 500.0) as i32, f.ink(&b.src).map(argb)).hash(&mut h);
+            }
+        }
+    }
+    Some(h.finish() >> 12)
 }
 
 /// Everything the phone needs to show the widget, and the pictures for it.
 pub fn plan(gpu: &Gpu, files: &Path, o: &Order, facts: &Facts) -> Result<(Value, Vec<Pic>), String> {
     let (project, w) = design(files, o.id, &o.kind).ok_or("no design")?;
-    let mut doc = store::load(files, &project)?;
-    // a drawn scene stands still in a widget; its light is new whenever the widget is
-    for l in doc.layers.iter_mut().filter(|l| l.kind == "scene") {
-        l.speed = 0.0;
-    }
+    let doc = quiet(store::load(files, &project)?);
     let icon = o.kind == "icon" || !w.app.is_empty();
     let sizes: Vec<(f32, f32)> = o.sizes.iter().map(|s| (s.0.clamp(20.0, 2000.0), s.1.clamp(20.0, 2000.0))).take(4).collect();
     if sizes.is_empty() {
         return Err("no size".into());
     }
     let den = if o.density > 0.1 { o.density } else { 2.0 };
+    let fine = if o.fine > 0.0 { o.fine.min(1.0) } else { 1.0 };
     let room = o.most.max(20_000.0) / sizes.len() as f32;
     let moves = doc.moves();
-    // the phone's own clock can write simple times; whatever lies above one stays above it
-    let clocks: Vec<bool> = doc.layers.iter().map(|l| l.on && l.kind == "text" && l.keys.is_empty() && l.bind.is_empty() && pattern(&l.live).is_some()).collect();
+    let plays = plays(&doc, facts, o.plays, icon);
+    // whatever lies above a clock of the phone's own stays above it
+    let clocks: Vec<bool> = doc.layers.iter().map(clock).collect();
     let mut m = Maker { gpu, shots: Shots::new(store::dir(files, &project)), doc: &doc, facts, pics: vec![] };
-    let tap = if icon && !w.app.is_empty() {
+    let spots = if icon { vec![] } else { spots(&doc, facts) };
+    let whole = if icon && !w.app.is_empty() {
         json!({"app": w.app})
     } else if icon {
         json!({"setup": o.id})
     } else if !doc.tap.is_empty() {
         json!({"tap": doc.tap})
+    } else if !spots.is_empty() {
+        Value::Null
     } else if doc.layers.iter().any(|l| l.on && l.live.contains("mm")) {
-        json!({"alarms": 1})
+        json!({"tap": "alarms"})
     } else {
         json!({"open": project})
     };
+    // a calendar that shows plans but may not look at them leads to where it is allowed
+    let asks = facts.events.is_none() && doc.layers.iter().any(|l| l.on && l.live.contains("event"));
+    let led = |v: Value| if asks && v["tap"] == "calendar" { json!({"tap": "allow.calendar"}) } else { v };
+    // the first is the widget as a whole
+    let mut taps = vec![led(whole)];
+    let places: Vec<(usize, Spot)> = spots
+        .into_iter()
+        .map(|(t, b)| {
+            let t = led(json!({"tap": t}));
+            let n = taps.iter().position(|x| *x == t).unwrap_or(taps.len());
+            if n == taps.len() {
+                taps.push(t);
+            }
+            (n, b)
+        })
+        .collect();
     let mut views = vec![];
     for (sw, sh) in sizes {
+        // the page in the middle of the window
+        let k = (sw / doc.w).min(sh / doc.h);
+        let (ox, oy) = ((sw - doc.w * k) / 2.0, (sh - doc.h * k) / 2.0);
+        let (dw, dh) = (doc.w * k * den, doc.h * k * den);
+        let placed = |by: f32| places.iter().map(move |(n, b)| (*n, [(ox + b[0] * k) * by, (oy + b[1] * k) * by, (ox + b[2] * k) * by, (oy + b[3] * k) * by]));
+        let told = |v: Vec<(usize, Spot)>| v.into_iter().map(|(n, b)| json!([n, b[0], b[1], b[2] - b[0], b[3] - b[1]])).collect::<Vec<_>>();
+        // a drawing program hands a tap to everything that lies under the finger, so there nothing may lie on anything else
+        let areas = || {
+            let all = taps[0].is_object().then_some((0, [0.0, 0.0, sw * den, sh * den]));
+            told(apart(all.into_iter().chain(placed(den)).collect()))
+        };
         if icon {
             // in one cell it is as big as the icons beside it; a widget pulled larger shows a larger picture
             let side = if sw < 110.0 && sh < 130.0 { 56.0 } else { 9999.0 };
             let under = if w.label.is_empty() { 0.0 } else { 22.0 };
             let k = (sw / doc.w).min((sh - under) / doc.h).min(side / doc.w.max(doc.h)).max(0.01);
-            let (dw, dh) = (doc.w * k * den, doc.h * k * den);
+            let (iw, ih) = (doc.w * k, doc.h * k);
+            if plays {
+                let (x, y) = ((sw - iw) / 2.0 * den, (sh - ih - under) / 2.0 * den);
+                let mut ops = vec![json!(["save"]), json!(["move", x, y])];
+                ops.extend(Program::write(&mut m, iw * den, ih * den, fine)?);
+                ops.push(json!(["restore"]));
+                if !w.label.is_empty() {
+                    ops.push(json!(["say", w.label, sw / 2.0 * den, y + (ih + 12.0) * den, 12.0 * den]));
+                }
+                views.push(json!({"w": sw, "h": sh, "play": ops, "taps": areas()}));
+                continue;
+            }
+            let (dw, dh) = (iw * den, ih * den);
             let f = (room / (dw * dh)).sqrt().min(1.0);
             let p = m.shots.take(gpu, &doc, (dw * f) as u32, (dh * f) as u32, 0, facts)?;
             let n = m.keep(p);
-            views.push(json!({"w": sw, "h": sh, "icon": [n, doc.w * k, doc.h * k]}));
+            views.push(json!({"w": sw, "h": sh, "icon": [n, iw, ih]}));
             continue;
         }
-        if moves && o.plays {
-            let ops = m.program((sw * den).floor().max(1.0), (sh * den).floor().max(1.0), if o.fine > 0.0 { o.fine.min(1.0) } else { 1.0 })?;
-            views.push(json!({"w": sw, "h": sh, "play": ops}));
+        if plays {
+            let ops = Program::write(&mut m, (sw * den).floor().max(1.0), (sh * den).floor().max(1.0), fine)?;
+            views.push(json!({"w": sw, "h": sh, "play": ops, "taps": areas()}));
             continue;
         }
-        let k = (sw / doc.w).min(sh / doc.h);
-        let (ox, oy) = ((sw - doc.w * k) / 2.0, (sh - doc.h * k) / 2.0);
-        let (dw, dh) = (doc.w * k * den, doc.h * k * den);
         if moves {
             // older phones turn a few pictures like pages
             const PAGES: usize = 16;
@@ -284,18 +334,22 @@ pub fn plan(gpu: &Gpu, files: &Path, o: &Order, facts: &Facts) -> Result<(Value,
                 }
             };
             let mid = q.y + l.h * (0.5 - q.ay) * q.sy;
-            parts.push(json!({"time": pattern(&l.live), "x": ox + x * k, "y": oy + mid * k - size * 0.8, "w": wide * k, "h": size * 1.6,
+            let (time, zone) = pattern(&l.live).unwrap_or_default();
+            parts.push(json!({"time": time, "zone": zone, "x": ox + x * k, "y": oy + mid * k - size * 0.8, "w": wide * k, "h": size * 1.6,
                 "size": size, "c": argb(l.fill), "o": q.o, "r": q.r, "weight": l.weight, "align": l.align}));
         }
         if first || !pile.is_empty() {
             let p = m.some(pile, if first { doc.bg.clone() } else { vec![Ink::CLEAR] }, (doc.w, doc.h), k * den * f, 0)?;
             parts.push(json!({"pic": m.keep(p), "x": ox, "y": oy, "w": doc.w * k, "h": doc.h * k}));
         }
-        views.push(json!({"w": sw, "h": sh, "parts": parts}));
+        views.push(json!({"w": sw, "h": sh, "parts": parts, "taps": told(placed(1.0).collect())}));
     }
     let sizes: Vec<_> = m.pics.iter().map(|p| json!([p.w, p.h])).collect();
-    let lives = doc.lives() && doc.layers.iter().zip(&clocks).any(|(l, c)| l.lives() && !*c);
-    Ok((json!({"project": project, "name": doc.name, "label": w.label, "tap": tap, "views": views, "pics": sizes, "lives": lives}), m.pics))
+    let lives = doc.layers.iter().any(|l| if plays { moving::stale(l, facts) } else { l.lives() && !clock(l) });
+    Ok((
+        json!({"project": project, "name": doc.name, "label": w.label, "taps": taps, "views": views, "pics": sizes, "lives": lives, "mark": mark(files, o.id, &o.kind, o.plays, facts)}),
+        m.pics,
+    ))
 }
 
 /// The page around a widget's design as the home screen would show it, for the app's own pages.
@@ -309,9 +363,26 @@ mod tests {
 
     #[test]
     fn hands_simple_times_to_the_phone() {
-        assert_eq!(pattern("HH:mm").as_deref(), Some("HH':'mm"));
-        assert_eq!(pattern("{H:mm} o'clock").as_deref(), Some("H':'mm' o''clock'"));
-        assert_eq!(pattern("{battery}%"), None);
-        assert_eq!(pattern("hello"), None);
+        let p = |s| pattern(s).map(|p| p.0);
+        assert_eq!(p("HH:mm").as_deref(), Some("HH':'mm"));
+        assert_eq!(p("{H:mm} o'clock").as_deref(), Some("H':'mm' o''clock'"));
+        assert_eq!(pattern("{HH:mm@Asia/Tokyo}"), Some(("HH':'mm".into(), "Asia/Tokyo".into())));
+        for s in ["{battery}%", "hello", "{HH:mm@Asia/Tokyo} {HH:mm}"] {
+            assert_eq!(p(s), None);
+        }
+    }
+
+    #[test]
+    fn boxes_do_not_lie_on_each_other() {
+        let page = |n, b: [i32; 4]| (n, b.map(|v| v as f32));
+        let v = apart(vec![page(0, [0, 0, 100, 50]), page(1, [10, 10, 30, 30]), page(2, [20, 5, 60, 20])]);
+        let at = |x: f32, y: f32| v.iter().filter(|(_, b)| x > b[0] && x < b[2] && y > b[1] && y < b[3]).map(|b| b.0).collect::<Vec<_>>();
+        for x in 0..100 {
+            for y in 0..50 {
+                let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+                let want = if x > 20.0 && x < 60.0 && y > 5.0 && y < 20.0 { 2 } else { (x > 10.0 && x < 30.0 && y > 10.0 && y < 30.0) as usize };
+                assert_eq!(at(x, y), [want], "{x} {y}");
+            }
+        }
     }
 }

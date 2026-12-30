@@ -279,3 +279,49 @@ g_phone	Phone	เครื่อง
 g_apps	Apps	แอป
 g_music	Music	เพลง
 g_own	Your own	ของคุณเอง
+new_widget	New widget	วิดเจ็ตใหม่
+ready_note	Choose one, give it your colours, put it on the home screen.	เลือกแบบ ใส่สีที่ชอบ แล้ววางบนหน้าโฮม
+own_designs	From my library	จากคลังของฉัน
+style	Style	สไตล์
+accent	Accent colour	สีเน้น
+any_colour	Any colour	สีอื่น
+font	Font	ฟอนต์
+widget_words	Words in the widget	ภาษาในวิดเจ็ต
+hours24	24 hours	24 ชั่วโมง
+hours12	12 hours	12 ชั่วโมง
+second_hand	Second hand	เข็มวินาที
+your_text	Your text	ข้อความของคุณ
+until_what	What is it for?	นับถึงอะไร
+until_when	The day	วันที่นับถึง
+cities	Cities	เมือง
+which_city	Which city?	เลือกเมือง
+which_apps	Which apps?	เลือกแอป
+own_icons	The apps' own icons	ใช้ไอคอนเดิมของแอป
+own_icon	The app's own icon	ไอคอนเดิมของแอป
+names_under	Names under the apps	ชื่อใต้แอป
+no_more_room	There is no room for more here	ขนาดนี้ใส่ได้เท่านี้
+choose_photo	Choose a picture	เลือกรูป
+town	Harbour town	เมืองท่า
+winter	Snowy night	คืนหิมะ
+drawing	Picture on the icon	ภาพบนไอคอน
+when_tapped	When tapped	เมื่อแตะ
+tap_usual	As usual for this one	ตามปกติของแบบนี้
+use_here	Use this one	ใช้แบบนี้
+save_look	Save	บันทึก
+saved_look	Changed everywhere it is used	เปลี่ยนให้ทุกที่ที่ใช้อยู่แล้ว
+edit_short	Edit	แก้ไข
+change_look	Change the look	เปลี่ยนสไตล์
+year_back	A year back	ย้อนหนึ่งปี
+year_next	A year on	ถัดไปหนึ่งปี
+month_back	A month back	ย้อนหนึ่งเดือน
+month_next	A month on	ถัดไปหนึ่งเดือน
+r_icon	App icon	ไอคอนแอป
+can_show	What widgets can show	สิ่งที่วิดเจ็ตแสดงได้
+cal_title	Calendar	ปฏิทิน
+cal_note	Shows your next plans. They are read on this phone and never leave it.	แสดงนัดถัดไปของคุณ อ่านจากปฏิทินในเครื่องนี้ ไม่ส่งออกไปไหน
+cal_allow	Allow reading the calendar	อนุญาตให้อ่านปฏิทิน
+cal_on	Connected. Your next plans show up on widgets.	เชื่อมแล้ว นัดถัดไปขึ้นบนวิดเจ็ต
+music_title	Music	เพลง
+music_note	Play, pause and next work with every player. Song names come from players that announce them, such as Spotify with Device Broadcast Status switched on.	ปุ่มเล่น หยุด และเพลงถัดไปใช้ได้กับทุกแอปเพลง ส่วนชื่อเพลงขึ้นเฉพาะแอปที่ประกาศชื่อ เช่น Spotify ที่เปิด Device Broadcast Status
+simple_title	Simple clocks	นาฬิกาแบบง่าย
+simple_note	Switch this on if a widget stays empty on your home screen. Clocks then use the phone's own letters.	เปิดไว้ถ้าวิดเจ็ตขึ้นว่างเปล่าบนหน้าโฮม นาฬิกาจะใช้ตัวอักษรของเครื่องแทน

@@ -257,6 +257,13 @@ pub fn letters(text: &str, t: &Type) -> (Option<sk::Path>, f32, f32) {
     (pen.b.finish(), widest, rows.max(1) as f32 * s.step)
 }
 
+/// How far the words bring a line on: with the spaces at their end.
+pub fn advance(text: &str, t: &Type) -> f32 {
+    // a letter behind them, so that nothing at the end is left out
+    let s = Set::new(t);
+    s.line(&format!("{text}|")).1 - s.line("|").1 - s.space
+}
+
 pub fn width(text: &str, t: &Type) -> f32 {
     let s = Set::new(t);
     text.split('\n').map(|r| s.line(r).1).fold(0.0, f32::max)

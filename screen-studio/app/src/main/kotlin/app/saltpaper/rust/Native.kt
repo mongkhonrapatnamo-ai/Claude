@@ -41,7 +41,8 @@ object Native {
         val (w, h) = Phone.screen(app)
         // what the first version kept in Android's own settings
         val old = app.getSharedPreferences("state", 0).getString("state", null)
-        raw(JSONObject().put("ask", "begin").put("files", app.filesDir.path).put("cache", app.cacheDir.path).put("w", w).put("h", h).put("old", old ?: JSONObject.NULL))
+        val b = raw(JSONObject().put("ask", "begin").put("files", app.filesDir.path).put("cache", app.cacheDir.path).put("w", w).put("h", h).put("old", old ?: JSONObject.NULL))
+        (b as? JSONObject)?.optJSONArray("zones")?.let { z -> Phone.zones = List(z.length()) { z.getString(it) } }
         raw(Phone.facts(app).put("ask", "facts")); ok
     }
     fun ready() = open

@@ -84,7 +84,8 @@ pub fn ask(card: Card, q: &Value) -> Result<Value, String> {
     match t("ask") {
         // before anything else: where the files are, and what the first version left behind
         "begin" => {
-            let h = Home { files: t("files").into(), cache: t("cache").into(), screen: (q["w"].as_f64().unwrap_or(1080.0) as f32, q["h"].as_f64().unwrap_or(2340.0) as f32) };
+            let h =
+                Home { files: t("files").into(), cache: t("cache").into(), screen: (q["w"].as_f64().unwrap_or(1080.0) as f32, q["h"].as_f64().unwrap_or(2340.0) as f32) };
             fonts::folder(h.files.join("fonts"));
             let fresh = !h.files.join("state.json").is_file();
             state::open(&h.files, q["old"].as_str());
@@ -95,7 +96,8 @@ pub fn ask(card: Card, q: &Value) -> Result<Value, String> {
             store::begin(&h.files, had);
             state::change(|s| s.notes.insert("designs".into(), store::VERSION.to_string()));
             set_home(h);
-            Ok(json!({}))
+            // clocks of other places need to know when summer time begins there: the phone does
+            Ok(json!({"zones": crate::ready::PLACES.map(|p| p.0).to_vec()}))
         }
         "words" => Ok(Value::Object(q["keys"].as_array().into_iter().flatten().filter_map(|k| k.as_str()).map(|k| (k.to_string(), json!(words::plain(k)))).collect())),
         "facts" => {
@@ -133,6 +135,8 @@ pub fn ask(card: Card, q: &Value) -> Result<Value, String> {
             with_pics(|p| p.insert(key, pics));
             Ok(v)
         }
+        // changes when a widget has to be made anew
+        "mark" => Ok(json!(widget::mark(f, q["id"].as_i64().unwrap_or(0) as i32, t("kind"), q["plays"] == true, &live::facts()).unwrap_or(0))),
         "done" => {
             with_pics(|p| p.remove(&(q["key"].as_u64().unwrap_or(0) as u32)));
             Ok(json!({}))
@@ -140,7 +144,9 @@ pub fn ask(card: Card, q: &Value) -> Result<Value, String> {
         // a widget got its place on the home screen, or a new design
         "place" => {
             let id = q["id"].as_i64().ok_or("id")? as i32;
-            state::change(|s| s.widgets.insert(id, state::Widget { project: t("project").into(), app: t("app").into(), label: t("label").into(), kind: t("kind").into() }));
+            state::change(|s| {
+                s.widgets.insert(id, state::Widget { project: t("project").into(), app: t("app").into(), label: t("label").into(), kind: t("kind").into() })
+            });
             Ok(json!({}))
         }
         "gone" => {

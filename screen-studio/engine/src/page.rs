@@ -327,11 +327,11 @@ impl Stage {
     pub fn waiting(&self) -> bool {
         !self.coming.is_empty()
             || self.kept.values().any(|k| match k {
-            Kept::Soon { .. } => true,
-            Kept::Clip(p) => p.video.is_none() && p.run.as_ref().is_some_and(|r| r.error().is_none()),
-            Kept::Scene(p) => p.soon.is_some() && p.tex.is_none(),
-            _ => false,
-        })
+                Kept::Soon { .. } => true,
+                Kept::Clip(p) => p.video.is_none() && p.run.as_ref().is_some_and(|r| r.error().is_none()),
+                Kept::Scene(p) => p.soon.is_some() && p.tex.is_none(),
+                _ => false,
+            })
     }
     /// Gives the decoders back to the phone. The last pictures stay, and playing goes on with the next [Stage::draw].
     pub fn rest(&mut self) {
@@ -610,8 +610,13 @@ impl Stage {
             }
             let px = eye.scale * (p.sx.abs() * p.sy.abs()).sqrt();
             let mut part = None;
+            // whole pixels: a picture drawn here is a little larger than the box it was made for
+            let mut whole = None;
             let (pad, i, edge) = match self.kept.get_mut(&l.id) {
-                Some(Kept::Still { pad, .. }) => (*pad, 0, -1.0),
+                Some(Kept::Still { pad, scale, tex, .. }) => {
+                    whole = Some((tex.w as f32 / *scale, tex.h as f32 / *scale));
+                    (*pad, 0, -1.0)
+                }
                 Some(Kept::Film { tex, pad, .. }) => (*pad, l.frame(ms).min(tex.len() - 1), if *pad > 0.0 { -1.0 } else { l.round * px }),
                 Some(Kept::Soon { old: Some(o), .. }) if !o.is_empty() => (0.0, l.frame(ms).min(o.len() - 1), l.round * px),
                 Some(Kept::Solid(shot)) => {
@@ -626,7 +631,7 @@ impl Stage {
                 _ => continue,
             };
             // the turning point stays where it is when the picture has room around it
-            let (w, h) = (l.w + pad * 2.0, l.h + pad * 2.0);
+            let (w, h) = whole.unwrap_or((l.w + pad * 2.0, l.h + pad * 2.0));
             let q = Place { ax: (p.ax * l.w + pad) / w, ay: (p.ay * l.h + pad) / h, ..p };
             let mut q = quad(&q, w, h, &eye, tw, th, edge);
             if let Some((t, b)) = part {
@@ -789,7 +794,10 @@ pub fn over(gpu: &Gpu, enc: &mut wgpu::CommandEncoder, to: &Target, pics: &[(&Te
             view: to.view,
             depth_slice: None,
             resolve_target: None,
-            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: c[0] as f64, g: c[1] as f64, b: c[2] as f64, a: c[3] as f64 }), store: wgpu::StoreOp::Store },
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color { r: c[0] as f64, g: c[1] as f64, b: c[2] as f64, a: c[3] as f64 }),
+                store: wgpu::StoreOp::Store,
+            },
         })],
         ..Default::default()
     });

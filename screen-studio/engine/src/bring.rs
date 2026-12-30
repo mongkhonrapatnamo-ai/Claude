@@ -45,11 +45,19 @@ pub fn sort(path: &Path) -> Sort {
         [b'g', b'l', b'T', b'F', ..] => Sort::Model("glb"),
         [b'G', b'I', b'F', b'8', ..] => Sort::Film,
         [0x89, b'P', b'N', b'G', ..] => {
-            if has(b"acTL") { Sort::Film } else { Sort::Still("png") }
+            if has(b"acTL") {
+                Sort::Film
+            } else {
+                Sort::Still("png")
+            }
         }
         [0xFF, 0xD8, 0xFF, ..] => Sort::Still("jpg"),
         [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => {
-            if has(b"ANIM") || has(b"ANMF") { Sort::Film } else { Sort::Still("webp") }
+            if has(b"ANIM") || has(b"ANMF") {
+                Sort::Film
+            } else {
+                Sort::Still("webp")
+            }
         }
         [b'B', b'M', ..] if h.len() > 26 => Sort::Still("bmp"),
         [0x1A, 0x45, 0xDF, 0xA3, ..] => Sort::Clip("webm"),
@@ -64,7 +72,11 @@ pub fn sort(path: &Path) -> Sort {
         t => {
             let t = t.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(t);
             let first = t.iter().find(|c| !c.is_ascii_whitespace());
-            if first == Some(&b'{') && (has(b"\"asset\"") || has(b"\"scenes\"") || has(b"\"buffers\"") || has(b"\"accessors\"")) { Sort::Model("gltf") } else { Sort::Odd }
+            if first == Some(&b'{') && (has(b"\"asset\"") || has(b"\"scenes\"") || has(b"\"buffers\"") || has(b"\"accessors\"")) {
+                Sort::Model("gltf")
+            } else {
+                Sort::Odd
+            }
         }
     }
 }
@@ -175,13 +187,17 @@ fn fitting(w: f32, h: f32) -> Option<(f32, f32, &'static str)> {
 
 /// The same file as one more layer of an open design. Its files are copied there; the layer itself is for the caller to put in.
 pub fn layer(files: &Path, id: &str, page: (f32, f32), path: &Path, name: &str) -> Result<Got, String> {
+    layer_in(&store::dir(files, id), page, path, name)
+}
+/// `dir`: where the design lies, also one that is not in the library yet.
+pub fn layer_in(dir: &Path, page: (f32, f32), path: &Path, name: &str) -> Result<Got, String> {
     let kind = sort(path);
     match kind {
         Sort::Font => return font(path, name),
         Sort::Design => return Err("not_here".into()),
         _ => {}
     }
-    let a = store::dir(files, id).join("assets");
+    let a = dir.join("assets");
     std::fs::create_dir_all(&a).map_err(|e| e.to_string())?;
     let (mut l, _) = read(&a, path, kind)?;
     if !name.is_empty() {
@@ -258,7 +274,8 @@ fn read(assets: &Path, path: &Path, kind: Sort) -> Result<(Layer, Ink), String> 
             let n = format!("{}.{end}", free(assets, "c"));
             let to = assets.join(&n);
             // the sound is of no use here; if the clip can't be written without it, it is kept as it is
-            let good = clip::quiet(path, &to).is_ok() && clip::probe(&to).is_ok_and(|j| (j.w, j.h, j.turn) == (i.w, i.h, i.turn) && (j.ms - i.ms).abs() < i.ms / 10 + 200);
+            let good =
+                clip::quiet(path, &to).is_ok() && clip::probe(&to).is_ok_and(|j| (j.w, j.h, j.turn) == (i.w, i.h, i.turn) && (j.ms - i.ms).abs() < i.ms / 10 + 200);
             if !good {
                 copy(&n)?;
             }
@@ -480,9 +497,21 @@ mod tests {
         assert_eq!(store::load(&f, &id(design(&f, &z, "", screen))).unwrap().name, "Fish");
         // and what can't be read says so and leaves nothing behind
         let n = store::Lib::default().list(&f).len();
-        for (bytes, why) in [(&b"hello"[..], "bad_file"), (b"\x89PNG\r\n\x1a\nbroken", "bad_file"), (b"GIF89a", "bad_file"), (b"glTF\x02\0\0\0", "bad_file"), (b"PK\x03\x04", "bad_file"), (b"\0\0\0\x18ftypmp42", "bad_clip")] {
+        for (bytes, why) in [
+            (&b"hello"[..], "bad_file"),
+            (b"\x89PNG\r\n\x1a\nbroken", "bad_file"),
+            (b"GIF89a", "bad_file"),
+            (b"glTF\x02\0\0\0", "bad_file"),
+            (b"PK\x03\x04", "bad_file"),
+            (b"\0\0\0\x18ftypmp42", "bad_clip"),
+        ] {
             std::fs::write(&p, bytes).unwrap();
-            assert_eq!(design(&f, &p, "", screen).map_err(|e| if e.contains(' ') { "bad_file".into() } else { e }), Err(why.to_string()), "{:?}", String::from_utf8_lossy(bytes));
+            assert_eq!(
+                design(&f, &p, "", screen).map_err(|e| if e.contains(' ') { "bad_file".into() } else { e }),
+                Err(why.to_string()),
+                "{:?}",
+                String::from_utf8_lossy(bytes)
+            );
         }
         assert_eq!((store::Lib::default().list(&f).len(), std::fs::read_dir(f.join("library")).unwrap().count()), (n, n));
         std::fs::write(&p, b"\0\0\0\x18ftypheic\0\0\0\0").unwrap();

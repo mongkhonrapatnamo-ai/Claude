@@ -1,11 +1,21 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- The names of the parts below stay as they are: icons, wallpapers and widgets on a home screen are found again by them after an update. -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- asked for only when the user connects the calendar in the app; without it everything else works -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- opens the pages for alarms and timers of the clock app; no question is shown for it -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <queries>
         <!-- every app that can be opened: a widget can look like it and open it -->
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
         <!-- the older wallpaper app, whose library can be taken over, and the one that loads from links -->
         <package android:name="app.mewander.walls" /><package android:name="app.mewander.saver" />
+        <!-- what a tap on a widget can open -->
+        <intent><action android:name="android.intent.action.SHOW_ALARMS" /></intent><intent><action android:name="android.intent.action.SHOW_TIMERS" /></intent><intent><action android:name="android.intent.action.SET_TIMER" /></intent>
+        <intent><action android:name="android.media.action.STILL_IMAGE_CAMERA" /></intent><intent><action android:name="android.search.action.GLOBAL_SEARCH" /></intent><intent><action android:name="android.intent.action.WEB_SEARCH" /></intent>
+        <intent><action android:name="android.speech.action.WEB_SEARCH" /></intent><intent><action android:name="android.intent.action.VOICE_COMMAND" /></intent><intent><action android:name="android.intent.action.ASSIST" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.APP_CALENDAR" /></intent><intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.APP_CALCULATOR" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.APP_MUSIC" /></intent><intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.APP_BROWSER" /></intent>
     </queries>
     <application android:name="app.saltpaper.rust.SaltApp" android:label="@string/app" android:icon="@mipmap/ic_launcher" android:theme="@style/App" android:allowBackup="false" android:supportsRtl="false">
         <activity android:name="app.saltpaper.rust.MainActivity" android:exported="true" android:launchMode="singleTask" android:screenOrientation="portrait" android:windowSoftInputMode="adjustNothing"
@@ -63,6 +73,11 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_tall" />
         </receiver>
         <receiver android:name="app.saltpaper.shell.PinnedReceiver" android:exported="false" />
+        <receiver android:name="app.saltpaper.shell.TapReceiver" android:exported="false" />
+        <!-- switched on only while a widget needs it -->
+        <receiver android:name="app.saltpaper.shell.WakeReceiver" android:exported="false" android:enabled="false">
+            <intent-filter><action android:name="android.intent.action.TIME_SET" /><action android:name="android.intent.action.TIMEZONE_CHANGED" /><action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" /></intent-filter>
+        </receiver>
         <service android:name="app.saltpaper.shell.WidgetJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- only for files that the user sends to another app -->
         <provider android:name="app.saltpaper.shell.Out" android:authorities="${applicationId}.out" android:exported="false" android:grantUriPermissions="true" />

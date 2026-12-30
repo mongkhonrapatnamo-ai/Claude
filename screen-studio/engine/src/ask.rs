@@ -36,16 +36,27 @@ pub fn with_pics<R>(f: impl FnOnce(&mut HashMap<u32, Vec<Pic>>) -> R) -> R {
 
 type Card<'a> = &'a dyn Fn() -> Result<Arc<Gpu>, String>;
 
+/// How old the small picture of a scene may be: its light follows the day.
+const OLD: u64 = 10 * 60_000;
+
 /// The small picture of a design, made again when the design is newer.
 pub fn thumb(gpu: &Gpu, files: &Path, id: &str) -> Result<PathBuf, String> {
     let dir = store::dir(files, id);
     let (t, p) = (dir.join("thumb.png"), dir.join("project.json"));
-    if store::changed(&t) >= store::changed(&p) && t.is_file() {
+    let made = store::changed(&t);
+    let fresh = made >= store::changed(&p) && t.is_file();
+    if fresh && !dir.join("lives").exists() {
         return Ok(t);
     }
     let d = store::load(files, id)?;
+    let scene = d.scene().is_some();
+    if fresh && scene && store::now().saturating_sub(made) < OLD {
+        return Ok(t);
+    }
+    // a note for the next time, so that not every design has to be read for this
+    let _ = if scene { std::fs::write(dir.join("lives"), "") } else { std::fs::remove_file(dir.join("lives")) };
     let k = (360.0 / d.w).min(780.0 / d.h);
-    let f = live::Facts { thai: state::thai(), ..live::Facts::still() };
+    let f = live::Facts { thai: state::thai(), ..if scene { live::facts() } else { live::Facts::still() } };
     // clips often begin in the dark
     let ms = if d.layers.iter().any(|l| l.kind == "clip") { d.layers.iter().map(|l| l.len as i64).max().unwrap_or(0).min(8000) / 4 } else { d.dur as i64 / 5 };
     let pic = crate::page::picture(gpu, &dir, &d, ((d.w * k) as u32).max(1), ((d.h * k) as u32).max(1), ms, &f)?;
@@ -108,7 +119,10 @@ pub fn ask(card: Card, q: &Value) -> Result<Value, String> {
         }
         "colours" => {
             let id = Paper::wanted(f, q["locked"].as_bool().unwrap_or(false), live::facts().now.millis()).ok_or("nothing")?;
-            Ok(json!({"path": thumb(&*card()?, f, &id)?.to_string_lossy(), "id": id}))
+            let p = thumb(&*card()?, f, &id)?;
+            // the light in a scene is another one after a while
+            let again = if store::dir(f, &id).join("lives").exists() { OLD + 5000 } else { 0 };
+            Ok(json!({"path": p.to_string_lossy(), "id": id, "again": again}))
         }
         "widget" => {
             let o: widget::Order = serde_json::from_value(q.clone()).map_err(|e| e.to_string())?;

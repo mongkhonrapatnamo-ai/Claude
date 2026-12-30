@@ -74,7 +74,7 @@ const BAYER: [i32; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 fn mesh(x: i32, y: i32) -> f64 {
     BAYER[((y & 3) * 4 + (x & 3)) as usize] as f64 / 16.0 - 0.47
 }
-fn hash(x: i32, y: i32, k: i32) -> f64 {
+pub(crate) fn hash(x: i32, y: i32, k: i32) -> f64 {
     let h = x.wrapping_mul(374_761_393).wrapping_add(y.wrapping_mul(668_265_263)).wrapping_add(k.wrapping_mul(1_274_126_177)) as u32;
     let h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
     ((h ^ (h >> 16)) & 0xFFFF) as f64 / 65536.0

@@ -195,5 +195,12 @@ loose	This .gltf needs other files. Export it as one .glb file.	ไฟล์ .�
 no_shape	There is nothing to see in this model.	โม​เด​ลนี้ไม่​มี​รูป​ทรง​ให้​แสดง
 not_here	Open this file from the library.	ไฟล์นี้​ให้​เปิด​จาก​หน้า​คลัง
 other_kind	That is a different kind of file.	เป็นไฟ​ล์คนละ​ชนิด​กัน
-too_many	The library is full (200).	คลัง​เต็ม​แล้ว (200)
+too_many	The library is full (400). Delete something first.	คลัง​เต็ม​แล้ว (400)
 no_paper	This phone can't set live wallpapers.	เครื่อง​นี้​ตั้ง​วอลเปเปอร์มีชีวิต​ไม่​ได้
+weather	Weather	อากาศ
+by_season	By season	ตามฤดู
+fair	Clear	ฟ้าโปร่ง
+snow	Snow	หิมะ
+rain	Rain	ฝน
+blossom	Blossoms	ดอกไม้บาน
+scene_note	Its light and its moon follow the real time.	แสง​และ​พระ​จันทร์​ใน​ภาพ​เปลี่ยน​ตาม​เวลา​จริง

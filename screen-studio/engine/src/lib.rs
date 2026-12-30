@@ -17,6 +17,7 @@ pub mod page;
 pub mod pages;
 pub mod paper;
 pub mod raster;
+pub mod scene;
 pub mod setup;
 pub mod sheets;
 pub mod state;

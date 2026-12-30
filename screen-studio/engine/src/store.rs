@@ -11,16 +11,18 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-/// The designs that are there from the beginning, newest first.
-const FIRST: [(&str, &str); 8] = [
-    ("calm", include_str!("../samples/calm.json")),
-    ("clock", include_str!("../samples/clock.json")),
-    ("coral", include_str!("../samples/coral.json")),
-    ("deep", include_str!("../samples/deep.json")),
-    ("night", include_str!("../samples/night.json")),
-    ("sea", include_str!("../samples/sea.json")),
-    ("sway", include_str!("../samples/sway.json")),
-    ("swim", include_str!("../samples/swim.json")),
+/// The designs that are there from the beginning, newest first, and since which [VERSION].
+const FIRST: [(&str, &str, u32); 10] = [
+    ("town", include_str!("../samples/town.json"), 3),
+    ("winter", include_str!("../samples/winter.json"), 3),
+    ("calm", include_str!("../samples/calm.json"), 1),
+    ("clock", include_str!("../samples/clock.json"), 1),
+    ("coral", include_str!("../samples/coral.json"), 1),
+    ("deep", include_str!("../samples/deep.json"), 1),
+    ("night", include_str!("../samples/night.json"), 1),
+    ("sea", include_str!("../samples/sea.json"), 1),
+    ("sway", include_str!("../samples/sway.json"), 1),
+    ("swim", include_str!("../samples/swim.json"), 1),
 ];
 static SHARK: &[u8] = include_bytes!("../models/shark.glb");
 
@@ -37,6 +39,9 @@ pub fn has(files: &Path, id: &str) -> bool {
 /// When a file was written, in milliseconds.
 pub fn changed(p: &Path) -> u64 {
     std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64)
+}
+pub fn now() -> u64 {
+    since() as u64
 }
 fn since() -> u128 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis())
@@ -66,12 +71,20 @@ fn write(dir: &Path, text: &str) -> Result<(), String> {
     let t = dir.join("project.tmp");
     std::fs::create_dir_all(dir.join("assets")).and_then(|_| std::fs::write(&t, text)).and_then(|_| std::fs::rename(&t, dir.join("project.json"))).map_err(|e| e.to_string())
 }
+/// So many designs fit into the library.
+pub const MOST: usize = 400;
+pub fn room(files: &Path) -> Result<(), String> {
+    let n = std::fs::read_dir(files.join("library")).map_or(0, |d| d.count());
+    if n < MOST { Ok(()) } else { Err("too_many".into()) }
+}
 pub fn create(files: &Path, d: &Doc) -> Result<String, String> {
+    room(files)?;
     let id = new_id();
     save(files, &id, d)?;
     Ok(id)
 }
 pub fn copy(files: &Path, id: &str) -> Result<String, String> {
+    room(files)?;
     let mut d = load(files, id)?;
     let n = new_id();
     let (a, b) = (dir(files, id).join("assets"), dir(files, &n).join("assets"));
@@ -118,8 +131,8 @@ pub fn begin(files: &Path, had: u32) {
     if !first && had >= VERSION {
         return;
     }
-    for (n, (id, text)) in FIRST.iter().enumerate() {
-        if first && write(&dir(files, id), text).is_ok() {
+    for (n, (id, text, since)) in FIRST.iter().enumerate() {
+        if (first || had < *since && !has(files, id)) && write(&dir(files, id), text).is_ok() {
             if text.contains("shark.glb") {
                 let _ = shark(files, id);
             }
@@ -129,7 +142,7 @@ pub fn begin(files: &Path, had: u32) {
     }
 }
 /// Goes up when there are new designs in [begin].
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 // ------------------------------------------------------------------------------------------------ pages of a size
 
@@ -197,7 +210,9 @@ pub struct Item {
     pub clip: i32,
     /// a GIF or something like it
     pub film: bool,
-    pub scene: bool,
+    /// the drawn scene in it, and its weather
+    pub scene: String,
+    pub weather: String,
     pub changed: u64,
 }
 impl Item {
@@ -209,7 +224,8 @@ impl Item {
             shot: d.from == "shot" && d.layers.len() == 1,
             clip: d.layers.iter().filter(|l| l.kind == "clip").map(|l| if l.to > l.from { l.to - l.from } else { l.len }).max().unwrap_or(0),
             film: d.layers.iter().any(|l| l.frames.len() > 1),
-            scene: d.layers.iter().any(|l| l.kind == "scene"),
+            scene: d.scene().map(|l| l.shape.clone()).unwrap_or_default(),
+            weather: d.scene().map(|l| l.d.clone()).unwrap_or_default(),
             name: d.name,
             kind: d.kind,
             w: d.w,
@@ -276,6 +292,7 @@ pub fn unpack(files: &Path, from: &Path) -> Result<String, String> {
     if !all.iter().any(|e| e.name == "project.json") {
         return Err("bad_file".into());
     }
+    room(files)?;
     let id = new_id();
     let d = dir(files, &id);
     let mut left = 400u64 << 20;

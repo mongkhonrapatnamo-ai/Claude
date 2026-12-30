@@ -125,9 +125,12 @@ class PaperService : WallpaperService() {
 
         // the phone colours its own buttons and clock after the wallpaper
         @Volatile private var tones: WallpaperColors? = null; private var toned = ""
+        private val toneLater = Runnable { tone() }
         private fun tone() = Phone.later {
             val a = Native.slip("colours", "locked" to lockedNow()); val f = java.io.File(a.getString("path")); val key = "${f.path} ${f.lastModified()}"
             if (key != toned) BitmapFactory.decodeFile(f.path)?.let { b -> tones = WallpaperColors.fromBitmap(b); b.recycle(); toned = key; main.post { notifyColorsChanged() } }
+            // a drawn scene gets other light in the course of the day
+            val again = a.optLong("again"); main.removeCallbacks(toneLater); if (again > 0) main.postDelayed(toneLater, again)
         }
         private fun lockedNow(): Boolean { val flags = if (Build.VERSION.SDK_INT >= 34) wallpaperFlags else 0; return flags == WallpaperManager.FLAG_LOCK || flags != WallpaperManager.FLAG_SYSTEM && !isPreview && Phone.locked(this@PaperService) }
         override fun onComputeColors(): WallpaperColors? = tones

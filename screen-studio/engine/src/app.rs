@@ -565,6 +565,19 @@ impl App {
             state::touch();
         }
     }
+    /// The weather in a drawn scene; "" = as the season has it.
+    pub(crate) fn weather(&mut self, id: &str, w: &str) {
+        let Ok(mut d) = store::load(&self.files, id) else { return };
+        for l in d.layers.iter_mut().filter(|l| l.kind == "scene") {
+            l.d = w.into();
+        }
+        if store::save(&self.files, id, &d).is_err() {
+            return self.tell("no_room");
+        }
+        state::touch();
+        self.look();
+        self.cmd(json!({"do": "saved", "id": id}));
+    }
     pub fn delete(&mut self, ids: &[String]) {
         let now = self.clock();
         let rest: Vec<String> = self.items.iter().filter(|i| i.kind == "paper" && !ids.contains(&i.id)).map(|i| i.id.clone()).collect();
@@ -601,7 +614,7 @@ impl App {
                 state::touch();
                 Did::Tell("copied")
             }
-            Err(_) => Did::Tell("no_room"),
+            Err(e) => Did::Tell(if e == "too_many" { "too_many" } else { "no_room" }),
         });
     }
     /// A picture of the design in the phone's gallery.
@@ -645,7 +658,7 @@ impl App {
                 self.look();
                 self.open(&id);
             }
-            Err(_) => self.tell("no_room"),
+            Err(e) => self.tell(if e == "too_many" { "too_many" } else { "no_room" }),
         }
     }
 
@@ -869,11 +882,17 @@ impl App {
         let mut enc = self.gpu.device.create_command_encoder(&Default::default());
         let facts = live::facts();
         let mut busy = false;
+        // a scene has a new picture ten times a second
+        let mut soon = f64::INFINITY;
         for s in self.shows.values_mut() {
             if s.want {
                 s.want = false;
                 s.seen = now;
-                busy |= s.doc.moves();
+                match s.doc.pace() {
+                    Some(0) => busy = true,
+                    Some(p) => soon = soon.min(p as f64 / 1000.0),
+                    None => {}
+                }
                 let ms = ((now - s.from) * 1000.0) as i64;
                 let eye = Eye::cover(&s.doc, s.tex.w as f32, s.tex.h as f32);
                 let f = live::Facts { sample: s.doc.kind != "paper", ..facts.clone() };
@@ -915,7 +934,7 @@ impl App {
             self.render.free_texture(id);
         }
         full.textures_delta.clear();
-        let mut wait = full.viewport_output.get(&egui::ViewportId::ROOT).map_or(f64::INFINITY, |v| v.repaint_delay.as_secs_f64());
+        let mut wait = full.viewport_output.get(&egui::ViewportId::ROOT).map_or(f64::INFINITY, |v| v.repaint_delay.as_secs_f64()).min(soon);
         if busy || !self.events.is_empty() {
             return 0.0;
         }

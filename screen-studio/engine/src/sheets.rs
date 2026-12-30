@@ -191,6 +191,18 @@ impl App {
             self.sheets.clear();
             return self.pin(&i.id);
         }
+        if i.scene == "town" {
+            ui.add_space(18.0);
+            self.kit.say(ui, self.kit.w("weather"), 15.0, 600, INK);
+            ui.add_space(8.0);
+            let all = [("", "by_season"), ("clear", "fair"), ("snow", "snow"), ("rain", "rain"), ("blossom", "blossom")].map(|(k, w)| (k, self.kit.w(w)));
+            if let Some(w) = self.kit.choices(ui, &all, &i.weather) {
+                self.weather(&i.id, &w);
+            }
+            ui.add_space(8.0);
+            self.kit.say(ui, self.kit.w("scene_note"), 13.5, 400, SOFT);
+            ui.add_space(6.0);
+        }
         ui.add_space(8.0);
         let turning = self.st.set.iter().any(|o| o.id == i.id);
         let rows = [

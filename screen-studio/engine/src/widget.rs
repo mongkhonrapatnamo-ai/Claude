@@ -189,7 +189,11 @@ impl Maker<'_> {
 /// Everything the phone needs to show the widget, and the pictures for it.
 pub fn plan(gpu: &Gpu, files: &Path, o: &Order, facts: &Facts) -> Result<(Value, Vec<Pic>), String> {
     let (project, w) = design(files, o.id, &o.kind).ok_or("no design")?;
-    let doc = store::load(files, &project)?;
+    let mut doc = store::load(files, &project)?;
+    // a drawn scene stands still in a widget; its light is new whenever the widget is
+    for l in doc.layers.iter_mut().filter(|l| l.kind == "scene") {
+        l.speed = 0.0;
+    }
     let icon = o.kind == "icon" || !w.app.is_empty();
     let sizes: Vec<(f32, f32)> = o.sizes.iter().map(|s| (s.0.clamp(20.0, 2000.0), s.1.clamp(20.0, 2000.0))).take(4).collect();
     if sizes.is_empty() {

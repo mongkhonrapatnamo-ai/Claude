@@ -72,7 +72,8 @@ pub struct Paper {
 
 /// How long until the design can look different by itself; None = it stands still.
 pub fn wait(d: &Doc, f: &Facts, saver: bool) -> Option<i64> {
-    if d.moves() && !saver {
+    let pace = if saver { None } else { d.pace() };
+    if pace.is_some_and(|p| p <= STEP) {
         return Some(STEP);
     }
     let mut n: Option<i64> = None;
@@ -81,6 +82,9 @@ pub fn wait(d: &Doc, f: &Facts, saver: bool) -> Option<i64> {
         let t = if every <= STEP { STEP } else { every - f.now.millis().rem_euclid(every) + 4 };
         n = Some(n.map_or(t, |o: i64| o.min(t)));
     };
+    if let Some(p) = pace {
+        soon(p);
+    }
     for l in d.layers.iter().filter(|l| l.lives()) {
         if !l.live.is_empty() && l.kind != "month" {
             soon(live::next(&l.live));

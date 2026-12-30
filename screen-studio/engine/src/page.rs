@@ -7,6 +7,7 @@ use crate::{
     live::{self, Facts},
     model,
     raster::{self, Pic},
+    scene::{Moment, NAMES, Scene},
 };
 use std::{
     borrow::Cow,
@@ -75,7 +76,16 @@ enum Kept {
     },
     Solid(Box<model::Shot>),
     Clip(Box<Play>),
+    Scene(Box<Show>),
     Broken(u64),
+}
+
+/// A drawn scene; the first time it is painted on another thread.
+struct Show {
+    name: String,
+    run: Option<Scene>,
+    soon: Option<mpsc::Receiver<Option<Scene>>>,
+    tex: Option<Tex>,
 }
 
 /// A clip that plays; without `run` its last picture stands still.
@@ -307,6 +317,7 @@ impl Stage {
             || self.kept.values().any(|k| match k {
             Kept::Soon { .. } => true,
             Kept::Clip(p) => p.video.is_none() && p.run.as_ref().is_some_and(|r| r.error().is_none()),
+            Kept::Scene(p) => p.soon.is_some() && p.tex.is_none(),
             _ => false,
         })
     }
@@ -350,6 +361,48 @@ impl Stage {
         }
         gpu.feed(enc, p.video.as_mut().unwrap(), &f);
         run.give_back(f);
+    }
+
+    fn scene(&mut self, gpu: &Gpu, l: &Layer, scale: f32, facts: &Facts) {
+        let mut m = Moment::new(facts, &l.d);
+        if l.speed == 0.0 {
+            m.time = 30.0;
+        }
+        if !matches!(self.kept.get(&l.id), Some(Kept::Scene(p)) if p.name == l.shape) {
+            self.kept.insert(l.id, Kept::Scene(Box::new(Show { name: l.shape.clone(), run: None, soon: None, tex: None })));
+        }
+        let Some(Kept::Scene(p)) = self.kept.get_mut(&l.id) else { return };
+        if let Some(r) = &p.soon {
+            match r.try_recv() {
+                Ok(s) => (p.run, p.soon, p.tex) = (s, None, None),
+                Err(mpsc::TryRecvError::Empty) => {}
+                Err(_) => p.soon = None,
+            }
+        }
+        if p.soon.is_none() && p.run.as_ref().is_none_or(|s| !s.fits(&l.shape, l.w, l.h)) {
+            if !NAMES.contains(&l.shape.as_str()) {
+                return;
+            }
+            let (name, w, h) = (l.shape.clone(), l.w, l.h);
+            if self.lazy {
+                let (tx, rx) = mpsc::channel();
+                p.soon = Some(rx);
+                std::thread::spawn(move || {
+                    let _ = tx.send(Scene::new(&name, w, h, m));
+                });
+            } else {
+                (p.run, p.tex) = (Scene::new(&name, w, h, m), None);
+            }
+        }
+        let Some(s) = &mut p.run else { return };
+        if s.step(m) || p.tex.is_none() {
+            let pic = s.pic();
+            match &p.tex {
+                Some(t) => gpu.patch(t, &pic, 0, 0),
+                // its blocks keep their edges, unless they are smaller than the dots of the screen
+                None => p.tex = Some(if scale * l.w * l.sx.abs() / pic.w as f32 > 1.4 { gpu.tex_sharp(&pic) } else { gpu.tex(&pic) }),
+            }
+        }
     }
 
     fn films(&mut self, gpu: &Gpu, l: &Layer, s: u64, scale: f32) {
@@ -496,6 +549,7 @@ impl Stage {
             Kept::Soon { old, .. } => old.as_ref().and_then(|o| o.get(n)),
             Kept::Solid(s) => Some(&s.out),
             Kept::Clip(p) => p.video.as_ref().map(|v| &v.out),
+            Kept::Scene(p) => p.tex.as_ref(),
             Kept::Broken(_) => None,
         }
     }
@@ -537,10 +591,13 @@ impl Stage {
             let words: Cow<str> = if l.live.is_empty() || l.kind == "month" { l.text.as_str().into() } else { live::words(&l.live, facts).into() };
             if l.kind == "clip" {
                 self.clip(gpu, enc, l, eye.scale, ms);
+            } else if l.kind == "scene" {
+                self.scene(gpu, l, eye.scale, facts);
             } else {
                 self.prepare(gpu, l, &words, eye.scale, at, facts);
             }
             let px = eye.scale * (p.sx.abs() * p.sy.abs()).sqrt();
+            let mut part = None;
             let (pad, i, edge) = match self.kept.get_mut(&l.id) {
                 Some(Kept::Still { pad, .. }) => (*pad, 0, -1.0),
                 Some(Kept::Film { tex, pad, .. }) => (*pad, l.frame(ms).min(tex.len() - 1), if *pad > 0.0 { -1.0 } else { l.round * px }),
@@ -550,13 +607,19 @@ impl Stage {
                     (0.0, 0, l.round * px)
                 }
                 Some(Kept::Clip(p)) if p.video.is_some() => (0.0, 0, l.round * px),
+                Some(Kept::Scene(p)) if p.tex.is_some() => {
+                    part = p.run.as_ref().map(Scene::part);
+                    (0.0, 0, l.round * px)
+                }
                 _ => continue,
             };
             // the turning point stays where it is when the picture has room around it
             let (w, h) = (l.w + pad * 2.0, l.h + pad * 2.0);
             let q = Place { ax: (p.ax * l.w + pad) / w, ay: (p.ay * l.h + pad) / h, ..p };
             let mut q = quad(&q, w, h, &eye, tw, th, edge);
-            if l.crop.is_some()
+            if let Some((t, b)) = part {
+                q.cut([0.0, t, 1.0, b]);
+            } else if l.crop.is_some()
                 && pad == 0.0
                 && let Some(t) = self.tex(l.id, i)
             {

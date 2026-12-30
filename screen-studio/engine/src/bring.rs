@@ -108,11 +108,12 @@ pub fn title(file: &str) -> String {
 pub fn design(files: &Path, path: &Path, name: &str, screen: (f32, f32)) -> Result<Got, String> {
     let kind = sort(path);
     if kind == Sort::Design {
-        return store::unpack(files, path).map(Got::Design).map_err(|_| "bad_file".into());
+        return store::unpack(files, path).map(Got::Design).map_err(|e| if e == "too_many" { e } else { "bad_file".into() });
     }
     if kind == Sort::Font {
         return font(path, name);
     }
+    store::room(files)?;
     let id = store::new_id();
     let dir = store::dir(files, &id);
     let r = (|| {

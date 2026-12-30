@@ -912,6 +912,14 @@ impl Doc {
     pub fn moves(&self) -> bool {
         self.layers.iter().any(Layer::moves)
     }
+    /// How long a picture of it stands at most, in ms: 0 = it always moves, None = it stands still.
+    pub fn pace(&self) -> Option<i64> {
+        self.layers.iter().filter(|l| l.moves()).map(|l| if l.kind == "scene" { 100 } else { 0 }).min()
+    }
+    /// The drawn scene in it, if there is one.
+    pub fn scene(&self) -> Option<&Layer> {
+        self.layers.iter().find(|l| l.on && l.kind == "scene")
+    }
     pub fn lives(&self) -> bool {
         self.layers.iter().any(Layer::lives)
     }

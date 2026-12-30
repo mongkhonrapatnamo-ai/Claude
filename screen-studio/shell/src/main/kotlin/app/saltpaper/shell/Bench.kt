@@ -10,6 +10,7 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Debug
@@ -24,13 +25,14 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
+import android.view.Gravity
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.TextView
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -170,7 +172,8 @@ class BenchActivity : Activity() {
         window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId; screenBrightness = 0.5f }
         val period = 1e9 / best.refreshRate
         if (scene == "prepare") {
-            val v = View(this); setContentView(v)
+            // it can take a few seconds the first time: the referee sends along, in its own language, what is going on
+            val v = TextView(this).apply { text = intent.getStringExtra("text"); textSize = 16f; setTextColor(0xFF58626F.toInt()); gravity = Gravity.CENTER; typeface = Typeface.createFromAsset(assets, "font/Anuphan-500.ttf"); val p = (32 * resources.displayMetrics.density).toInt(); setPadding(p, p, p, p) }; setContentView(v)
             // when the scenes are there: how many pictures a second does the screen really show now?
             thread { val r = runCatching { Scenes.make(this) }; main.post { var n = -20; var from = 0L
                 Choreographer.getInstance().postFrameCallback(object : Choreographer.FrameCallback { override fun doFrame(t: Long) {

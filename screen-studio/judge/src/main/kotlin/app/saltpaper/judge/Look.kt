@@ -78,7 +78,7 @@ class ResultView(c: Context, private val look: Look, private val o: JSONObject) 
 
         y += dp(26); text(c, Words["more"], side, y, 18, 600, INK); y += dp(10)
         pair(c, w, Words["cpu"], Words["cpu_u"], v.cpu(), 1.0, false); pair(c, w, Words["start"], Words["ms"], v.start(), 20.0, false); pair(c, w, Words["open"], Words["ms"], v.open(), 20.0, false); pair(c, w, Words["size"], "MB", Two(o.optDouble("sizeK"), o.optDouble("sizeR")), 0.5, false)
-        y += dp(12); words(c, Words["tomorrow"], side, full, 13, 400, SOFT); y += dp(10)
+        y += dp(12); if (o.has("hz")) { words(c, Words["slowly"].format(o.optInt("hz"), o.optInt("best")), side, full, 13, 400, SOFT); y += dp(10) }; words(c, Words["tomorrow"], side, full, 13, 400, SOFT); y += dp(10)
         val kind = Words[if (o.optBoolean("full")) "k_full" else "k_quick"]; words(c, "${o.optString("phone")} · ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, if (Words.thai) Locale.forLanguageTag("th-TH-u-ca-gregory") else Locale.UK).format(Date(o.optLong("at")))} · $kind · ${Words["runs"].format(v.runs.length())}", side, full, 12, 400, SOFT); y += dp(14); return y
     }
 }

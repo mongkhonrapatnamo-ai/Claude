@@ -127,10 +127,14 @@ impl Phone {
     /// Moves the lower part of the page until something with this name can be pressed there.
     #[track_caller]
     fn reach(&mut self, name: &str) {
+        let mut last = None;
         for by in [-150.0; 12].into_iter().chain([150.0; 24]) {
-            if self.find(name).is_some_and(|q| q.1 < 750.0) {
+            let at = self.find(name);
+            // the last thing of a page stays at its lower end
+            if at.is_some_and(|q| q.1 < 750.0 || (q.1 < 860.0 && at == last)) {
                 return self.press(name);
             }
+            last = at;
             self.drag((200.0, 580.0), (200.0, 580.0 + by), 6);
             self.now += 2.0;
             self.settle();

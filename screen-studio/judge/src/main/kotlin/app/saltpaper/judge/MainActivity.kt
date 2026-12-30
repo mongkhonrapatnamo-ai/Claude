@@ -39,7 +39,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
 import org.json.JSONArray
 import org.json.JSONObject
@@ -189,7 +188,9 @@ class MainActivity : Activity() {
     // -------------------------------------------------------------------------------------------- result
 
     private fun result(o: JSONObject) { page = { result(o) }; show(Words["result"]) { setPadding(0, paddingTop, 0, paddingBottom); getChildAt(0).setPadding(look.dp(20), 0, look.dp(20), 0); val v = ResultView(this@MainActivity, look, o); put(v, look.dp(10)); val side = look.dp(20)
-        val low = look.column().apply { setPadding(side, 0, side, 0) }; low.put(look.pill(Words["share"], true) { share(v) }, look.dp(14), look.dp(48)); low.put(look.pill(Words["copy"], false) { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Saltpaper", o.toString())); if (Build.VERSION.SDK_INT < 33) Toast.makeText(this@MainActivity, Words["copied"], Toast.LENGTH_SHORT).show() }, look.dp(10), look.dp(48)); put(low) }; still = true }
+        val low = look.column().apply { setPadding(side, 0, side, 0) }; low.put(look.pill(Words["share"], true) { share(v) }, look.dp(14), look.dp(48)); val copy = look.pill(Words["copy"], false) {}
+        copy.setOnClickListener { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Saltpaper", o.toString())); copy.text = Words["copied"]; copy.postDelayed({ copy.text = Words["copy"] }, 2000) }
+        low.put(copy, look.dp(10), look.dp(48)); put(low) }; still = true }
 
     private fun share(v: View) {
         val b = Bitmap.createBitmap(v.width, v.height + look.dp(28), Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(-1); c.translate(0f, look.dp(14).toFloat()); v.draw(c); val r = contentResolver

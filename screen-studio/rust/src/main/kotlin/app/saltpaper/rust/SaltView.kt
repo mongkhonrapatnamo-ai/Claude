@@ -76,6 +76,6 @@ class SaltView(c: Context, private val said: ((JSONObject) -> Unit)? = null, pri
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> put(e.actionIndex, 2, e.getX(e.actionIndex), e.getY(e.actionIndex))
             MotionEvent.ACTION_CANCEL -> for (i in 0 until e.pointerCount) put(i, 3, e.getX(i), e.getY(i))
         }
-        hand.post { if (app != 0L) for (t in all) Native.appTouch(app, t[0].toInt(), t[1].toInt(), t[2], t[3]) }; ask(); return true
+        val held = (e.eventTime - e.downTime).toInt(); hand.post { if (app != 0L) for (t in all) Native.appTouch(app, t[0].toInt(), t[1].toInt(), held, t[2], t[3]) }; ask(); return true
     }
 }

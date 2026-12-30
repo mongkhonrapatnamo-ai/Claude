@@ -44,7 +44,7 @@ pub fn style(ctx: &egui::Context) {
         s.spacing.item_spacing = Vec2::ZERO; s.spacing.interact_size = vec2(1.0, 1.0); s.visuals = egui::Visuals::light(); s.visuals.panel_fill = WHITE; s.interaction.selectable_labels = false;
         s.animation_time = 0.18;
     });
-    ctx.options_mut(|o| { o.input_options.max_click_dist = 10.0; o.input_options.max_click_duration = 0.7; });
+    ctx.options_mut(|o| { o.input_options.max_click_dist = 10.0; o.input_options.max_click_duration = f64::INFINITY; });
 }
 
 impl Kit {

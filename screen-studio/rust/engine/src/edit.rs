@@ -17,8 +17,10 @@ struct Brushing { layer: u32, base: raster::Pic, scale: f32, pad: f32, line: Lin
 pub struct Editor {
     pub id: String, doc: Doc, stage: Stage, sel: Option<u32>, animate: bool, tool: Tool, tab: String, t: i32, play: Option<f64>,
     undo: Vec<String>, redo: Vec<String>, saved: String, dirty: bool, zoom: f32, pan: Vec2, ink: Ink, width: f32, rub: f32,
-    grab: Grab, down: Option<(Pos2, f64)>, brush: Option<Brushing>, canvas: Option<Tex>, pub tid: Option<egui::TextureId>, want: Option<(Eye, [u32; 4])>, now: f64,
-    list: bool, mat: String, part: String, typing: Option<Option<u32>>, snap: (bool, bool), diamond: Option<(u32, i32, i32)>,
+    grab: Grab, down: Option<Pos2>, brush: Option<Brushing>, canvas: Option<Tex>, pub tid: Option<egui::TextureId>, want: Option<(Eye, [u32; 4])>, now: f64,
+    list: bool, mat: String, part: String, typing: Option<Option<u32>>, snap: (bool, bool),
+    /// the keyframe under the finger: its layer, its time now and at first, and where the finger came down
+    diamond: Option<(u32, i32, i32, f32)>,
 }
 
 fn text_box(l: &mut Layer) { let t = if l.live.is_empty() { l.text.clone() } else { raster::live_text(&l.live, &[2026, 12, 30, 3, 20, 48]) }; (l.w, l.h) = raster::text_size(&t, l.size, l.weight); }
@@ -26,6 +28,15 @@ fn text_box(l: &mut Layer) { let t = if l.live.is_empty() { l.text.clone() } els
 /// A point of the page as seen from a layer's own middle.
 fn into(p: &Place, q: Pos2) -> Vec2 { let (s, c) = (-p.r).to_radians().sin_cos(); let d = q - pos2(p.x, p.y); vec2((d.x * c - d.y * s) / p.sx, (d.x * s + d.y * c) / p.sy) }
 fn out_of(p: &Place, v: Vec2) -> Pos2 { let (s, c) = p.r.to_radians().sin_cos(); let v = vec2(v.x * p.sx, v.y * p.sy); pos2(p.x + v.x * c - v.y * s, p.y + v.x * s + v.y * c) }
+
+/// Where the finger came down, when that was since the last picture.
+fn came_down(ui: &Ui, f: Pos2) -> Pos2 { ui.input(|i| i.pointer.press_origin()).unwrap_or(f) }
+/// The finger's way since the last picture, from where it came down to where it was lifted, so that a quick line loses nothing at its ends.
+fn path(ui: &Ui) -> Vec<Pos2> {
+    use egui::Event as E;
+    ui.input(|i| { let from = i.events.iter().position(|e| matches!(e, E::PointerButton { pressed: true, .. })).map_or(0, |n| n + 1); let mut way = vec![];
+        for e in &i.events[from..] { match e { E::PointerMoved(p) => way.push(*p), E::PointerButton { pos, .. } => { way.push(*pos); break; } _ => {} } } way })
+}
 
 impl Editor {
     pub fn open(files: &Path, id: &str) -> Result<Editor, String> {
@@ -47,6 +58,8 @@ impl Editor {
         if std::fs::write(&t, &self.saved).is_ok() { let _ = std::fs::rename(&t, d.join("project.json")); }
     }
 
+    /// The phone took the finger away in the middle of something: what it did so far stays.
+    pub fn lost(&mut self) { if let Grab::Brush = std::mem::replace(&mut self.grab, Grab::None) { self.end(); } self.down = None; self.diamond = None; self.snap = (false, false); self.commit(); }
     fn commit(&mut self) { let now = self.doc.text(); if now != self.saved { self.undo.push(std::mem::replace(&mut self.saved, now)); if self.undo.len() > 60 { self.undo.remove(0); } self.redo.clear(); self.dirty = true; } }
     fn step(&mut self, back: bool) {
         self.commit(); let Some(t) = (if back { self.undo.pop() } else { self.redo.pop() }) else { return }; let old = std::mem::replace(&mut self.saved, t); if back { self.redo.push(old) } else { self.undo.push(old) }
@@ -105,7 +118,7 @@ impl Editor {
         }
         let Some(f) = a.interact_pointer_pos().or(ui.input(|i| i.pointer.latest_pos())) else { return };
         if a.drag_started() {
-            self.down = Some((f, self.now)); let q = at(f); let slop = 10.0 / s;
+            let f = came_down(ui, f); self.down = Some(f); let q = at(f); let slop = 10.0 / s;
             self.grab = match self.tool {
                 Tool::Brush | Tool::Rub => { self.begin(app, q, eye.scale); Grab::Brush }
                 _ => {
@@ -120,19 +133,21 @@ impl Editor {
                     }
                 }
             };
-        } else if a.dragged() {
+        }
+        let over = a.drag_stopped(); let tap = over && self.down.take().is_some_and(|p| p.distance(f) < 9.0) && app.held < 500;
+        if a.dragged() || (over && (!tap || matches!(self.grab, Grab::Brush))) {
             match self.grab.clone() {
-                Grab::Brush => { let pts: Vec<Pos2> = ui.input(|i| i.events.iter().filter_map(|e| if let egui::Event::PointerMoved(p) = e { Some(*p) } else { None }).collect()); for q in pts { self.more(&app.gpu, at(q)); } }
+                Grab::Brush => for q in path(ui) { self.more(&app.gpu, at(q)); },
                 Grab::Move { at: o, x, y } => { let d = (f - o) / s; if (f - o).length() > 5.0 { let (mut nx, mut ny) = (x + d.x, y + d.y); let near = 6.0 / s; self.snap = ((nx - self.doc.w / 2.0).abs() < near, (ny - self.doc.h / 2.0).abs() < near); if self.snap.0 { nx = self.doc.w / 2.0; } if self.snap.1 { ny = self.doc.h / 2.0; } self.set("x", nx); self.set("y", ny); } }
                 Grab::Size { d, sx, sy } => if let Some((_, _, mid)) = handles { let g = (f.distance(mid) / d).max(0.02); self.set("sx", (sx * g).clamp(-20.0, 20.0)); self.set("sy", (sy * g).clamp(-20.0, 20.0)); },
                 Grab::Turn { a, r } => if let Some((_, _, mid)) = handles { let mut d = ((f - mid).angle() - a).to_degrees(); let old = self.layer().map_or(0.0, |l| l.val("r", here)); while r + d - old > 180.0 { d -= 360.0; } while r + d - old < -180.0 { d += 360.0; } let mut n = r + d; let q = (n / 45.0).round() * 45.0; if (n - q).abs() < 3.0 { n = q; } self.set("r", n); },
-                Grab::Orbit { at: o, yaw, pitch } => { let d = f - o; if self.tab == "light" { self.orbit_light(o, f); } else { self.set("yaw", yaw - d.x * 0.45); self.set("pitch", (pitch + d.y * 0.4).clamp(-89.0, 89.0)); } }
+                Grab::Orbit { at: o, yaw, pitch } => { let d = f - o; if self.tab == "light" { self.orbit_light(o, f); } else if d.length() > 3.0 { self.set("yaw", yaw - d.x * 0.45); self.set("pitch", (pitch + d.y * 0.4).clamp(-89.0, 89.0)); } }
                 Grab::Pan { at: o, pan } => if (f - o).length() > 5.0 && self.zoom > 1.0 { self.pan = pan + (f - o); },
                 Grab::None | Grab::Rest => {}
             }
         }
-        if a.drag_stopped() {
-            let tap = self.down.take().is_some_and(|(p, t)| p.distance(f) < 9.0 && self.now - t < 0.5); let g = std::mem::replace(&mut self.grab, Grab::None); self.snap = (false, false);
+        if over {
+            let g = std::mem::replace(&mut self.grab, Grab::None); self.snap = (false, false);
             if let Grab::Brush = g { self.end(); } else if tap && !matches!(g, Grab::Rest | Grab::Size { .. } | Grab::Turn { .. }) {
                 let q = at(f); let slop = 8.0 / s; let all: Vec<u32> = self.doc.layers.iter().rev().filter(|l| { let p = l.place(here); let d = into(&p, q); l.on && p.sx != 0.0 && p.sy != 0.0 && d.x.abs() <= l.w / 2.0 + slop && d.y.abs() <= l.h / 2.0 + slop }).map(|l| l.id).collect();
                 // tapping the same spot again reaches the next layer below
@@ -295,9 +310,10 @@ impl Editor {
         }); });
         if let Some(i) = pick { self.sel = Some(i); }
         let track = Rect::from_min_max(pos2(x0 - 10.0, ry - 10.0), pos2(x1 + 10.0, r.max.y)); let a = ui.interact(track, id("track"), Sense::drag());
-        if let Some(f) = a.interact_pointer_pos() { let t = (((f.x - x0) / (x1 - x0) * dur / 50.0).round() * 50.0).clamp(0.0, dur) as i32;
-            if a.drag_started() { self.play = None; self.diamond = spots.iter().filter(|s| s.2.distance(f) < 15.0 && body.contains(f)).min_by(|a, b| a.2.distance(f).total_cmp(&b.2.distance(f))).map(|s| (s.0, s.1, s.1)); if let Some((i, m, _)) = self.diamond { self.sel = Some(i); self.t = m; } else { self.t = t; } }
-            else if a.dragged() { if let Some((i, m, _)) = self.diamond { if let Some(l) = self.doc.layers.iter_mut().find(|l| l.id == i) && t != m && !l.moments().contains(&t) { l.move_moment(m, t); self.diamond = Some((i, t, t)); self.t = t; } } else { self.t = t; } } }
+        if let Some(f) = a.interact_pointer_pos() { let time = |x: f32| (((x - x0) / (x1 - x0) * dur / 50.0).round() * 50.0).clamp(0.0, dur) as i32;
+            if a.drag_started() { let o = came_down(ui, f); self.play = None; self.diamond = spots.iter().filter(|s| s.2.distance(o) < 15.0 && body.contains(o)).min_by(|a, b| a.2.distance(o).total_cmp(&b.2.distance(o))).map(|s| (s.0, s.1, s.1, o.x)); if let Some((i, m, ..)) = self.diamond { self.sel = Some(i); self.t = m; } }
+            // a keyframe only starts to move after a real pull, and then without a jump
+            if let Some((i, m, from, x)) = self.diamond { let t = time(px(from) + f.x - x); if (m != from || (f.x - x).abs() > 5.0) && let Some(l) = self.doc.layers.iter_mut().find(|l| l.id == i) && t != m && !l.moments().contains(&t) { l.move_moment(m, t); self.diamond = Some((i, t, from, x)); self.t = t; } } else { self.t = time(f.x); } }
         if a.drag_stopped() { self.diamond = None; self.commit(); }
         let hx = px(self.t); p.with_clip_rect(r).line_segment([pos2(hx, ry - 6.0), pos2(hx, r.max.y)], Stroke::new(1.8, CORAL)); p.circle_filled(pos2(hx, ry - 5.0), 6.0, CORAL); let _ = doc::SMOOTH;
     }

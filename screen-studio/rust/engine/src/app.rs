@@ -20,7 +20,7 @@ struct Show { id: String, stamp: u64, doc: Doc, stage: Stage, tex: Tex, tid: egu
 pub struct App {
     pub gpu: Arc<Gpu>, pub ctx: egui::Context, render: egui_wgpu::Renderer, pub kit: Kit,
     files: PathBuf, pub size: (u32, u32), pub density: f32, pub top: f32, pub bottom: f32,
-    events: Vec<egui::Event>, finger: Option<i32>, pub out: VecDeque<String>, pub tz: i64,
+    events: Vec<egui::Event>, finger: Option<i32>, pub(crate) held: i32, pub out: VecDeque<String>, pub tz: i64,
     tab: usize, sheet: Sheet, filter: String, pub items: Vec<Item>, pub chosen: Chosen, thumbs: Thumbs, shows: [Option<Show>; 2], pub editor: Option<Editor>,
     toast: Option<(String, f64)>, step: usize, what: String, pub scroll: Option<(Vec<PathBuf>, f32)>, now: f64,
     /// sent once the editor is closed
@@ -87,7 +87,7 @@ impl Thumbs {
 impl App {
     pub fn new(gpu: Arc<Gpu>, format: wgpu::TextureFormat, files: PathBuf, words: &str, icons: &str) -> App {
         let ctx = egui::Context::default(); style(&ctx); let render = egui_wgpu::Renderer::new(&gpu.device, format, Default::default());
-        let mut a = App { thumbs: Thumbs::new(gpu.clone()), gpu, ctx, render, kit: Kit::new(words, icons), files, size: (1080, 2340), density: 2.625, top: 0.0, bottom: 0.0, events: vec![], finger: None, out: VecDeque::new(), tz: 0,
+        let mut a = App { thumbs: Thumbs::new(gpu.clone()), gpu, ctx, render, kit: Kit::new(words, icons), files, size: (1080, 2340), density: 2.625, top: 0.0, bottom: 0.0, events: vec![], finger: None, held: 0, out: VecDeque::new(), tz: 0,
             tab: 0, sheet: Sheet::None, filter: "all".into(), items: vec![], chosen: Chosen::default(), shows: [None, None], editor: None, toast: None, step: 0, what: "paper".into(), scroll: None, now: 0.0, after: None };
         a.reload(); a
     }
@@ -138,25 +138,33 @@ impl App {
     pub fn say(&mut self, t: String) { self.toast = Some((t, self.now + 1.6)); }
     pub fn use_paper(&mut self, id: &str) { self.chosen.home = id.into(); self.tab = 0; self.cmd(json!({"do": "state", "home": id})); }
 
-    pub fn touch(&mut self, id: i32, phase: i32, x: f32, y: f32) {
+    /// `held`: for how long the finger has been down, in milliseconds of the phone's own clock.
+    pub fn touch(&mut self, id: i32, phase: i32, held: i32, x: f32, y: f32) {
         use egui::{Event as E, PointerButton::Primary as B, TouchPhase as P}; let pos = pos2(x, y) / self.density;
         self.events.push(E::Touch { device_id: egui::TouchDeviceId(0), id: egui::TouchId(id as u64), phase: [P::Start, P::Move, P::End, P::Cancel][phase.clamp(0, 3) as usize], pos, force: None });
         if self.finger.is_some_and(|f| f != id) || (self.finger.is_none() && phase != 0) { return; }
         match phase {
             0 => { self.finger = Some(id); self.events.push(E::PointerMoved(pos)); self.events.push(E::PointerButton { pos, button: B, pressed: true, modifiers: Default::default() }); }
             1 => self.events.push(E::PointerMoved(pos)),
-            2 => { self.finger = None; self.events.push(E::PointerButton { pos, button: B, pressed: false, modifiers: Default::default() }); self.events.push(E::PointerGone); }
+            2 => { self.finger = None; self.held = held; self.events.push(E::PointerButton { pos, button: B, pressed: false, modifiers: Default::default() }); self.events.push(E::PointerGone); }
             _ => { self.finger = None; self.events.push(E::PointerGone); }
         }
+    }
+    /// What the fingers did since the last picture. A finger coming down and going up again belongs in two pictures: when one took long, a quick tap would be lost otherwise.
+    fn fingers(&mut self) -> Vec<egui::Event> {
+        use egui::Event as E; let mut now = std::mem::take(&mut self.events);
+        let second = now.iter().enumerate().filter(|(_, e)| matches!(e, E::PointerButton { .. })).map(|(n, _)| n).nth(1); let gone = now.iter().position(|e| matches!(e, E::PointerGone)).map(|n| n + 1);
+        if let Some(n) = second.into_iter().chain(gone).min() { self.events = now.split_off(n); } now
     }
 
     /// Draws one picture of the app. Gives the seconds until the next one is needed (infinite = nothing moves).
     pub fn frame(&mut self, target: &wgpu::TextureView, now: f64) -> f64 {
-        self.now = now; self.thumbs.collect(&self.gpu, &mut self.render); let ppp = self.density;
-        let mut raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(self.size.0 as f32, self.size.1 as f32) / ppp)), time: Some(now), events: std::mem::take(&mut self.events), focused: true,
+        self.now = now; self.thumbs.collect(&self.gpu, &mut self.render); let ppp = self.density; let events = self.fingers();
+        let lost = events.iter().any(|e| matches!(e, egui::Event::PointerGone)) && !events.iter().any(|e| matches!(e, egui::Event::PointerButton { pressed: false, .. }));      // the phone took the finger away from us
+        let mut raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(self.size.0 as f32, self.size.1 as f32) / ppp)), time: Some(now), events, focused: true,
             max_texture_side: Some(self.gpu.device.limits().max_texture_dimension_2d as usize), ..Default::default() };
         raw.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(ppp);
-        let ctx = self.ctx.clone(); let mut full = ctx.run_ui(raw, |ui| self.pages(ui));
+        let ctx = self.ctx.clone(); let mut full = ctx.run_ui(raw, |ui| self.pages(ui)); if lost { ctx.stop_dragging(); if let Some(e) = &mut self.editor { e.lost(); } }
         for (id, all) in &full.textures_delta.set { for d in all { self.render.update_texture(&self.gpu.device, &self.gpu.queue, *id, d); } }
         let mut enc = self.gpu.device.create_command_encoder(&Default::default()); let clock = local(self.tz); let mut busy = false;
         for s in self.shows.iter_mut().flatten() { if s.want { s.want = false; busy |= s.doc.moves(); let ms = ((now - s.from) * 1000.0) as i64;

@@ -20,7 +20,7 @@ object Native {
     external fun name(): String?
     external fun app(files: String, words: String, icons: String): Long
     external fun appSurface(app: Long, s: Surface?, w: Int, h: Int, density: Float, top: Float, bottom: Float): Boolean
-    external fun appTouch(app: Long, id: Int, phase: Int, x: Float, y: Float)
+    external fun appTouch(app: Long, id: Int, phase: Int, held: Int, x: Float, y: Float)
     external fun appEvent(app: Long, json: String)
     external fun appFrame(app: Long, now: Double): Double
     external fun appSay(app: Long): String?

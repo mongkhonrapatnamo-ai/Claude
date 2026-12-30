@@ -77,7 +77,7 @@ call!(Java_app_saltpaper_rust_Native_appSurface(p: jlong, s: JObject<'l>, w: jin
     match &mut p.screen { Some(x) => x.size(w as u32, h as u32), None => p.screen = Some(Screen::new(&g, window(&env, &s).ok_or("no window")?, w as u32, h as u32)?) }
     let f = p.screen.as_ref().unwrap().conf.format; let a = p.app.get_or_insert_with(|| App::new(g, f, p.files.clone(), &p.words, &p.icons));
     (a.size, a.density, a.top, a.bottom) = ((w as u32, h as u32), density, top, bottom); if let Some(s) = p.scroll.take() { a.scroll = Some(s); } for e in p.early.drain(..) { a.event(&e); } Ok(1) }) });
-call!(Java_app_saltpaper_rust_Native_appTouch(p: jlong, id: jint, phase: jint, x: jfloat, y: jfloat), |env| { safe("touch", (), || { if let Some(a) = &mut at::<Pages>(p)?.app { a.touch(id, phase, x, y); } Ok(()) }) });
+call!(Java_app_saltpaper_rust_Native_appTouch(p: jlong, id: jint, phase: jint, held: jint, x: jfloat, y: jfloat), |env| { safe("touch", (), || { if let Some(a) = &mut at::<Pages>(p)?.app { a.touch(id, phase, held, x, y); } Ok(()) }) });
 call!(Java_app_saltpaper_rust_Native_appEvent(p: jlong, json: JString<'l>), |env| { safe("event", (), || { let j = text(&mut env, &json)?; let p: &mut Pages = at(p)?; match &mut p.app { Some(a) => a.event(&j), None => p.early.push(j) } Ok(()) }) });
 // gives the seconds until the next picture is wanted; less than nothing means the graphics card went away
 call!(Java_app_saltpaper_rust_Native_appFrame(p: jlong, now: jdouble) -> jdouble, |env| { safe("frame", 0.1, || { let p: &mut Pages = at(p)?; let (Some(a), Some(s)) = (&mut p.app, &mut p.screen) else { return Ok(f64::INFINITY) }; let g = a.gpu.clone();

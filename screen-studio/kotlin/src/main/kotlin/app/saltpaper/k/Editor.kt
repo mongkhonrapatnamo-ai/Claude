@@ -171,7 +171,7 @@ class Editor(val id: String, private val s: Salt) {
             is Grab.Size -> { val p = layer()?.place(t) ?: return; val q = max((at - f.see(Offset(p.x, p.y))).getDistance() / g.d, 0.02f); set("sx", (g.sx * q).coerceIn(-20f, 20f)); set("sy", (g.sy * q).coerceIn(-20f, 20f)) }
             is Grab.Turn -> { val p = layer()?.place(t) ?: return; var d = angle(at - f.see(Offset(p.x, p.y))) - g.a; while (g.r + d - p.r > 180) d -= 360; while (g.r + d - p.r < -180) d += 360; var n = g.r + d; val q = (n / 45).roundToInt() * 45f; if (abs(n - q) < 3) n = q; set("r", n) }
             is Grab.Orbit -> { val d = at - g.at; val l = layer() ?: return
-                if (tab == "light") { val y = l.value("lyaw", t); val p = l.value("lpitch", t); set("lyaw", round360(y + d.x * 0.5f)); set("lpitch", (p - d.y * 0.4f).coerceIn(-30f, 89f)); g.at = at } else { set("yaw", g.yaw - d.x * 0.45f); set("pitch", (g.pitch + d.y * 0.4f).coerceIn(-89f, 89f)) } }
+                if (tab == "light") { val y = l.value("lyaw", t); val p = l.value("lpitch", t); set("lyaw", round360(y + d.x * 0.5f)); set("lpitch", (p - d.y * 0.4f).coerceIn(-30f, 89f)); g.at = at } else if (d.getDistance() > 3) { set("yaw", g.yaw - d.x * 0.45f); set("pitch", (g.pitch + d.y * 0.4f).coerceIn(-89f, 89f)) } }
             is Grab.Pan -> if ((at - g.at).getDistance() > 5 && zoom > 1) { pan = g.pan + (at - g.at); touch() }
             else -> {}
         }
@@ -179,7 +179,7 @@ class Editor(val id: String, private val s: Salt) {
 
     private fun end(f: Fit, at: Offset, tap: Boolean) {
         val g = grab; grab = Grab.None; snapX = false; snapY = false
-        if (g == Grab.Brush) finish() else if (tap && g !is Grab.Size && g !is Grab.Turn && g != Grab.Rest) {
+        if (g == Grab.Brush) { more(f, at); finish() } else if (tap && g !is Grab.Size && g !is Grab.Turn && g != Grab.Rest) {
             // tapping the same spot again reaches the next layer below
             val all = doc.layers.asReversed().filter { hit(it, f.at(at), 8 / f.s, false) }; val i = all.indexOfFirst { it.id == sel }; val next = if (i >= 0) all[(i + 1) % all.size] else all.firstOrNull(); if (next?.id != sel) choose(next)
         }

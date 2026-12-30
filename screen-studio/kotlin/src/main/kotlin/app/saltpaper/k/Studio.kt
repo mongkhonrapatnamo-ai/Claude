@@ -227,7 +227,8 @@ private val LIVE = listOf("" to "–", "HH:mm" to "17:36", "HH" to "17", "mm" to
         val f = awaitFirstDown(); f.consume(); if (e.playing) e.play(); val rows = e.doc.layers.asReversed(); val row = ((f.position.y + roll.value) / k - 19).let { if (it < 0) -1 else (it / 30).toInt() }; val l = rows.getOrNull(row)
         var held = l?.moments()?.filter { abs(x0 + (x1 - x0) * it / e.doc.dur - f.position.x) < 15 * k }?.minByOrNull { abs(x0 + (x1 - x0) * it / e.doc.dur - f.position.x) }
         if (l != null && held != null) { e.sel = l.id; e.t = held } else e.t = time(f.position.x)
-        drag(f.id) { c -> c.consume(); val t = time(c.position.x); val h = held; if (h == null || l == null) e.t = t else if (t != h && t !in l.moments()) { l.moveMoment(h, t); held = t; e.t = t; e.touch() } }
+        val from = held ?: 0      // a keyframe only starts to move after a real pull, and then without a jump
+        drag(f.id) { c -> c.consume(); val h = held; val dx = c.position.x - f.position.x; if (h == null || l == null) e.t = time(c.position.x) else if (h != from || abs(dx) > 5 * k) { val t = time(x0 + (x1 - x0) * from / e.doc.dur + dx); if (t != h && t !in l.moments()) { l.moveMoment(h, t); held = t; e.t = t; e.touch() } } }
         e.commit()
     } })
 }

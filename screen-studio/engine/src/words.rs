@@ -11,7 +11,9 @@ static WORDS: LazyLock<HashMap<&'static str, [&'static str; 2]>> = LazyLock::new
 });
 
 pub fn get(k: &str, thai: bool) -> &str {
-    WORDS.get(k).map_or(k, |w| w[thai as usize])
+    let w = WORDS.get(k);
+    debug_assert!(w.is_some() || k.is_empty() || !k.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'), "no word for {k}");
+    w.map_or(k, |w| w[thai as usize])
 }
 /// In the chosen language and without the marks, for places that break lines by themselves.
 pub fn plain(k: &str) -> String {
@@ -68,7 +70,8 @@ mod tests {
     fn every_word_and_icon_exists() {
         let mut missing = vec![];
         let icons: std::collections::HashSet<_> = icons().map(|i| i.0).collect();
-        for f in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap().flatten() {
+        let all = ["/src", "/src/edit"].map(|d| std::fs::read_dir(format!("{}{d}", env!("CARGO_MANIFEST_DIR"))).unwrap().flatten());
+        for f in all.into_iter().flatten().filter(|f| f.path().is_file()) {
             let s = std::fs::read_to_string(f.path()).unwrap();
             for (call, icon) in [(".w(\"", false), ("title(ui, \"", false), ("section(ui, \"", false), ("words::plain(\"", false), ("tell(\"", false), (".icon(p, \"", true), (".icon(ui.painter(), \"", true)] {
                 for p in s.split(call).skip(1) {

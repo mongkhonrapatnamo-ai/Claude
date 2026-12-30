@@ -10,7 +10,7 @@ use crate::{
 };
 use egui::{Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use serde_json::json;
-use std::time::Duration;
+use std::{sync::atomic::Ordering::Relaxed, time::Duration};
 
 const RED: Color32 = Color32::from_rgb(0xc2, 0x3b, 0x1e);
 pub const TURNS: [(Turn, &str); 5] = [(Turn::Never, "off"), (Turn::Wake, "turn_wake"), (Turn::Hour, "turn_hour"), (Turn::Day, "turn_day"), (Turn::Times, "turn_times")];
@@ -51,7 +51,30 @@ impl App {
             self.tabs(ui, all);
         }
         self.over(ui, all);
+        self.making(ui, all);
         self.toast(ui, all);
+    }
+    /// How far a clip or GIF is that is being made, with a button to give it up.
+    fn making(&mut self, ui: &mut Ui, all: Rect) {
+        let Some(way) = self.film.clone() else { return };
+        if self.editor.is_some() || self.framer.is_some() || self.gallery.is_some() || self.setup.is_some() || !self.sheets.is_empty() {
+            return;
+        }
+        let part = way.done.load(Relaxed) as f32 / way.of.load(Relaxed).max(1) as f32;
+        let r = Rect::from_min_size(pos2(all.min.x + SIDE, all.max.y - self.bottom - 62.0 - 72.0), vec2(all.width() - SIDE * 2.0, 60.0));
+        let p = ui.painter();
+        p.rect_filled(r, radius(18.0), WHITE);
+        p.rect_stroke(r, radius(18.0), Stroke::new(1.0, LINE), StrokeKind::Inside);
+        self.kit.icon(p, "film", pos2(r.min.x + 26.0, r.min.y + 24.0), 20.0, SEA);
+        let t = format!("{} {} %", self.kit.w("making").replace('\u{200b}', ""), (part * 100.0) as u32);
+        p.text(pos2(r.min.x + 46.0, r.min.y + 24.0), Align2::LEFT_CENTER, t, font(14.5, 500), INK);
+        let line = Rect::from_min_max(pos2(r.min.x + 16.0, r.max.y - 16.0), pos2(r.max.x - 56.0, r.max.y - 11.0));
+        p.rect_filled(line, radius(2.5), LINE);
+        p.rect_filled(line.with_max_x(line.min.x + line.width() * part.clamp(0.02, 1.0)), radius(2.5), SEA);
+        ui.interact(r, id("making"), Sense::click_and_drag());
+        if self.kit.tap(ui, pos2(r.max.x - 26.0, r.center().y), "close", 20.0, SOFT, self.kit.w("cancel")) {
+            way.stop.store(true, Relaxed);
+        }
     }
 
     fn tabs(&mut self, ui: &mut Ui, all: Rect) {

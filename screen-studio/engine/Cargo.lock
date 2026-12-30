@@ -1354,6 +1354,7 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "flate2",
+ "gif",
  "glam",
  "gltf",
  "harfrust",

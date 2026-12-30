@@ -29,6 +29,18 @@ pub enum Did {
     Nothing,
     Moving,
     Done,
+    /// the colour is to be taken from the page
+    Pick,
+}
+impl Did {
+    /// Something has a new value now.
+    pub fn new(self) -> bool {
+        matches!(self, Did::Moving | Did::Done)
+    }
+    /// Of two controls that belong together.
+    pub fn or(self, other: Did) -> Did {
+        if self == Did::Nothing || other == Did::Done { if other == Did::Nothing { self } else { other } } else { self }
+    }
 }
 
 pub struct Kit {
@@ -392,9 +404,13 @@ impl Kit {
 
     /// Ready colours in two rows, then any colour with three lines.
     pub fn colours(&self, ui: &mut Ui, c: &mut Ink, clear: bool) -> Did {
+        self.colours_and(ui, c, clear, false)
+    }
+    /// The same with a dropper that takes a colour from the page, and the colour as it is now.
+    pub fn colours_and(&self, ui: &mut Ui, c: &mut Ink, clear: bool, dropper: bool) -> Did {
         let mut did = Did::Nothing;
         let w = ui.available_width();
-        let step = w / 8.0;
+        let step = w / if dropper { 9.0 } else { 8.0 };
         for row in 0..2 {
             let (r, _) = ui.allocate_exact_size(vec2(w, 42.0), Sense::hover());
             for i in 0..8 {
@@ -411,6 +427,25 @@ impl Kit {
                 if a.clicked() {
                     *c = Ink(q.0, q.1, q.2, if c.3 == 0 { 255 } else { c.3 });
                     did = Did::Done;
+                }
+            }
+            if dropper {
+                let m = pos2(r.max.x - step / 2.0, r.center().y);
+                if row == 0 {
+                    let a = ui.interact(Rect::from_center_size(m, vec2(step, 42.0)), ui.scope_id().with("dropper"), Sense::click());
+                    if a.is_pointer_button_down_on() {
+                        ui.painter().circle_filled(m, 18.0, BACK);
+                    }
+                    self.icon(ui.painter(), "dropper", m, 22.0, INK);
+                    named(&a, self.w("take_colour"));
+                    if a.clicked() {
+                        did = Did::Pick;
+                    }
+                } else {
+                    let b = Rect::from_center_size(m, Vec2::splat(30.0));
+                    ui.painter().rect_filled(b, radius(9.0), WHITE);
+                    ui.painter().rect_filled(b, radius(9.0), col(*c));
+                    ui.painter().rect_stroke(b, radius(9.0), Stroke::new(1.5, INK), StrokeKind::Inside);
                 }
             }
         }
@@ -445,6 +480,36 @@ impl Kit {
             }
         }
         did
+    }
+
+    /// Small buttons side by side, each an icon with its word below. Gives the number of the one that was tapped.
+    pub fn strip(&self, ui: &mut Ui, all: &[(&str, &str)]) -> Option<usize> {
+        self.strip_on(ui, all, usize::MAX, 8)
+    }
+    /// The same with one of them switched on; `most` = how many stand in a row.
+    pub fn strip_on(&self, ui: &mut Ui, all: &[(&str, &str)], on: usize, most: usize) -> Option<usize> {
+        let mut hit = None;
+        let step = ui.available_width() / most.min(all.len().max(1)) as f32;
+        for (row, part) in all.chunks(most).enumerate() {
+            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::hover());
+            for (i, (icon, word)) in part.iter().enumerate() {
+                let n = row * most + i;
+                let c = Rect::from_min_size(r.min + vec2(step * i as f32, 0.0), vec2(step, 54.0));
+                let a = ui.interact(c, ui.scope_id().with(("strip", *icon, n)), Sense::click());
+                let p = ui.painter();
+                if a.is_pointer_button_down_on() || on == n {
+                    p.rect_filled(c.shrink2(vec2(1.5, 0.0)), radius(14.0), if on == n { FOAM } else { BACK });
+                }
+                let k = if on == n { SEA } else { INK };
+                self.icon(p, icon, pos2(c.center().x, c.min.y + 19.0), 21.0, k);
+                small_word(p, word, pos2(c.center().x, c.min.y + 41.0), step - 2.0, if on == n { SEA } else { SOFT });
+                named(&a, word);
+                if a.clicked() {
+                    hit = Some(n);
+                }
+            }
+        }
+        hit
     }
 
     /// One line of a list: icon and words. `tail` is an icon at the end.
@@ -507,6 +572,18 @@ pub fn card<R>(ui: &mut Ui, pad: f32, f: impl FnOnce(&mut Ui) -> R) -> R {
     ui.allocate_rect(b, Sense::hover());
     ui.painter().rect_stroke(b, radius(20.0), Stroke::new(1.0, LINE), StrokeKind::Inside);
     r.inner
+}
+
+/// A word below a picture: it gets smaller when it is too wide.
+pub fn small_word(p: &egui::Painter, word: &str, at: Pos2, wide: f32, tint: Color32) {
+    let text = word.replace('\u{200b}', "");
+    let mut size = 11.0;
+    let mut g = p.layout_no_wrap(text.clone(), font(size, 500), tint);
+    while g.size().x > wide && size > 8.0 {
+        size -= 0.5;
+        g = p.layout_no_wrap(text.clone(), font(size, 500), tint);
+    }
+    p.galley(at - g.size() / 2.0, g, tint);
 }
 
 pub fn named(a: &Response, name: &str) {

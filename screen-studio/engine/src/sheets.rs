@@ -213,6 +213,8 @@ impl App {
             ("copy", "copy", true),
             ("send", "send", true),
             ("save_pic", "picture", i.clip == 0),
+            ("as_gif", "gif", i.moves && !i.shot),
+            ("as_clip", "film", i.moves && !(i.shot && i.clip > 0)),
             ("delete", "trash", true),
         ];
         for (k, icon, on) in rows {
@@ -228,6 +230,7 @@ impl App {
                 "copy" => self.copy(&which),
                 "send" => self.send(vec![which]),
                 "save_pic" => self.save_picture(&which),
+                "as_gif" | "as_clip" => self.save_film(&which, k == "as_gif"),
                 "delete" => self.push(Sheet::Delete(vec![which])),
                 _ => {
                     let now = self.clock();

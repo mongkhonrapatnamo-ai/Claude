@@ -637,7 +637,7 @@ pub fn widest(live: &str, ty: &Type, f: &Facts) -> String {
                 .collect(),
             Piece::Fact(k) => match k.trim_start_matches("th:").trim_start_matches("en:") {
                 "battery" | "storage" | "memory" | "dayofyear" | "yearleft" | "%year" | "%month" | "%week" | "%day" | "moonlight" => "100".into(),
-                "alarm" => long(vec![format!("{0}{0}:{0}{0}", digit), fact(&k, &Facts::default())]),
+                "alarm" => long(vec![format!("{0}{0}:{0}{0}", digit), fact(&k, &Facts { thai: f.thai, ..Default::default() })]),
                 "greeting" => long([8, 13, 18, 23].map(|h| fact(&k, &Facts { now: Now { h, ..f.now }, thai: f.thai, ..Default::default() })).into()),
                 "moon" => long((0..8).map(|i| fact(&k, &Facts { now: Now::from(947_182_440_000 + i * 318_930_350), thai: f.thai, ..Default::default() })).collect()),
                 "alarmday" => long((0..7).map(|i| fact(&k, &Facts { alarm: Some(f.now.millis() + i * 86_400_000), ..f.clone() })).collect()),

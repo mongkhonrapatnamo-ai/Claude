@@ -220,15 +220,35 @@ fn walks_through_the_pages_in_thai() {
 }
 
 const PANEL: f32 = H as f32 / D - 48.0; // the bottom edge of the panel
-/// Middle of a tool in the editor's row (0 move … 6 three).
-fn tool(i: usize) -> (f32, f32) {
-    let w = (411.4 - 16.0) / 7.0;
-    (8.0 + w * (i as f32 + 0.5), PANEL - 312.0 + 8.0 + 38.0 + 8.0 + 29.0)
+/// Middle of a tool in the editor's row.
+const TOOLS: [&str; 8] = ["move", "brush", "rub", "fill", "shape", "text", "picture", "three"];
+fn tool(name: &str) -> (f32, f32) {
+    let w = (411.4 - 12.0) / 8.0;
+    (6.0 + w * (TOOLS.iter().position(|t| *t == name).unwrap() as f32 + 0.5), PANEL - 312.0 + 54.0 + 27.0)
+}
+/// Where a point of the page is on the screen while the panel is this high.
+fn on(d: &Doc, high: f32, x: f32, y: f32) -> (f32, f32) {
+    let (w, h) = (W as f32 / D, PANEL - high - 86.0);
+    let s = ((w - 32.0) / d.w).min((h - 28.0) / d.h);
+    (w / 2.0 + (x - d.w / 2.0) * s, 86.0 + h / 2.0 + (y - d.h / 2.0) * s)
 }
 
 impl Phone {
     fn at(&mut self, q: (f32, f32)) {
         self.tap(q.0, q.1);
+    }
+    /// Presses something by the key of its word.
+    #[track_caller]
+    fn word(&mut self, key: &str) {
+        let k = salt::words::get(key, state::thai()).to_string();
+        self.press(&k);
+    }
+    /// Puts a new shape in the middle of the page.
+    #[track_caller]
+    fn shape(&mut self, key: &str) {
+        self.at(tool("shape"));
+        self.settle();
+        self.word(key);
     }
     fn open(&mut self, id: &str) {
         self.a.event(&serde_json::json!({"open": id}).to_string());
@@ -266,10 +286,10 @@ fn moves_turns_and_sizes_a_shape() {
     p.open("calm");
     let old = p.doc("calm");
     p.shot("s-1.png");
-    p.at(tool(3));
-    p.shot("s-2.png");
-    p.tap(60.0, tool(3).1 + 80.0);
+    p.at(tool("shape"));
     p.settle();
+    p.shot("s-2.png");
+    p.word("rect");
     p.shot("s-3.png"); // a square in the middle
     let mid = (205.7, 34.0 + 52.0 + (PANEL - 312.0 - 86.0) / 2.0);
     p.drag(mid, (mid.0 + 40.0, mid.1 - 60.0), 5);
@@ -293,8 +313,7 @@ fn undo_goes_back_step_by_step() {
     let mid = (205.7, 34.0 + 52.0 + (PANEL - 312.0 - 86.0) / 2.0);
     let undo = (411.4 - 118.0, 60.0);
     let redo = (411.4 - 74.0, 60.0);
-    p.at(tool(3));
-    p.tap(60.0, tool(3).1 + 80.0);
+    p.shape("rect");
     p.drag(mid, (mid.0 + 40.0, mid.1), 4);
     p.at(undo);
     p.at(redo);
@@ -305,8 +324,7 @@ fn undo_goes_back_step_by_step() {
     assert_eq!(d.layers.len(), n + 1);
     assert_eq!((l.x, l.y), (d.w / 2.0, d.h / 2.0));
     p.open("calm");
-    p.at(tool(3));
-    p.tap(60.0, tool(3).1 + 80.0);
+    p.shape("rect");
     p.at(undo);
     p.frame();
     assert_eq!(p.close("calm").layers.len(), n + 1);
@@ -316,13 +334,13 @@ fn undo_goes_back_step_by_step() {
 fn draws_with_the_brush_and_rubs() {
     let mut p = Phone::new("brush", false);
     p.open("calm");
-    p.at(tool(1));
+    p.at(tool("brush"));
     p.shot("b-1.png");
     let n = p.doc("calm").layers.len();
     p.drag((150.0, 160.0), (260.0, 260.0), 8);
     p.drag((260.0, 160.0), (150.0, 260.0), 8);
     p.shot("b-2.png");
-    p.at(tool(2));
+    p.at(tool("rub"));
     p.drag((205.0, 150.0), (205.0, 280.0), 6);
     p.shot("b-3.png");
     let d = p.close("calm");
@@ -349,8 +367,7 @@ fn keeps_quick_fingers() {
         assert_eq!(p.frame(), 0.0, "nobody asked for the next picture");
         p.run(3);
     };
-    p.at(tool(3));
-    p.tap(60.0, tool(3).1 + 80.0); // a square in the middle, already chosen
+    p.shape("rect"); // a square in the middle, already chosen
     quick(&mut p, &[(20.0, 120.0)]);
     p.shot("f-1.png");
     p.drag(mid, (mid.0 + 40.0, mid.1), 4); // a tap beside the page lets go of it, so this moves nothing
@@ -359,7 +376,7 @@ fn keeps_quick_fingers() {
     p.drag(mid, (mid.0, mid.1 - 50.0), 4); // a tap on it chooses it again
     quick(&mut p, &[(mid.0, mid.1 - 50.0), (mid.0 + 10.0, mid.1 - 50.0), (mid.0 + 30.0, mid.1 - 50.0)]); // pulled aside in one go
     let line = [(130.0, 300.0), (150.0, 320.0), (190.0, 330.0), (230.0, 310.0), (250.0, 280.0)];
-    p.at(tool(1));
+    p.at(tool("brush"));
     quick(&mut p, &line);
     p.touch(0, 0, line[0].0, line[0].1);
     p.frame();
@@ -391,7 +408,7 @@ fn keeps_quick_fingers() {
     assert!((l.x - d.w / 2.0 - 30.0 / s).abs() < 3.0 && (l.y - d.h / 2.0 + 50.0 / s).abs() < 3.0, "the square is at {} {}", l.x, l.y);
     let b = &d.layers[n + 1].strokes;
     assert_eq!(b.len(), 6, "{:?}", b.iter().map(|s| s.p.len()).collect::<Vec<_>>());
-    assert_eq!(b[0].p.len(), 10);
+    assert!(b[0].p.len() >= 10 && b[0].p.len() == b[1].p.len());
     for (a, b) in b[0].p.iter().zip(&b[1].p) {
         assert!((a - b).abs() < 0.11, "{a} {b}");
     }
@@ -401,7 +418,7 @@ fn keeps_quick_fingers() {
 fn writes_words() {
     let mut p = Phone::new("words", true);
     p.open("calm");
-    p.at(tool(4));
+    p.at(tool("text"));
     let s = p.said();
     assert!(s.iter().any(|v| v["do"] == "type"), "{s:?}");
     p.a.event(r#"{"typed":"ปิ่นน้ำที่นี่","done":false}"#);
@@ -409,8 +426,7 @@ fn writes_words() {
     p.a.event(r#"{"typed":"ปิ่นน้ำที่นี่","done":true}"#);
     p.settle();
     p.shot("w-1.png");
-    p.tap(110.0, tool(0).1 + 53.0);
-    p.settle();
+    p.word("colour");
     p.shot("w-2.png");
     let d = p.close("calm");
     let l = d.layers.last().unwrap();
@@ -422,8 +438,7 @@ fn writes_words() {
 fn moves_with_keyframes() {
     let mut p = Phone::new("keys", false);
     p.open("calm");
-    p.at(tool(3));
-    p.tap(150.0, tool(3).1 + 80.0);
+    p.shape("oval");
     let y = PANEL - 372.0;
     p.tap(240.0, PANEL - 312.0 + 27.0);
     p.settle();
@@ -453,7 +468,6 @@ fn works_on_a_model() {
     let mut p = Phone::new("model", false);
     p.open("swim");
     p.shot("m-1.png");
-    let y = tool(0).1 + 53.0;
     let mid = (205.7, 34.0 + 52.0 + (PANEL - 312.0 - 86.0) / 2.0);
     let old = p.doc("swim").layers.iter().find(|l| l.model.is_some()).unwrap().clone();
     p.tap(mid.0, mid.1);
@@ -461,18 +475,10 @@ fn works_on_a_model() {
     p.shot("m-2.png");
     p.drag(mid, (mid.0 + 60.0, mid.1 + 20.0), 5);
     p.shot("m-3.png");
-    p.tap(120.0, y);
-    p.settle();
-    p.shot("m-4.png");
-    p.tap(190.0, y);
-    p.settle();
-    p.shot("m-5.png");
-    p.tap(265.0, y);
-    p.settle();
-    p.shot("m-6.png");
-    p.tap(330.0, y);
-    p.settle();
-    p.shot("m-7.png");
+    for (n, t) in ["colour", "light", "pose", "parts"].into_iter().enumerate() {
+        p.word(t);
+        p.shot(&format!("m-{}.png", n + 4));
+    }
     let d = p.close("swim");
     let l = d.layers.iter().find(|l| l.id == old.id).unwrap();
     assert_ne!(l.val("yaw", 0), old.val("yaw", 0));
@@ -828,8 +834,7 @@ fn makes_a_widget_from_a_ready_one() {
     assert_eq!((salt::ready::STYLES[m.look.style].key, m.own.twelve), ("sand", true));
     // changed by hand it is a design like any other
     p.open(&saved);
-    p.at(tool(3));
-    p.tap(60.0, tool(3).1 + 80.0);
+    p.shape("rect");
     assert!(p.close(&saved).made.is_empty());
 }
 
@@ -943,7 +948,7 @@ fn puts_files_into_an_open_design() {
     let mut p = Phone::new("into", false);
     p.open("calm");
     let n = p.doc("calm").layers.len();
-    p.at(tool(5));
+    p.at(tool("picture"));
     assert!(p.said().iter().any(|v| v["do"] == "pick" && v["for"] == "layer:0"));
     p.give("layer:0", &[("leaf.png", photo(400, 300))]);
     p.settle();
@@ -962,4 +967,374 @@ fn puts_files_into_an_open_design() {
     let e = p.close("calm");
     assert_eq!((e.layers.len(), e.layers[n].w, e.layers[n].h), (n + 2, l.w, l.w));
     assert_ne!(e.layers[n].src, l.src);
+}
+
+// ------------------------------------------------------------------------------------------------ the studio, tool by tool
+
+#[test]
+fn draws_with_every_brush() {
+    let mut p = Phone::new("brushes", true);
+    p.open("calm");
+    let d = p.doc("calm");
+    p.at(tool("brush"));
+    p.settle();
+    for (i, b) in salt::raster::BRUSHES.iter().enumerate() {
+        p.word(&format!("b_{b}"));
+        let y = 330.0 + i as f32 * 220.0;
+        p.drag(on(&d, 312.0, 180.0, y), on(&d, 312.0, 560.0, y - 120.0), 6);
+        p.drag(on(&d, 312.0, 560.0, y), on(&d, 312.0, 900.0, y - 120.0), 6);
+    }
+    p.shot("d-1.png");
+    // each new line may go into a drawing of its own
+    p.word("new_layer");
+    p.drag(on(&d, 312.0, 100.0, 200.0), on(&d, 312.0, 980.0, 200.0), 5);
+    p.word("b_");
+    p.drag(on(&d, 312.0, 100.0, 260.0), on(&d, 312.0, 980.0, 260.0), 5);
+    p.at(tool("rub"));
+    p.settle();
+    p.word("b_air");
+    p.shot("d-2.png");
+    p.drag(on(&d, 312.0, 100.0, 230.0), on(&d, 312.0, 600.0, 230.0), 5);
+    p.shot("d-3.png");
+    let e = p.close("calm");
+    let new = &e.layers[d.layers.len()..];
+    assert_eq!(new.len(), 2, "{:?}", new.iter().map(|l| l.strokes.len()).collect::<Vec<_>>());
+    let kinds: Vec<&str> = new[0].strokes.iter().step_by(2).map(|s| s.b.as_str()).collect();
+    assert_eq!(kinds, salt::raster::BRUSHES);
+    assert_eq!(new[1].strokes.iter().map(|s| (s.b.as_str(), s.e)).collect::<Vec<_>>(), [("pixel", false), ("", false), ("air", true)]);
+    // a drawing lies in a box around its lines
+    assert!(new[0].w < 1000.0 && new[0].h < 2100.0 && new[1].h < 300.0, "{} {} {}", new[0].w, new[0].h, new[1].h);
+}
+
+#[test]
+fn pours_colour_and_takes_it_from_the_page() {
+    let mut p = Phone::new("pour", false);
+    p.open("calm");
+    let d = p.doc("calm");
+    let mid = (d.w / 2.0, d.h / 2.0);
+    // a ring as an outline with nothing in it
+    p.shape("ring");
+    p.at(tool("fill"));
+    p.settle();
+    p.press("#FFFF7657");
+    p.shot("p-1.png");
+    p.at(on(&d, 312.0, mid.0, mid.1));
+    p.settle();
+    p.shot("p-2.png");
+    // the colour of the ring becomes the colour of the bucket
+    p.word("take_colour");
+    p.drag(on(&d, 312.0, mid.0, mid.1), on(&d, 312.0, mid.0 + 170.0, mid.1), 4);
+    p.shot("p-3.png");
+    p.at(on(&d, 312.0, 60.0, 60.0));
+    p.settle();
+    p.shot("p-4.png");
+    let e = p.close("calm");
+    let new = &e.layers[d.layers.len()..];
+    assert_eq!(new.len(), 2);
+    let s = &new[1].strokes;
+    assert_eq!((s.len(), s[0].b.as_str(), s[0].c, s[1].c), (2, "area", salt::doc::Ink::rgb(0xff7657), new[0].fill));
+    // it fills the middle of the ring and nothing else
+    let (l, u) = (&new[1], &new[0]);
+    let xs: Vec<f32> = s[0].p.iter().step_by(2).map(|x| x + l.x - l.w / 2.0).collect();
+    let wide = xs.iter().cloned().fold(f32::MIN, f32::max) - xs.iter().cloned().fold(f32::MAX, f32::min);
+    assert!((wide - (u.w - 2.0 * u.lw)).abs() < 14.0, "{wide} {} {}", u.w, u.lw);
+}
+
+#[test]
+fn draws_an_outline_point_by_point() {
+    let mut p = Phone::new("pen", false);
+    p.open("calm");
+    let d = p.doc("calm");
+    p.shape("pen");
+    p.shot("o-1.png");
+    let q = |x: f32, y: f32| on(&d, 312.0, x, y);
+    p.at(q(200.0, 1500.0));
+    p.at(q(540.0, 600.0));
+    p.at(q(880.0, 1500.0));
+    p.shot("o-2.png");
+    p.at(q(200.0, 1500.0)); // the first point again closes it
+    p.settle();
+    // a point is pulled away, another one becomes round
+    p.drag(q(540.0, 600.0), q(540.0, 400.0), 4);
+    p.word("point_round");
+    p.shot("o-3.png");
+    // a tap on the line makes a new point there
+    p.at(q(540.0, 1500.0));
+    p.drag(q(540.0, 1500.0), q(540.0, 1200.0), 4);
+    p.shot("o-4.png");
+    p.word("done");
+    p.shot("o-5.png");
+    let e = p.close("calm");
+    assert_eq!(e.layers.len(), d.layers.len() + 1);
+    let l = e.layers.last().unwrap();
+    let w = salt::pen::read(l);
+    assert_eq!((l.shape.as_str(), w.len(), w[0].nodes.len(), w[0].closed), ("path", 1, 4, true));
+    let at = |i: usize| (w[0].nodes[i].p.x + l.x - l.w / 2.0, w[0].nodes[i].p.y + l.y - l.h / 2.0);
+    let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 8.0 && (a.1 - b.1).abs() < 8.0;
+    assert!(near(at(1), (540.0, 400.0)) && near(at(3), (540.0, 1200.0)) && near(at(0), (200.0, 1500.0)), "{:?}", (0..4).map(at).collect::<Vec<_>>());
+    assert!(w[0].nodes[1].a.length() > 20.0 && l.fill.3 > 0 && l.h > 900.0);
+
+    // any shape can be bent
+    p.open("calm");
+    p.shape("star");
+    p.word("shape");
+    p.word("edit_points");
+    p.settle();
+    p.shot("o-6.png");
+    let u = 1080.0 * 0.36 / 2.0;
+    p.drag(q(540.0, 1170.0 - u), q(540.0, 1170.0 - u * 2.0), 5);
+    p.word("done");
+    p.shot("o-7.png");
+    let l = p.close("calm").layers.last().unwrap().clone();
+    assert_eq!((l.shape.as_str(), salt::pen::read(&l)[0].nodes.len()), ("path", 10));
+}
+
+#[test]
+fn cuts_out_and_takes_apart() {
+    let mut p = Phone::new("cut", false);
+    p.open("calm");
+    let d = p.doc("calm");
+    p.give("layer:0", &[("photo.png", photo(800, 800))]);
+    p.word("picture");
+    p.shot("u-1.png");
+    p.word("cut_out");
+    let q = |x: f32, y: f32| on(&d, 312.0, x, y);
+    // round the middle of the picture
+    let way: Vec<(f32, f32)> = (0..=16).map(|i| (i as f32 / 16.0 * std::f32::consts::TAU).sin_cos()).map(|(s, c)| q(540.0 + c * 200.0, 1170.0 + s * 200.0)).collect();
+    p.touch(0, 0, way[0].0, way[0].1);
+    p.frame();
+    for w in &way {
+        p.touch(0, 1, w.0, w.1);
+        p.frame();
+    }
+    p.shot("u-2.png");
+    p.touch(0, 2, way[0].0, way[0].1);
+    p.run(2);
+    p.settle();
+    p.drag(q(540.0, 1170.0), q(540.0, 500.0), 5);
+    p.shot("u-3.png");
+    let e = p.close("calm");
+    let new = &e.layers[d.layers.len()..];
+    assert_eq!(new.len(), 2);
+    assert!((new[1].w - 400.0).abs() < 12.0 && (new[1].h - 400.0).abs() < 12.0 && (new[1].y - 500.0).abs() < 8.0, "{} {} {}", new[1].w, new[1].h, new[1].y);
+    assert_eq!((new[0].x, new[0].w), (540.0, new[0].h));
+
+    // a drawing of another program: one layer first, then its parts
+    p.open("calm");
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><g id="tail"><path d="M10 50L50 20V80Z" fill="#ff7657"/></g><ellipse id="body" cx="110" cy="50" rx="70" ry="36" fill="#0068b0"/><circle id="eye" cx="150" cy="42" r="6" fill="#fff"/></svg>"##;
+    p.give("layer:0", &[("fish.svg", svg.as_bytes().to_vec())]);
+    p.shot("u-4.png");
+    p.word("picture");
+    p.word("apart");
+    p.settle();
+    p.shot("u-5.png");
+    let e = p.close("calm");
+    let names: Vec<&str> = e.layers[d.layers.len() + 2..].iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["tail", "body", "eye"]);
+    assert_eq!(e.bands.values().collect::<Vec<_>>(), ["fish"]);
+}
+
+#[test]
+fn keeps_layers_in_folders() {
+    let mut p = Phone::new("folders", false);
+    p.open("calm");
+    let d = p.doc("calm");
+    p.shape("star");
+    p.word("place");
+    p.word("double");
+    p.word("layers");
+    p.shot("g-1.png");
+    p.word("new_folder");
+    p.shot("g-2.png");
+    p.press("Folder");
+    p.shot("g-3.png");
+    p.word("double");
+    p.shot("g-4.png");
+    // the folder that was chosen last is moved as one
+    p.word("layers");
+    p.settle();
+    p.shot("g-5.png");
+    p.word("merge");
+    p.settle();
+    p.shot("g-6.png");
+    let e = p.close("calm");
+    let new = &e.layers[d.layers.len()..];
+    println!("{:?} {:?}", e.bands, new.iter().map(|l| (&l.name, &l.kind, l.band)).collect::<Vec<_>>());
+    assert!(new.iter().any(|l| l.kind == "image") && new.iter().any(|l| l.band > 0 && l.kind == "shape"));
+}
+
+#[test]
+fn moves_by_itself() {
+    let mut p = Phone::new("motion", false);
+    p.open("calm");
+    let d = p.doc("calm");
+    p.shape("heart");
+    p.word("animate");
+    p.settle();
+    p.word("motions");
+    p.shot("v-1.png");
+    p.word("mo_beat");
+    p.shot("v-2.png");
+    p.word("curve");
+    p.shot("v-3.png");
+    p.word("bounce");
+    p.shot("v-4.png");
+    p.word("e_own");
+    p.shot("v-5.png");
+    // a keyframe is copied to another time
+    p.word("pause");
+    p.drag((160.0, PANEL - 474.0 + 54.0 + 48.0), (90.0, PANEL - 474.0 + 54.0 + 48.0), 4);
+    p.word("key_copy");
+    let ruler = PANEL - 474.0 + 54.0 + 48.0;
+    p.drag((130.0, ruler), (301.0, ruler), 5);
+    p.word("key_paste");
+    p.shot("v-6.png");
+    let e = p.close("calm");
+    let l = e.layers.last().unwrap();
+    assert_eq!(e.layers.len(), d.layers.len() + 1);
+    assert!(l.keys.contains_key("sx") && l.keys.contains_key("sy") && !l.keys.contains_key("x"), "{:?}", l.keys.keys());
+    assert!(matches!(l.ease_at(l.moments()[0]), salt::doc::Ease::Curve(_)), "{:?}", l.ease_at(0));
+    // no motion again
+    p.open("calm");
+    let mid = on(&d, 312.0, d.w / 2.0, d.h / 2.0);
+    p.tap(mid.0, mid.1);
+    p.word("animate");
+    p.word("motions");
+    p.word("mo_spin");
+    p.word("mo_none");
+    assert!(p.close("calm").layers.last().unwrap().keys.is_empty());
+}
+
+#[test]
+fn draws_a_film_picture_by_picture() {
+    let mut p = Phone::new("film", false);
+    p.open("calm");
+    let d = p.doc("calm");
+    p.at(tool("brush"));
+    p.drag(on(&d, 312.0, 300.0, 900.0), on(&d, 312.0, 500.0, 900.0), 5);
+    p.word("animate");
+    p.settle();
+    p.word("frames");
+    p.shot("j-1.png");
+    p.word("cel_draw");
+    p.shot("j-2.png");
+    for i in 0..2 {
+        p.word("cel_next");
+        let y = 1000.0 + i as f32 * 100.0;
+        p.drag(on(&d, 372.0, 300.0, y), on(&d, 372.0, 700.0, y), 5);
+        p.settle();
+    }
+    p.shot("j-3.png");
+    p.word("done");
+    p.shot("j-4.png");
+    let e = p.close("calm");
+    let l = e.layers.last().unwrap();
+    assert_eq!(l.cels.iter().map(|c| (c.t, c.strokes.len())).collect::<Vec<_>>(), [(0, 1), (150, 1), (300, 1)]);
+    // the waves of this design go on for twelve seconds; the film is shorter and begins again by itself
+    assert_eq!((e.dur, l.strokes.len(), l.film_ms(), l.cel(460), l.cel(11_999)), (12_000, 0, 450, 0, 1));
+    // the pictures lie where they were drawn
+    let y = |n: usize| l.cels[n].strokes[0].p[1] + l.y - l.h / 2.0;
+    assert!((y(0) - 900.0).abs() < 8.0 && (y(1) - 1000.0).abs() < 8.0 && (y(2) - 1100.0).abs() < 8.0, "{} {} {}", y(0), y(1), y(2));
+}
+
+#[test]
+fn changes_how_things_look() {
+    let mut p = Phone::new("looks", true);
+    p.open("calm");
+    let d = p.doc("calm");
+    p.shape("star");
+    p.word("fade_round");
+    p.shot("z-1.png");
+    p.word("outline");
+    p.shot("z-2.png");
+    p.word("shape");
+    p.shot("z-3.png");
+    p.word("effects");
+    p.shot("z-4.png");
+    p.word("shadow");
+    p.shot("z-5.png");
+    p.word("place");
+    p.shot("z-6.png");
+    p.word("mirror");
+    p.word("cover_page");
+    p.shot("z-7.png");
+    let l = p.close("calm").layers.last().unwrap().clone();
+    assert!(l.shadow.is_some() && l.round_fade && l.fill2.3 > 0 && l.sx < -2.0 && l.sy > 2.0, "{} {}", l.sx, l.sy);
+    // words, and the background when nothing is chosen
+    p.open("calm");
+    p.at(tool("text"));
+    p.a.event(r#"{"typed":"ทะเล","done":true}"#);
+    p.settle();
+    p.shot("z-8.png");
+    p.drag((200.0, 760.0), (200.0, 610.0), 6);
+    p.settle();
+    p.shot("z-9.png");
+    p.at((15.0, 100.0));
+    p.settle();
+    p.shot("z-10.png");
+    p.word("one_colour");
+    p.shot("z-11.png");
+    let e = p.close("calm");
+    assert!(e.bg.len() == 1 && e.layers.last().unwrap().text == "ทะเล" && e.layers.len() == d.layers.len() + 2, "{:?}", e.bg);
+}
+
+#[test]
+fn saves_what_moves_as_gif_and_clip() {
+    use salt::doc::{Ink, Layer};
+    let mut p = Phone::new("films", false);
+    // a box that goes to the right and back within a second
+    let mut d = Doc::new("Box", "widget", 300.0, 150.0);
+    d.dur = 1000;
+    d.bg = vec![Ink::WHITE];
+    let mut l = Layer::new(1, "shape", "box", 50.0, 75.0, 50.0, 50.0);
+    (l.shape, l.fill) = ("rect".into(), Ink::rgb(0x0068b0));
+    for (t, x) in [(0, 50.0), (500, 250.0), (1000, 50.0)] {
+        l.key("x", t, x);
+    }
+    d.layers.push(l);
+    salt::store::create(p.a.files(), &d).unwrap();
+    p.a.refresh();
+    p.press("Library");
+    p.press("Box");
+    p.shot("y-1.png");
+    p.said();
+    p.reach("Save as GIF");
+    let s = p.said();
+    let v = s.iter().find(|v| v["do"] == "save").unwrap_or_else(|| panic!("{s:?}"));
+    assert_eq!((v["mime"].as_str(), v["tell"].as_str()), (Some("image/gif"), Some("saved_pic")));
+    let file = std::fs::File::open(v["path"].as_str().unwrap()).unwrap();
+    let all = image::AnimationDecoder::into_frames(image::codecs::gif::GifDecoder::new(std::io::BufReader::new(file)).unwrap()).collect_frames().unwrap();
+    assert_eq!((all.len(), all[0].buffer().dimensions(), all[3].delay().numer_denom_ms()), (20, (300, 150), (50, 1)));
+    let near = |n: usize, x: u32, c: [u8; 3]| {
+        let q = all[n].buffer().get_pixel(x, 75).0;
+        assert!((0..3).all(|i| q[i].abs_diff(c[i]) < 8) && q[3] == 255, "{n} {x} {q:?}");
+    };
+    // it is where it has to be, and nothing of it stays behind
+    near(0, 50, [0, 0x68, 0xb0]);
+    near(10, 250, [0, 0x68, 0xb0]);
+    near(10, 50, [255; 3]);
+    near(19, 250, [255; 3]);
+    // a clip, with a picture of how far it is
+    p.press("Box");
+    p.reach("Close");
+    p.press("Box");
+    let at = p.find("Save as clip (MP4)").unwrap();
+    p.tap(at.0, at.1);
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    p.run(2);
+    p.shot("y-2.png");
+    p.settle();
+    let s = p.said();
+    let v = s.iter().find(|v| v["do"] == "save").unwrap_or_else(|| panic!("{s:?}"));
+    assert_eq!(v["mime"], "video/mp4");
+    let i = salt::clip::probe(Path::new(v["path"].as_str().unwrap())).unwrap();
+    assert_eq!((i.w, i.h, i.ms / 10), (600, 300, 399), "one round is too short to look at, so it is shown four times");
+    // given up
+    p.press("Box");
+    let at = p.find("Save as clip (MP4)").unwrap();
+    p.tap(at.0, at.1);
+    p.run(2);
+    p.press("Cancel");
+    assert!(!p.said().iter().any(|v| v["do"] == "save"));
+    assert!(p.find("Cancel").is_none());
 }

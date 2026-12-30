@@ -669,7 +669,17 @@ impl Layer {
 
     /// Which drawing of a hand-drawn film shows at `t`.
     pub fn cel(&self, t: i32) -> usize {
+        let all = self.film_ms();
+        let t = if all > 0 { t.rem_euclid(all) } else { t };
         self.cels.partition_point(|c| c.t <= t).saturating_sub(1)
+    }
+    /// How long each of the hand-drawn pictures shows.
+    pub fn beat(&self) -> i32 {
+        self.cels.windows(2).map(|c| c[1].t - c[0].t).min().unwrap_or(150).max(20)
+    }
+    /// After how many ms a hand-drawn film begins again; 0 for a single picture.
+    pub fn film_ms(&self) -> i32 {
+        if self.cels.len() < 2 { 0 } else { self.cels.last().unwrap().t + self.beat() }
     }
 
     pub fn ink(&self, fill: bool, t: i32) -> Ink {
@@ -709,6 +719,8 @@ impl Layer {
             for q in k.iter_mut() {
                 q.1 += d;
             }
+            // where it rests goes along, for the day the keyframes are taken away
+            self.set_base(prop, self.base(prop) + d);
         } else {
             self.set_base(prop, v);
         }
@@ -809,6 +821,22 @@ impl Layer {
             self.keys.get_mut(p).into_iter().flatten().for_each(|k| k.1 += d);
         }
     }
+    /// The box of a drawing becomes this part of it, in its own units. Nothing moves on the page.
+    pub fn rebox(&mut self, l: f32, t: f32, r: f32, b: f32) {
+        (self.ax, self.ay) = ((self.ax * self.w - l) / (r - l), (self.ay * self.h - t) / (b - t));
+        (self.w, self.h) = (r - l, b - t);
+        for s in self.strokes.iter_mut().chain(self.cels.iter_mut().flat_map(|c| &mut c.strokes)) {
+            for q in s.p.as_chunks_mut::<2>().0 {
+                q[0] -= l;
+                q[1] -= t;
+            }
+        }
+    }
+    /// The strokes that show at `t`.
+    pub fn sheet(&mut self, t: i32) -> &mut Vec<Stroke> {
+        let n = self.cel(t);
+        if self.cels.is_empty() { &mut self.strokes } else { &mut self.cels[n].strokes }
+    }
     /// Puts `new` where the part `b` (left, top, right, bottom, 0..1) of this layer is, so that it goes along the same way.
     pub fn piece(&self, new: Layer, b: [f32; 4]) -> Layer {
         let (w, h) = ((b[2] - b[0]).max(1e-5), (b[3] - b[1]).max(1e-5));
@@ -835,6 +863,7 @@ impl Layer {
     pub fn round_ms(&self) -> Option<i32> {
         let ms = match self.kind.as_str() {
             "lottie" | "clip" if self.speed > 0.0 => (self.len as f32 / self.speed) as i32,
+            "draw" => self.film_ms(),
             _ => self.frames.iter().map(|f| f.1.max(10)).sum(),
         };
         (ms > 0).then_some(ms)

@@ -351,7 +351,14 @@ pub fn layer_in(dir: &Path, page: (f32, f32), path: &Path, name: &str) -> Result
         (l.w, l.h) = (w.min(h), w.min(h));
     } else {
         let same = (l.w / l.h - w / h).abs() < 0.004;
-        let k = if same { w / l.w } else { (w / l.w).min(h / l.h).min(1.0 / 0.9) * 0.9 };
+        let k = if same {
+            w / l.w
+        } else if matches!(l.kind.as_str(), "svg" | "lottie") {
+            // lines have no size of their own
+            (w / l.w).min(h / l.h) * 0.7
+        } else {
+            (w / l.w).min(h / l.h).min(1.0 / 0.9) * 0.9
+        };
         (l.w, l.h) = ((l.w * k).round().max(1.0), (l.h * k).round().max(1.0));
     }
     Ok(Got::Layer(Box::new(l)))
@@ -389,7 +396,7 @@ fn taken(dir: &Path) -> std::collections::HashSet<String> {
     std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|f| Some(f.file_name().to_str()?.split(['.', '_']).next()?.to_string())).collect()
 }
 /// The first free name: p1, p2 …
-fn free(dir: &Path, start: &str) -> String {
+pub(crate) fn free(dir: &Path, start: &str) -> String {
     let used = taken(dir);
     (1..).map(|i| format!("{start}{i}")).find(|n| !used.contains(n)).unwrap_or_default()
 }

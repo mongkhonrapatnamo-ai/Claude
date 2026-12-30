@@ -88,8 +88,8 @@ fn bounds(all: &[Way]) -> Rect {
     if r.is_finite() { r } else { Rect::from_min_size(Pos2::ZERO, vec2(1.0, 1.0)) }
 }
 
-/// The layer gets this outline. Its box closes around it; nothing else moves on the page.
-pub fn write(l: &mut Layer, all: &[Way]) {
+/// The layer gets this outline. Its box closes around it; nothing else moves on the page. Gives where the new box begins in the old one.
+pub fn write(l: &mut Layer, all: &[Way]) -> Vec2 {
     let mut r = bounds(all);
     // a straight line has no height: its box gets one
     for (n, e) in [(0, vec2(0.5, 0.0)), (1, vec2(0.0, 0.5))] {
@@ -121,6 +121,7 @@ pub fn write(l: &mut Layer, all: &[Way]) {
     // keys of the colours and so on stay as they are, and what it shows is not counted twice
     let (o, keys) = (l.o, std::mem::take(&mut l.keys));
     *l = Layer { shape: "path".into(), d, o, keys, w: r.width(), h: r.height(), ..new };
+    r.min.to_vec2()
 }
 
 /// Where the way comes nearest to `p`: which outline, behind which point, how far, and at what distance.

@@ -8,6 +8,7 @@ pub mod edit;
 #[cfg(target_os = "android")]
 mod ffi;
 pub mod fill;
+pub mod film;
 pub mod fonts;
 pub mod framer;
 pub mod gallery;

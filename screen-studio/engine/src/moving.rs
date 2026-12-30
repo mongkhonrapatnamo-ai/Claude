@@ -78,11 +78,14 @@ pub fn lines(text: &str, f: &Facts) -> Option<Vec<Vec<Item>>> {
                     match t {
                         Token::Text(s) => say(&mut out, &s),
                         Token::Part(c, n) => match live::follows(c) {
-                            // the date of another place is made anew when the widget is
-                            Some((of, many)) if ahead == 0 || !matches!(of, 'd' | 'M') => {
-                                turn(&mut out, (0..many).map(|v| live::split(c, n, v, thai)).collect(), of, ahead)
+                            // Not every phone tells its widgets the right day of the month, but all tell the day of the week.
+                            // That says how many days have gone by, for a week at least, and the widget is made anew every day.
+                            Some(('d' | 'M', _)) => {
+                                let on = |wd: i32| Now::from(now.millis() + (wd - now.wd).rem_euclid(7) as i64 * 86_400_000);
+                                turn(&mut out, (0..7).map(|wd| vec![live::said(c, n, &on(wd), thai)]).collect(), 'w', ahead)
                             }
-                            _ => say(&mut out, &live::said(c, n, &now, thai)),
+                            Some((of, many)) => turn(&mut out, (0..many).map(|v| live::split(c, n, v, thai)).collect(), of, ahead),
+                            None => say(&mut out, &live::said(c, n, &now, thai)),
                         },
                     }
                 }
@@ -114,9 +117,7 @@ fn number(of: char, ahead: i64) -> Sum {
         'm' => with(day, sum![60, "MOD"]),
         'p' => with(day, sum![14.4, "DIV", "FLOOR"]),
         's' => sum!["SECS", 60, "MOD", "FLOOR"],
-        'w' => sum!["MINS", ahead, "ADD", 1440, "DIV", "FLOOR", "WDAY", "ADD", 7, "ADD", 7, "MOD"],
-        'd' => sum!["MINS", 0, "MUL", "DAY", "ADD", 1, "SUB"],
-        _ => sum!["MINS", 0, "MUL", "MONTH", "ADD", 1, "SUB"],
+        _ => sum!["MINS", ahead, "ADD", 1440, "DIV", "FLOOR", "WDAY", "ADD", 7, "ADD", 7, "MOD"],
     }
 }
 
@@ -184,9 +185,7 @@ pub fn stale(l: &Layer, f: &Facts) -> bool {
                     || live::pieces(&l.live).iter().any(|p| match p {
                         Piece::Said(_) => false,
                         Piece::Fact(k) => !matches!(k.trim_start_matches("th:").trim_start_matches("en:"), "greeting" | "%day"),
-                        Piece::Time(p, _, z) => {
-                            live::tokens(p).iter().any(|t| matches!(t, Token::Part(c, _) if live::follows(*c).is_none() || !z.is_empty() && "dM".contains(*c)))
-                        }
+                        Piece::Time(p, ..) => live::tokens(p).iter().any(|t| matches!(t, Token::Part(c, _) if live::follows(*c).is_none() || "dM".contains(*c))),
                     })))
 }
 /// What of this layer is not kept up by the program: a line that changes when the widget has to be made anew.
@@ -195,6 +194,8 @@ pub fn rest(l: &Layer, f: &Facts) -> String {
     match texts(l, f) {
         Some(rows) => rows.iter().flatten().for_each(|i| match i {
             Item::Fixed(s) => out += s,
+            // the days of the week that is coming are other ones every day
+            Item::Turns { ahead, of: 'w', words, rows } => rows.iter().for_each(|r| out += &format!("[{ahead}{}]", words[*r])),
             Item::Turns { ahead, .. } => out += &format!("[{ahead}]"),
         }),
         None if !l.live.is_empty() && l.kind == "text" => out += &live::words(&l.live, f),
@@ -413,7 +414,7 @@ impl<'m, 'a> Program<'m, 'a> {
             let mut sheet = Pic::new(cw * 6, ch * 4);
             let size = (own.w, own.h);
             // moving pictures begin again when they are over, whatever else the design does
-            let ms = own.round_ms().filter(|_| own.keys.is_empty() && own.cels.len() < 2);
+            let ms = own.round_ms().filter(|_| own.keys.is_empty());
             for i in 0..CELLS {
                 let p = self.m.some(vec![own.clone()], vec![Ink::CLEAR], size, cell, ms.unwrap_or(d.dur) as i64 * i / CELLS)?;
                 sheet.put(&p, (i % 6) as u32 * cw, (i / 6) as u32 * ch);
@@ -634,5 +635,16 @@ mod tests {
         assert_eq!((&l[0][2], &l[1][0]), (&Item::Fixed(":".into()), &Item::Fixed("76% ".into())));
         // a year is not worth a picture for each
         assert_eq!(lines("{yyyy}", &f), None);
+        // the day of the month goes by the day of the week: Tuesday 29 December is followed by the 30th … and Monday 4 January
+        for (p, all) in [("{d}", ["3", "4", "29", "30", "31", "1", "2"]), ("{th:MMMM}", ["มกราคม", "มกราคม", "ธันวาคม", "ธันวาคม", "ธันวาคม", "มกราคม", "มกราคม"])] {
+            let l = lines(p, &f).unwrap();
+            let [Item::Turns { words, rows, of: 'w', ahead: 0 }] = &l[0][..] else { panic!("{l:?}") };
+            assert_eq!(rows.iter().map(|r| words[*r].as_str()).collect::<Vec<_>>(), all);
+        }
+        // so it has to be made anew on the next day, and not before
+        let mut l = Layer::new(1, "text", "", 0.0, 0.0, 100.0, 50.0);
+        l.live = "{d}".into();
+        let later = |h: i64| Facts { now: Now::from(f.now.millis() + h * 3_600_000), ..Facts::still() };
+        assert!(stale(&l, &f) && rest(&l, &f) == rest(&l, &later(3)) && rest(&l, &f) != rest(&l, &later(12)));
     }
 }

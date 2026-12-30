@@ -207,6 +207,8 @@ class Moving(private val c: Context, private val pic: (Int) -> Bitmap) {
         fun v(x: Any): Float = if (x is JSONArray) w.floatExpression(*FloatArray(x.length()) { word(x.get(it)) }) else word(x)
         fun id(n: Int) = ids.getOrPut(n) { w.addBitmap(pic(n)) }
         fun draw() {
+            // The player counts its minutes from when the phone was started, so alone it would show a new minute almost a minute late. Looking every second puts that right.
+            if ("\"MINS\"" in ops.toString()) w.floatExpression(Rc.Time.TIME_IN_SEC, 0f, Rc.FloatExpression.MUL)
             for (i in 0 until ops.length()) {
                 val o = ops.getJSONArray(i); fun f(n: Int) = v(o.get(n))
                 when (o.getString(0)) {

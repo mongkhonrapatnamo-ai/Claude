@@ -11,6 +11,28 @@ The name is not final.
 
 The app installs over prototype R and keeps its designs. It has no internet permission. It asks for the calendar only when the user switches that on.
 
+### What it opens
+
+| From | What arrives |
+| --- | --- |
+| Pictures, GIF, WebP, clips | One layer; clips play without sound |
+| Photoshop (`.psd`, `.psb`), Krita (`.kra`), OpenRaster (`.ora`) | Every layer with its place, folder, mask, mixing and opacity |
+| `.svg` | One layer that stays sharp at every size; "Take apart" makes a layer of each part. Words in it have to be turned into outlines first |
+| Lottie (`.json`, `.lottie`) | One layer that plays; "Take apart" works too. Code (expressions) and effects in it are not played |
+| Blender and others (`.glb`, `.gltf`) | A 3D layer with its materials, parts and animations. `.blend`, `.fbx` and `.procreate` get a message that says what to export instead |
+| `.ttf`, `.otf` | A font for all designs |
+| `.salt.zip` | A whole design of this app |
+
+Files come from other people: size, number of points and pictures are limited, and a broken one says why it can't be opened.
+
+### The studio
+
+`engine/src/edit.rs` with `edit/`: `draw.rs` (eight brushes, rubber, bucket, dropper, pen, cutting out, merging), `tabs.rs` (everything that can be changed),
+`time.rs` (keyframes, speed curves, ready motions, drawing frame by frame), `list.rs` (layers and folders).
+Strokes stay vectors; a drawing is one layer with a box around what is in it.
+
+A design that moves can be saved as a GIF or a clip (`film.rs`): the clip is written with the phone's own H.264 encoder, the GIF keeps only the dots that change.
+
 ## Build
 
 Needs JDK 21, Gradle 9.9.4, Android SDK 37.2, NDK r29 and Rust 1.97 with the `aarch64-linux-android` target.

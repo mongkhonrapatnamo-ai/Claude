@@ -66,12 +66,15 @@ enum Kept {
     /// pictures from files; `pad` is the room for their shadow
     Film {
         sig: u64,
+        /// for this many dots of each page unit
+        scale: f32,
         pad: f32,
         tex: Vec<Tex>,
     },
     /// is being read on another thread
     Soon {
         sig: u64,
+        scale: f32,
         from: mpsc::Receiver<Films>,
         old: Option<Vec<Tex>>,
     },
@@ -492,11 +495,20 @@ impl Stage {
     fn films(&mut self, gpu: &Gpu, l: &Layer, s: u64, scale: f32) {
         // outlines are drawn anew when they are shown larger than before
         let sharp = (l.kind == "svg").then(|| step(biggest(l) * scale).min(4096.0 / l.w.max(l.h)));
-        let small = sharp.is_some_and(|k| matches!(self.kept.get(&l.id), Some(Kept::Film { tex, .. }) if tex.first().is_some_and(|t| (t.w as f32) < l.w * k * 0.98)));
+        let mut k = biggest(l) * scale * l.crop.map_or(1.0, |c| c[2].max(1.0));
+        let small = match (self.kept.get(&l.id), sharp) {
+            (Some(Kept::Film { tex, .. }), Some(k)) => tex.first().is_some_and(|t| (t.w as f32) < l.w * k * 0.98),
+            // under a glass that makes everything larger, the file is read again
+            (Some(Kept::Film { scale, .. }), None) => self.lazy && l.frames.len() < 2 && k > *scale * 1.6,
+            _ => false,
+        };
         let done = match self.kept.get_mut(&l.id) {
             Some(Kept::Film { sig, .. } | Kept::Broken(sig)) if *sig == s && !small => return,
-            Some(Kept::Soon { sig, from, .. }) if *sig == s => match from.try_recv() {
-                Ok(p) => Some(p),
+            Some(Kept::Soon { sig, from, scale, .. }) if *sig == s => match from.try_recv() {
+                Ok(p) => {
+                    k = *scale;
+                    Some(p)
+                }
                 Err(mpsc::TryRecvError::Empty) => return,
                 Err(_) => Some(Err("stopped".into())),
             },
@@ -506,7 +518,6 @@ impl Stage {
         let done = done.unwrap_or_else(|| {
             let names: Vec<&str> = if l.frames.is_empty() { vec![&l.src] } else { l.frames.iter().map(|f| f.0.as_str()).collect() };
             let paths: Vec<PathBuf> = names.iter().filter_map(|n| self.find(n).ok()).collect();
-            let k = biggest(l) * scale * l.crop.map_or(1.0, |c| c[2].max(1.0));
             let cover = l.crop.is_some();
             let (w, h) = (((l.w * k) as u32).clamp(8, 4096), ((l.h * k) as u32).clamp(8, 4096));
             let (piece, tint, crop) = (l.d.clone(), l.fill, l.crop.map(|_| Layer { crop: l.crop, w: l.w, h: l.h, ..Default::default() }));
@@ -540,7 +551,7 @@ impl Stage {
                 Some(Kept::Soon { old, .. }) => old,
                 _ => None,
             };
-            self.kept.insert(l.id, Kept::Soon { sig: s, from, old });
+            self.kept.insert(l.id, Kept::Soon { sig: s, scale: k, from, old });
             std::thread::spawn(move || {
                 let _ = tx.send(films(paths, w, h, cover));
             });
@@ -566,7 +577,7 @@ impl Stage {
                         tex.push(gpu.tex(&p));
                     }
                 }
-                Kept::Film { sig: s, pad, tex }
+                Kept::Film { sig: s, scale: k, pad, tex }
             }
             Err(e) => {
                 log::warn!("picture: {e}");
@@ -628,13 +639,20 @@ impl Stage {
     }
 
     /// Gets a drawing layer ready for the brush: its picture as it is now, how big it is drawn and the clear edge.
-    pub fn begin(&mut self, gpu: &Gpu, l: &Layer, scale: f32, at: i32) -> Option<(Pic, f32, u32)> {
+    /// `old` is the picture that the last line left behind, with its mark from [Stage::settle].
+    pub fn begin(&mut self, gpu: &Gpu, l: &Layer, scale: f32, at: i32, old: Option<(u64, Pic)>) -> Option<(Pic, f32, u32)> {
         let f = Facts::default();
         self.brush = None;
         self.prepare(gpu, l, &l.text, scale, at, &f);
         self.brush = Some(l.id);
-        let Some(Kept::Still { scale, .. }) = self.kept.get(&l.id) else { return None };
+        let Some(Kept::Still { sig, scale, pad, tex }) = self.kept.get(&l.id) else { return None };
         let k = *scale;
+        if let Some((s, p)) = old
+            && s == *sig
+            && (p.w, p.h) == (tex.w, tex.h)
+        {
+            return Some((p, k, (pad * k).round() as u32));
+        }
         raster::layer(l, &l.text, k, strokes(l, at), &f).map(|(p, pad)| (p, k, pad))
     }
     /// Lets the brush paint straight onto the kept picture.
@@ -643,12 +661,14 @@ impl Stage {
             gpu.patch(tex, p, x, y);
         }
     }
-    /// The brush line is part of the layer now: its picture is already right.
-    pub fn settle(&mut self, l: &Layer, at: i32) {
+    /// The brush line is part of the layer now: its picture is already right. Gives the mark of this picture.
+    pub fn settle(&mut self, l: &Layer, at: i32) -> u64 {
         self.brush = None;
-        if let Some(Kept::Still { sig: s, .. }) = self.kept.get_mut(&l.id) {
-            *s = sig(l, &l.text, &Facts::default()) ^ drawn(l, at);
+        let now = sig(l, &l.text, &Facts::default()) ^ drawn(l, at);
+        if let Some(Kept::Still { sig, .. }) = self.kept.get_mut(&l.id) {
+            *sig = now;
         }
+        now
     }
 
     fn tex(&self, id: u32, n: usize) -> Option<&Tex> {

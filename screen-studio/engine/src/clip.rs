@@ -103,6 +103,11 @@ pub fn quiet(from: &Path, to: &Path) -> Result<(), String> {
     #[cfg(not(target_os = "android"))]
     std::fs::copy(from, to).map(|_| ()).map_err(|e| e.to_string())
 }
+/// Writes a clip: `new(path, w, h, µs between two pictures)`, then `put(picture, µs)` for each, then `finish(µs)`.
+#[cfg(not(target_os = "android"))]
+pub use made::Writer;
+#[cfg(target_os = "android")]
+pub use phone::Writer;
 /// One picture of a clip, `ms` after its beginning.
 pub fn still(path: &Path, ms: i64) -> Result<(Frame, Info), String> {
     let mut s = source(path, Want::default())?;
@@ -406,6 +411,192 @@ mod phone {
             r
         }
     }
+
+    /// Makes an MP4 (H.264, no sound) with the phone's own encoder.
+    pub struct Writer {
+        codec: *mut AMediaCodec,
+        muxer: *mut AMediaMuxer,
+        _file: File,
+        track: Option<usize>,
+        w: u32,
+        h: u32,
+        /// how the encoder wants its rows: bytes from one to the next, rows from the brightness to the colours
+        row: usize,
+        rows: usize,
+        /// the two colours lie apart, not side by side
+        apart: bool,
+    }
+    impl Drop for Writer {
+        fn drop(&mut self) {
+            unsafe {
+                self.let_go();
+                AMediaMuxer_delete(self.muxer);
+            }
+        }
+    }
+    impl Writer {
+        pub fn new(to: &Path, w: u32, h: u32, step: i64) -> Result<Writer, String> {
+            let file = File::options().read(true).write(true).create(true).truncate(true).open(to).map_err(|e| e.to_string())?;
+            let muxer = unsafe { AMediaMuxer_new(file.as_raw_fd(), OutputFormat::AMEDIAMUXER_OUTPUT_FORMAT_MPEG_4) };
+            if muxer.is_null() {
+                return Err("no writer for clips".into());
+            }
+            let mut me = Writer { codec: null_mut(), muxer, _file: file, track: None, w, h, row: w as usize, rows: h as usize, apart: false };
+            // side by side is what nearly every phone takes; apart is the other usual way
+            let mut why = String::new();
+            for colours in [21, 19] {
+                match unsafe { me.begin(colours, step) } {
+                    Ok(()) => return Ok(me),
+                    Err(e) => why = e,
+                }
+                unsafe { me.let_go() };
+            }
+            Err(why)
+        }
+        unsafe fn let_go(&mut self) {
+            if !self.codec.is_null() {
+                unsafe { AMediaCodec_delete(self.codec) };
+                self.codec = null_mut();
+            }
+        }
+        unsafe fn begin(&mut self, colours: i32, step: i64) -> Result<(), String> {
+            unsafe {
+                let f = Format(AMediaFormat_new());
+                AMediaFormat_setString(f.0, c"mime".as_ptr(), c"video/avc".as_ptr());
+                let rate = (1_000_000 / step.max(1)).max(1);
+                let bits = (self.w as i64 * self.h as i64 * rate * 4 / 25).clamp(2_000_000, 24_000_000) as i32;
+                let (w, h) = (self.w as i32, self.h as i32);
+                for (k, v) in [
+                    (c"width", w),
+                    (c"height", h),
+                    (c"color-format", colours),
+                    (c"frame-rate", rate as i32),
+                    (c"i-frame-interval", 1),
+                    (c"bitrate", bits),
+                    // BT.709, 16 to 235, the usual curve
+                    (c"color-standard", 1),
+                    (c"color-range", 2),
+                    (c"color-transfer", 3),
+                ] {
+                    AMediaFormat_setInt32(f.0, k.as_ptr(), v);
+                }
+                self.codec = AMediaCodec_createEncoderByType(c"video/avc".as_ptr());
+                if self.codec.is_null() {
+                    return Err("this phone has no encoder for clips".into());
+                }
+                ok(AMediaCodec_configure(self.codec, f.0, null_mut(), null_mut(), AMEDIACODEC_CONFIGURE_FLAG_ENCODE as u32), "encoder")?;
+                ok(AMediaCodec_start(self.codec), "start of the encoder")?;
+                let i = Format(AMediaCodec_getInputFormat(self.codec));
+                (self.row, self.rows, self.apart) = (self.w as usize, self.h as usize, colours == 19);
+                if !i.0.is_null() {
+                    self.row = i.int(c"stride").filter(|v| *v >= w).map_or(self.row, |v| v as usize);
+                    self.rows = i.int(c"slice-height").filter(|v| *v >= h).map_or(self.rows, |v| v as usize);
+                }
+                Ok(())
+            }
+        }
+
+        pub fn put(&mut self, p: &crate::raster::Pic, at: i64) -> Result<(), String> {
+            let (w, h) = (self.w as usize, self.h as usize);
+            let need = self.row * self.rows + self.row * (h / 2 - 1) + w;
+            let (i, room) = self.room()?;
+            if room.len() < need {
+                return Err(format!("the encoder has room for {} bytes, not for {need}", room.len()));
+            }
+            let len = room.len().min(self.row * self.rows * 3 / 2);
+            let (y, uv) = room.split_at_mut(self.row * self.rows);
+            if self.apart {
+                let mut both = vec![0; w * (h / 2)];
+                crate::film::nv12(p, y, self.row, &mut both, w);
+                let half = self.row / 2;
+                let (u, v) = uv.split_at_mut(half * (self.rows / 2));
+                for (n, line) in both.chunks_exact(w).enumerate() {
+                    for (x, c) in line.as_chunks::<2>().0.iter().enumerate() {
+                        (u[n * half + x], v[n * half + x]) = (c[0], c[1]);
+                    }
+                }
+            } else {
+                crate::film::nv12(p, y, self.row, uv, self.row);
+            }
+            unsafe { ok(AMediaCodec_queueInputBuffer(self.codec, i, 0, len, at as u64, 0), "encode") }
+        }
+        /// A free place for the next picture. Meanwhile what is finished goes into the file.
+        fn room(&mut self) -> Result<(usize, &'static mut [u8]), String> {
+            let begin = Instant::now();
+            loop {
+                self.drain(false)?;
+                unsafe {
+                    let i = AMediaCodec_dequeueInputBuffer(self.codec, 10_000);
+                    if i >= 0 {
+                        let mut n = 0;
+                        let b = AMediaCodec_getInputBuffer(self.codec, i as usize, &mut n);
+                        if b.is_null() {
+                            return Err("input".into());
+                        }
+                        return Ok((i as usize, std::slice::from_raw_parts_mut(b, n)));
+                    }
+                }
+                if begin.elapsed() > PATIENCE {
+                    return Err("the encoder does not answer".into());
+                }
+            }
+        }
+        fn drain(&mut self, end: bool) -> Result<(), String> {
+            let begin = Instant::now();
+            loop {
+                let mut i = AMediaCodecBufferInfo { offset: 0, size: 0, presentationTimeUs: 0, flags: 0 };
+                let n = unsafe { AMediaCodec_dequeueOutputBuffer(self.codec, &mut i, if end { 10_000 } else { 0 }) };
+                if n >= 0 {
+                    unsafe {
+                        let mut room = 0;
+                        let b = AMediaCodec_getOutputBuffer(self.codec, n as usize, &mut room);
+                        // the settings of the encoder came with the format already
+                        if i.size > 0 && i.flags & AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG as u32 == 0 {
+                            let t = self.track.ok_or("the encoder did not say what it makes")?;
+                            ok(AMediaMuxer_writeSampleData(self.muxer, t, b, &i), "write")?;
+                        }
+                        ok(AMediaCodec_releaseOutputBuffer(self.codec, n as usize, false), "output")?;
+                    }
+                    if i.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM as u32 != 0 {
+                        return Ok(());
+                    }
+                } else if n == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED as isize {
+                    if self.track.is_some() {
+                        continue;
+                    }
+                    unsafe {
+                        let f = Format(AMediaCodec_getOutputFormat(self.codec));
+                        let t = AMediaMuxer_addTrack(self.muxer, f.0);
+                        if t < 0 {
+                            return Err(format!("this kind of clip can't be written ({t})"));
+                        }
+                        ok(AMediaMuxer_start(self.muxer), "start")?;
+                        self.track = Some(t as usize);
+                    }
+                } else if n == AMEDIACODEC_INFO_TRY_AGAIN_LATER as isize {
+                    if !end {
+                        return Ok(());
+                    }
+                    if begin.elapsed() > PATIENCE {
+                        return Err("the encoder does not finish".into());
+                    }
+                } else if n != AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED as isize {
+                    return Err(format!("the encoder stopped ({n})"));
+                }
+            }
+        }
+        pub fn finish(mut self, end: i64) -> Result<(), String> {
+            let (i, _) = self.room()?;
+            unsafe { ok(AMediaCodec_queueInputBuffer(self.codec, i, 0, 0, end as u64, AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM as u32), "end")? };
+            self.drain(true)?;
+            unsafe {
+                AMediaCodec_stop(self.codec);
+                ok(AMediaMuxer_stop(self.muxer), "finish")
+            }
+        }
+    }
+    /// The test phones are slow.
+    const PATIENCE: Duration = Duration::from_secs(if cfg!(target_arch = "x86_64") { 60 } else { 8 });
 
     pub struct Reader {
         x: Extractor,
@@ -732,6 +923,20 @@ mod made {
             let (from, to) = part(&want, ms);
             let info = if turn % 180 == 90 { Info { w: h, h: w, turn, ms } } else { Info { w, h, turn, ms } };
             Ok(Made { info, w, h, step: 1_000_000 / n("fps", 25), from, to, want, n: 0, last: i64::MIN / 2 })
+        }
+    }
+    /// Writes down what such a file has to say.
+    pub struct Writer(PathBuf, u32, u32, i64);
+    impl Writer {
+        pub fn new(to: &Path, w: u32, h: u32, step: i64) -> Result<Writer, String> {
+            Ok(Writer(to.into(), w, h, step))
+        }
+        pub fn put(&mut self, p: &crate::raster::Pic, _at: i64) -> Result<(), String> {
+            if (p.w, p.h) == (self.1, self.2) { Ok(()) } else { Err("another size".into()) }
+        }
+        pub fn finish(self, end: i64) -> Result<(), String> {
+            let j = serde_json::json!({"w": self.1, "h": self.2, "ms": end / 1000, "fps": 1_000_000 / self.3});
+            std::fs::write(&self.0, format!("SALTCLIP {j}")).map_err(|e| e.to_string())
         }
     }
     impl Source for Made {

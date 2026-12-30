@@ -5,6 +5,7 @@ use crate::{
     bring::{self, Got},
     doc::{Doc, Layer},
     edit::Editor,
+    film,
     framer::Framer,
     gallery::{self, Gallery},
     gpu::{Gpu, Tex},
@@ -23,6 +24,7 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
+    rc::Rc,
     sync::{Arc, Mutex, mpsc},
 };
 
@@ -103,6 +105,8 @@ pub enum Did {
     Tell(&'static str),
     /// one more picture from the older wallpaper app
     Moved,
+    /// a clip or GIF is made: what the phone has to do with it
+    Film(Result<Value, String>),
     Nothing,
 }
 type Work = Box<dyn FnOnce() -> Did + Send>;
@@ -121,7 +125,7 @@ pub struct App {
     pub gpu: Arc<Gpu>,
     pub ctx: egui::Context,
     render: egui_wgpu::Renderer,
-    pub kit: Kit,
+    pub kit: Rc<Kit>,
     pub(crate) files: PathBuf,
     /// of the window, in dots
     pub size: (u32, u32),
@@ -152,6 +156,9 @@ pub struct App {
     pub gallery: Option<Gallery>,
     toast: Option<(String, f64)>,
     work: mpsc::Sender<Work>,
+    /// for helpers that take long and must not keep the others waiting
+    ready_for: mpsc::Sender<Did>,
+    pub(crate) film: Option<Arc<film::Way>>,
     done: mpsc::Receiver<Did>,
     pub(crate) busy: usize,
     coming: Option<Coming>,
@@ -282,6 +289,7 @@ impl App {
         let render = egui_wgpu::Renderer::new(&gpu.device, format, Default::default());
         let (work, inbox) = mpsc::channel::<Work>();
         let (tell, done) = mpsc::channel();
+        let ready_for = tell.clone();
         std::thread::spawn(move || {
             for w in inbox {
                 let d = std::panic::catch_unwind(std::panic::AssertUnwindSafe(w)).unwrap_or(Did::Tell("bad_file"));
@@ -295,7 +303,7 @@ impl App {
             gpu,
             ctx,
             render,
-            kit: Kit::new(),
+            kit: Rc::new(Kit::new()),
             files,
             size: (1080, 2340),
             density: 2.625,
@@ -322,6 +330,8 @@ impl App {
             gallery: None,
             toast: None,
             work,
+            ready_for,
+            film: None,
             done,
             busy: 0,
             coming: None,
@@ -377,7 +387,11 @@ impl App {
         let first = self.stamp == 0;
         self.stamp = s;
         self.st = state::get();
-        self.kit.thai = self.st.thai();
+        if self.kit.thai != self.st.thai() {
+            let mut k = Kit::new();
+            k.thai = self.st.thai();
+            self.kit = Rc::new(k);
+        }
         self.items = self.lib.list(&self.files);
         if !first {
             self.cmd(json!({"do": "changed"}));
@@ -570,7 +584,7 @@ impl App {
     }
     /// Nothing is still being read or done in the background.
     pub fn ready(&self) -> bool {
-        self.thumbs.waiting.is_empty() && self.busy == 0
+        self.thumbs.waiting.is_empty() && self.busy == 0 && self.editor.as_ref().is_none_or(|e| !e.busy())
     }
     pub fn say(&mut self, t: String) {
         let long = 2.2 + t.chars().count() as f64 * 0.035;
@@ -689,6 +703,34 @@ impl App {
             make().map_or(Did::Tell("no_room"), Did::Cmd)
         });
     }
+    /// The moving design as a file that every app can show.
+    pub fn save_film(&mut self, id: &str, gif: bool) {
+        if self.film.is_some() {
+            return self.tell("making");
+        }
+        let way = Arc::new(film::Way::default());
+        self.film = Some(way.clone());
+        self.busy += 1;
+        let (files, id, gpu, done) = (self.files.clone(), id.to_string(), self.gpu.clone(), self.ready_for.clone());
+        std::thread::spawn(move || {
+            let make = || -> Result<Value, String> {
+                let d = store::load(&files, &id)?;
+                let f = live::Facts { sample: true, ..live::facts() };
+                let to = ask::home().cache.join("out");
+                std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
+                let to = to.join(format!("{}.{}", store::plain(&d.name), if gif { "gif" } else { "mp4" }));
+                let made = if gif { film::gif } else { film::clip }(&gpu, &store::dir(&files, &id), &d, &f, &to, &way);
+                if made.is_err() {
+                    let _ = std::fs::remove_file(&to);
+                }
+                made?;
+                let (mime, tell) = if gif { ("image/gif", "saved_pic") } else { ("video/mp4", "saved_clip") };
+                Ok(json!({"do": "save", "path": to.to_string_lossy(), "mime": mime, "tell": tell}))
+            };
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(make)).unwrap_or_else(|_| Err("it fell over".into()));
+            let _ = done.send(Did::Film(r));
+        });
+    }
     /// A sheet with guide lines, to be drawn on in another app.
     pub fn sheet_file(&mut self, what: String) {
         let screen = ask::home().screen;
@@ -769,6 +811,17 @@ impl App {
     }
     fn finish(&mut self, d: Did) {
         match d {
+            Did::Film(r) => {
+                self.film = None;
+                match r {
+                    Ok(v) => self.cmd(v),
+                    Err(e) if e == film::STOPPED => {}
+                    Err(e) => {
+                        log::warn!("film: {e}");
+                        self.tell("cannot_do");
+                    }
+                }
+            }
             Did::Got(tag, r) => {
                 let swap = tag.strip_prefix("layer:").and_then(|n| n.parse::<u32>().ok()).unwrap_or(0);
                 match r {

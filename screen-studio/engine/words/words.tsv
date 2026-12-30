@@ -335,3 +335,143 @@ from_procreate	This is a Procreate file. In Procreate, choose Share > PSD, then 
 words_left	The written words in this drawing were left out. In the app it comes from, turn text into outlines first.	ตัวหนังสือในภาพนี้ไม่ได้มาด้วย ในแอปที่วาดให้แปลงตัวหนังสือเป็นเส้น (outlines) ก่อนส่งออก
 too_many_parts	This has too many parts to take it apart.	ภาพนี้มีชิ้นส่วนมากเกินไป แยกเป็นชิ้นไม่ได้
 code_left	Part of this file moves by code (expressions). That part stands still here.	บางส่วนของไฟล์นี้ขยับด้วยโค้ด (expressions) ส่วนนั้นจะอยู่นิ่งในแอปนี้
+fill_tool	Fill	เทสี
+pen	Pen	ปากกา
+cut_out	Cut out a part	ตัดเป็นชิ้น
+b_	Smooth	เส้นเรียบ
+b_ink	Ink	หมึก
+b_pencil	Pencil	ดินสอ
+b_marker	Marker	เมจิก
+b_air	Spray	พ่นสี
+b_chalk	Chalk	ชอล์ก
+b_neon	Neon	นีออน
+b_pixel	Pixel	พิกเซล
+steady	Steady	มือนิ่ง
+new_layer	New layer	เลเยอร์ใหม่
+alike	Alike	สีใกล้กัน
+every_layer	All layers	ทุกเลเยอร์
+this_layer	This layer	เลเยอร์นี้
+fill_hint	Tap a closed area to fill it.	แตะพื้นที่ที่มีเส้นล้อมรอบเพื่อเทสี
+take_colour	Touch the picture to take a colour.	แตะบนภาพเพื่อดูดสี
+ring	Ring	วงแหวน
+tri	Triangle	สามเหลี่ยม
+poly	Polygon	หลายเหลี่ยม
+heart	Heart	หัวใจ
+drop	Drop	หยดน้ำ
+moon	Moon	พระจันทร์
+cloud	Cloud	เมฆ
+sides	Points	จำนวนมุม
+inner	Inside	ด้านใน
+wide	Width	กว้าง
+high	Height	สูง
+begins	Begins at	เริ่มที่
+ends	Ends at	จบที่
+dashes	Dashes	เส้นประ
+direction	Direction	ทิศทาง
+fade_line	Straight	ไล่สีตรง
+fade_round	Round	ไล่สีวงกลม
+first_colour	First colour	สีแรก
+second_colour	Second colour	สีที่สอง
+edit_points	Edit the points	แก้ทีละจุด
+point_del	Delete point	ลบจุด
+point_round	Bend or corner	โค้งหรือมุม
+close_way	Close shape	ปิดรูป
+open_way	Open shape	เปิดรูป
+new_part	New part	เส้นใหม่
+pen_hint	Tap to add points, drag to bend the line. Tap the first point to close the shape.	แตะเพื่อเพิ่มจุด ลากเพื่อดัดเส้น แตะจุดแรกเพื่อปิดรูป
+points_hint	Drag points and handles. Tap the line to add a point.	ลากจุดหรือก้านเพื่อดัด แตะบนเส้นเพื่อเพิ่มจุด
+cut_hint	Draw around the part you want. It becomes a layer of its own.	วาดล้อมส่วนที่ต้องการ ส่วนนั้นจะเป็นเลเยอร์ใหม่
+cut_other	Only pictures and drawings can be cut.	ตัดได้เฉพาะรูปภาพกับภาพวาด
+nothing_in	There is nothing inside.	ข้างในไม่มีอะไร
+apart	Take apart	แยกเป็นชิ้น
+apart_note	Every part becomes a layer that you can move and animate.	ทุกชิ้นจะเป็นเลเยอร์ ขยับและทำให้เคลื่อนไหวได้
+own_colours	Its own colours	สีเดิมของไฟล์
+effects	Effects	เอฟเฟกต์
+shadow	Shadow	เงา
+blur	Blur	เบลอ
+away	Distance	ระยะ
+mix	Mix with what lies behind	ผสมกับภาพข้างหลัง
+only_inside	Only inside the layer below	ให้เห็นเฉพาะในเลเยอร์ข้างล่าง
+m_	Normal	ปกติ
+m_multiply	Multiply	คูณ
+m_screen	Screen	สกรีน
+m_add	Add light	เพิ่มแสง
+m_overlay	Overlay	ซ้อนทับ
+m_darken	Darken	เลือกสีเข้ม
+m_lighten	Lighten	เลือกสีสว่าง
+m_dodge	Dodge	เร่งสว่าง
+m_burn	Burn	เร่งมืด
+m_hard	Hard light	แสงแข็ง
+m_soft	Soft light	แสงนุ่ม
+m_difference	Difference	ผลต่าง
+m_exclusion	Exclusion	ผลต่างนุ่ม
+m_hue	Hue	เฉดสี
+m_saturation	Saturation	ความสด
+m_color	Colour	สี
+m_luminosity	Brightness	ความสว่าง
+spacing	Letter gap	ช่องไฟ
+leading	Line gap	ระยะบรรทัด
+to_left	Left	ชิดซ้าย
+to_middle	Middle	กลาง
+to_right	Right	ชิดขวา
+folder_note	Everything in this folder moves together.	ทุกชิ้นในโฟลเดอร์นี้ขยับพร้อมกัน
+merge	Make one picture	รวมเป็นภาพเดียว
+merge_down	Merge down	รวมกับชั้นล่าง
+take_out	Take out	เอาออก
+new_folder	New folder	โฟลเดอร์ใหม่
+double	Double	ทำซ้ำ
+mirror	Mirror	กลับข้าง
+upside	Flip	กลับหัว
+centre	Centre	กึ่งกลาง
+cover_page	Fill page	เต็มภาพ
+pivot	Pivot	จุดหมุน
+pivot_hint	Drag the dot. The layer turns and grows around it.	ลากจุด ภาพจะหมุนและขยายรอบจุดนี้
+keep_still	Lock	ล็อก
+let_go	Unlock	ปลดล็อก
+e_start	Slow start	ออกตัวช้า
+e_end	Slow end	จบช้า
+e_over	Past and back	เลยแล้วกลับ
+bounce	Bounce	เด้ง
+spring	Spring	สปริง
+e_own	Own curve	โค้งเอง
+curve	Speed curve	เส้นความเร็ว
+curve_hint	Choose a keyframe on the timeline first. The curve shapes the way to the next one.	แตะคีย์เฟรมบนเส้นเวลาก่อน เส้นความเร็วมีผลกับช่วงไปถึงคีย์เฟรมถัดไป
+motions	Ready motions	ท่าสำเร็จรูป
+mo_none	Stand still	หยุดนิ่ง
+mo_float	Float	ลอย
+mo_breathe	Breathe	หายใจ
+mo_sway	Sway	แกว่ง
+mo_spin	Spin	หมุน
+mo_beat	Beat	เต้น
+mo_shake	Shake	สั่น
+mo_blink	Blink	กะพริบ
+mo_in	Slide in	เลื่อนเข้า
+mo_fade	Fade in	ค่อย ๆ ปรากฏ
+mo_draw	Draw itself	วาดเส้นเอง
+how_much	How much	มากแค่ไหน
+how_often	How often	กี่รอบ
+key_copy	Copy keyframe	คัดลอกคีย์เฟรม
+key_paste	Paste here	วางตรงนี้
+frames	Frame by frame	วาดทีละเฟรม
+frames_note	Every frame is a drawing of its own. Draw one, add the next, and it moves.	แต่ละเฟรมคือภาพวาดหนึ่งภาพ วาดแล้วเพิ่มเฟรมต่อไป ภาพก็จะขยับ
+cel_new	New frame	เฟรมใหม่
+cel_copy	Copy frame	คัดลอกเฟรม
+cel_del	Delete frame	ลบเฟรม
+cel_draw	Draw on it	วาดบนเฟรมนี้
+onion	See the frame before	เห็นเฟรมก่อนหน้า
+as_gif	Save as GIF	บันทึกเป็น GIF
+as_clip	Save as clip (MP4)	บันทึกเป็นคลิป (MP4)
+making	Making it	กำลังทำ
+saved_clip	Saved in Movies/Saltpaper	บันทึกใน Movies/Saltpaper แล้ว
+crop	Crop	ครอป
+closer	Closer	ซูม
+sideways	Sideways	ซ้ายขวา
+up_down	Up and down	ขึ้นลง
+as_it_is	As it is	ตามภาพเดิม
+cannot_do	That did not work.	ทำไม่สำเร็จ
+one_piece	This is a single piece already.	ภาพนี้เป็นชิ้นเดียวอยู่แล้ว
+cel_prev	Before	ก่อนหน้า
+cel_next	Next	ถัดไป
+every_step	Every step	ทุกช่วง
+this_step	This step	ช่วงนี้
+own_hint	Pull at the curve to shape it yourself.	ลากที่เส้นเพื่อปรับเอง

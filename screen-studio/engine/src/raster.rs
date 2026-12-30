@@ -619,6 +619,66 @@ pub fn reach(s: &Stroke) -> f32 {
     }
 }
 
+/// From which number on the picture of a line can change, when it goes on after the first `done` numbers.
+pub fn grows(s: &Stroke, done: usize) -> usize {
+    let mut i = done.min(s.p.len()).saturating_sub(6) & !1;
+    if s.b == "ink" {
+        // it runs out towards its end
+        let mut far = 0.0;
+        while i >= 2 && far < s.w * 2.7 {
+            far += (s.p[i] - s.p[i - 2]).hypot(s.p[i + 1] - s.p[i - 1]);
+            i -= 2;
+        }
+    }
+    i
+}
+
+/// What is there of a drawing while it draws itself: the lines one after the other, from the share `a` to the share `b` of the whole way.
+fn partly(all: &[Stroke], a: f32, b: f32) -> Vec<Stroke> {
+    let way = |s: &Stroke| match s.b.as_str() {
+        "area" => bounds(&s.p)[2] - bounds(&s.p)[0],
+        _ => s.w + s.p.windows(4).step_by(2).map(|q| (q[2] - q[0]).hypot(q[3] - q[1])).sum::<f32>(),
+    };
+    let ways: Vec<f32> = all.iter().map(way).collect();
+    let sum = ways.iter().sum::<f32>().max(1e-3);
+    let mut out = vec![];
+    let mut run = 0.0;
+    for (s, w) in all.iter().zip(ways) {
+        let (from, to) = ((a * sum - run) / w.max(1e-3), (b * sum - run) / w.max(1e-3));
+        run += w;
+        if to <= 0.0 || from >= 1.0 {
+            continue;
+        }
+        let mut s = s.clone();
+        if s.b == "area" {
+            s.c.3 = (s.c.3 as f32 * (to.min(1.0) - from.max(0.0)).clamp(0.0, 1.0)) as u8;
+        } else if from > 0.0 || to < 1.0 {
+            let (from, to) = (from.max(0.0) * w - s.w, to.min(1.0) * w - s.w);
+            let mut p: Vec<f32> = vec![];
+            let mut far = 0.0;
+            for q in s.p.windows(4).step_by(2) {
+                let d = (q[2] - q[0]).hypot(q[3] - q[1]);
+                let (x, y) = ((from - far) / d.max(1e-6), (to - far) / d.max(1e-6));
+                far += d;
+                if y <= 0.0 || x >= 1.0 {
+                    continue;
+                }
+                let at = |f: f32| [q[0] + (q[2] - q[0]) * f, q[1] + (q[3] - q[1]) * f];
+                if p.is_empty() {
+                    p.extend(at(x.clamp(0.0, 1.0)));
+                }
+                p.extend(at(y.min(1.0)));
+            }
+            if p.is_empty() {
+                p.extend(s.p.iter().take(2));
+            }
+            s.p = p;
+        }
+        out.push(s);
+    }
+    out
+}
+
 fn bounds(p: &[f32]) -> [f32; 4] {
     p.chunks_exact(2).fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, q| [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])])
 }
@@ -715,11 +775,12 @@ pub fn draw_stroke(to: &mut sk::PixmapMut, s: &Stroke, t: sk::Transform) {
             let at = |i: usize| (s.p[i * 2], s.p[i * 2 + 1]);
             let far: Vec<f32> = (0..n).map(|i| if i == 0 { 0.0 } else { (at(i).0 - at(i - 1).0).hypot(at(i).1 - at(i - 1).1) }).collect();
             let all: f32 = far.iter().sum();
-            let mean = (all / n.max(2) as f32).max(0.01);
             let (mut run, mut wide) = (0.0, 0.6f32);
             for i in 0..n.max(2) - 1 {
                 let j = (i + 1).min(n - 1);
                 run += far[j];
+                // compared with how fast it was so far, so that a line that goes on keeps what is drawn already
+                let mean = (run / j.max(1) as f32).max(0.01);
                 let ends = ((run / (s.w * 2.5)).min((all - run + far[j]) / (s.w * 2.5))).clamp(0.12, 1.0);
                 let quick = (1.35 - 0.35 * (far[j] / mean)).clamp(0.45, 1.15);
                 wide += (quick - wide) * 0.35;
@@ -892,7 +953,8 @@ pub fn layer(l: &Layer, text: &str, scale: f32, strokes: &[Stroke], facts: &Fact
             }
         }
         "draw" => {
-            for s in strokes {
+            let part = (l.t0 > 0.0 || l.t1 < 1.0).then(|| partly(strokes, l.t0, l.t1));
+            for s in part.as_deref().unwrap_or(strokes) {
                 draw_stroke(&mut m.as_mut(), s, t);
             }
         }
@@ -989,6 +1051,33 @@ mod tests {
             l.lw = 12.0;
             let b = shape_path(&l).unwrap_or_else(|| panic!("{s}")).bounds();
             assert!(b.left() > -0.6 && b.top() > -0.6 && b.right() < 200.6 && b.bottom() < 100.6, "{s} {b:?}");
+        }
+    }
+
+    #[test]
+    fn a_drawing_draws_itself() {
+        let line = |x: f32| Stroke { c: Ink::rgb(0), w: 1.0, p: vec![x, 0.0, x, 4.5, x, 9.0], ..Default::default() };
+        let all = [line(0.0), line(20.0)];
+        assert_eq!(partly(&all, 0.0, 1.0), all);
+        assert_eq!(partly(&all, 0.0, 0.5), all[..1]);
+        let p = partly(&all, 0.0, 0.75);
+        assert!(p.len() == 2 && p[0] == all[0] && p[1].p == [20.0, 0.0, 20.0, 4.0], "{p:?}");
+        assert!(partly(&all, 0.0, 0.0).is_empty());
+        // with a brush that looks at the whole line, what is drawn stays when it goes on
+        let long: Vec<f32> = (0..60).flat_map(|i| [i as f32 * 3.0, (i as f32 * 0.3).sin() * 20.0 + 30.0]).collect();
+        let pic = |n: usize| {
+            let s = Stroke { c: Ink::rgb(0), w: 8.0, b: "ink".into(), p: long[..n * 2].into(), ..Default::default() };
+            let mut m = sk::Pixmap::new(190, 60).unwrap();
+            draw_stroke(&mut m.as_mut(), &s, sk::Transform::identity());
+            (m, grows(&s, 40 * 2))
+        };
+        let ((a, _), (b, from)) = (pic(40), pic(60));
+        let same = long[from] - 8.0;
+        assert!(same > 60.0, "{same}");
+        for y in 0..60 {
+            for x in 0..same as u32 {
+                assert_eq!(a.pixel(x, y), b.pixel(x, y), "{x} {y}");
+            }
         }
     }
 

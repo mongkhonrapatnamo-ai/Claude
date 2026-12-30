@@ -1,0 +1,70 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The names of the parts below stay as they are: icons, wallpapers and widgets on a home screen are found again by them after an update. -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <queries>
+        <!-- every app that can be opened: a widget can look like it and open it -->
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
+        <!-- the older wallpaper app, whose library can be taken over, and the one that loads from links -->
+        <package android:name="app.mewander.walls" /><package android:name="app.mewander.saver" />
+    </queries>
+    <application android:name="app.saltpaper.rust.SaltApp" android:label="@string/app" android:icon="@mipmap/ic_launcher" android:theme="@style/App" android:allowBackup="false" android:supportsRtl="false">
+        <activity android:name="app.saltpaper.rust.MainActivity" android:exported="true" android:launchMode="singleTask" android:screenOrientation="portrait" android:windowSoftInputMode="adjustNothing"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|keyboard|keyboardHidden|navigation|fontScale|locale|layoutDirection">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity>
+        <activity-alias android:name="app.saltpaper.shell.ShareActivity" android:targetActivity="app.saltpaper.rust.MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" /><action android:name="android.intent.action.SEND_MULTIPLE" /><category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" /><data android:mimeType="video/*" /><data android:mimeType="model/*" /><data android:mimeType="font/*" />
+                <data android:mimeType="application/octet-stream" /><data android:mimeType="application/zip" /><data android:mimeType="application/x-zip-compressed" /><data android:mimeType="application/json" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="image/*" /><data android:mimeType="video/*" /><data android:mimeType="model/*" /><data android:mimeType="font/*" />
+                <data android:mimeType="application/octet-stream" /><data android:mimeType="application/zip" /><data android:mimeType="application/x-zip-compressed" /><data android:mimeType="application/json" />
+            </intent-filter>
+        </activity-alias>
+        <activity android:name="app.saltpaper.shell.WidgetSetup" android:exported="true" android:screenOrientation="portrait" android:windowSoftInputMode="adjustNothing" android:label="@string/setup" android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|keyboard|keyboardHidden|navigation|fontScale|locale|layoutDirection">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
+        </activity>
+        <activity android:name="app.saltpaper.shell.NoticesActivity" android:exported="false" />
+        <service android:name="app.saltpaper.shell.PaperService" android:exported="true" android:label="@string/app" android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter><action android:name="android.service.wallpaper.WallpaperService" /></intent-filter>
+            <meta-data android:name="android.service.wallpaper" android:resource="@xml/paper" />
+        </service>
+        <receiver android:name="app.saltpaper.shell.ClockWidget" android:exported="false" android:label="@string/w_wide">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_wide" />
+        </receiver>
+        <receiver android:name="app.saltpaper.shell.MoveWidget" android:exported="false" android:label="@string/w_small">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_small" />
+        </receiver>
+        <receiver android:name="app.saltpaper.shell.IconWidget" android:exported="false" android:label="@string/w_icon">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_icon" />
+        </receiver>
+        <receiver android:name="app.saltpaper.shell.BarWidget" android:exported="false" android:label="@string/w_bar">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_bar" />
+        </receiver>
+        <receiver android:name="app.saltpaper.shell.HalfWidget" android:exported="false" android:label="@string/w_half">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_half" />
+        </receiver>
+        <receiver android:name="app.saltpaper.shell.BigWidget" android:exported="false" android:label="@string/w_big">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_big" />
+        </receiver>
+        <receiver android:name="app.saltpaper.shell.TallWidget" android:exported="false" android:label="@string/w_tall">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/w_tall" />
+        </receiver>
+        <receiver android:name="app.saltpaper.shell.PinnedReceiver" android:exported="false" />
+        <service android:name="app.saltpaper.shell.WidgetJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- only for files that the user sends to another app -->
+        <provider android:name="app.saltpaper.shell.Out" android:authorities="${applicationId}.out" android:exported="false" android:grantUriPermissions="true" />
+    </application>
+</manifest>

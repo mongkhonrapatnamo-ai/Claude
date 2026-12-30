@@ -1,12 +1,16 @@
 //! Opens the whole app without a phone: touches it like a finger and looks at the pictures it draws.
 use salt::{
     app::App,
+    ask,
     doc::Doc,
     gpu::{FORMAT, Gpu, Tex},
+    kit,
+    state::{self, Turn},
 };
+use serde_json::json;
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Mutex, MutexGuard},
 };
 
 /// The user's phone at half its size, so that drawing without a graphics chip stays quick.
@@ -14,38 +18,39 @@ const W: u32 = 540;
 const H: u32 = 1170;
 const D: f32 = 1.3125;
 
+/// What is chosen exists once in a process, so only one phone at a time.
+static ONE: Mutex<()> = Mutex::new(());
+
 struct Phone {
     a: App,
     t: Tex,
     now: f64,
     files: PathBuf,
+    _one: MutexGuard<'static, ()>,
 }
 
 impl Phone {
     fn new(name: &str, thai: bool) -> Phone {
-        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../app/src/main/assets"));
+        let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let files = std::env::temp_dir().join("salt-pages").join(name);
         let _ = std::fs::remove_dir_all(&files);
-        for f in std::fs::read_dir(root.join("samples")).unwrap() {
-            let f = f.unwrap();
-            let d = files.join("library").join(f.file_name());
-            std::fs::create_dir_all(d.join("assets")).unwrap();
-            std::fs::copy(f.path().join("project.json"), d.join("project.json")).unwrap();
-            if std::fs::read_to_string(d.join("project.json")).unwrap().contains("shark.glb") {
-                std::fs::copy(root.join("models/shark.glb"), d.join("assets/shark.glb")).unwrap();
-            }
-        }
-        let g = Arc::new(Gpu::open(Gpu::instance(false), None).expect("graphics"));
-        let read = |n: &str| std::fs::read_to_string(root.join(n)).unwrap();
-        let mut a = App::new(g.clone(), FORMAT, files.clone(), &read("words.json"), &read("icons.json"));
+        std::fs::create_dir_all(files.join("cache")).unwrap();
+        let none = || Err("not yet".to_string());
+        ask::ask(&none, &json!({"ask": "begin", "files": files, "cache": files.join("cache"), "w": 1080, "h": 2340})).unwrap();
+        ask::ask(&none, &json!({"ask": "facts", "tz": 25200, "battery": 76})).unwrap();
+        state::change(|s| (s.lang, s.last) = (if thai { "th" } else { "en" }.into(), "swim".into()));
+        let g = Gpu::open(Gpu::instance(false), None).expect("graphics").shared();
+        let mut a = App::new(g.clone(), FORMAT);
         (a.size, a.density, a.top, a.bottom) = ((W, H), D, 34.0, 48.0);
-        a.event(&serde_json::json!({"lang": if thai { "th" } else { "en" }, "home": "sea", "lock": "calm", "last": "swim", "facts": {"tz": 25200}}).to_string());
+        a.event(&json!({"phone": {"set": true, "link": true, "version": "0.2"}}).to_string());
         let t = g.canvas(W, H);
-        let mut p = Phone { a, t, now: 1.0, files };
+        kit::names();
+        let mut p = Phone { a, t, now: 1.0, files, _one: one };
         p.run(2);
         p
     }
     fn frame(&mut self) -> f64 {
+        kit::names();
         self.now += 1.0 / 60.0;
         let t = std::time::Instant::now();
         let r = self.a.frame(&self.t.v, self.now);
@@ -102,17 +107,56 @@ impl Phone {
             image::RgbaImage::from_raw(p.w, p.h, p.px).unwrap().save(Path::new(&d).join("r").join(name)).unwrap();
         }
     }
+    /// Where something with this name is on the screen now.
+    fn find(&mut self, name: &str) -> Option<(f32, f32)> {
+        self.frame();
+        let r = kit::names().into_iter().filter(|n| n.0 == name && n.1.width() > 4.0 && n.1.height() > 4.0).next_back()?.1;
+        Some((r.center().x, r.center().y))
+    }
+    /// Presses what has this name.
+    #[track_caller]
+    fn press(&mut self, name: &str) {
+        let Some(at) = self.find(name) else {
+            self.shot("missing.png");
+            self.frame();
+            panic!("no {name:?} here, only {:?}", kit::names().into_iter().map(|n| n.0).collect::<Vec<_>>());
+        };
+        self.tap(at.0, at.1);
+        self.settle();
+    }
+    /// Pulls the row this stands in to the left.
+    fn row(&mut self, name: &str) {
+        let y = self.find(name).expect(name).1;
+        self.drag((380.0, y), (40.0, y), 6);
+        self.settle();
+    }
+    /// Keeps the finger on it.
+    fn hold(&mut self, name: &str) {
+        let at = self.find(name).expect(name);
+        self.touch(0, 0, at.0, at.1);
+        self.frame();
+        self.now += 0.5;
+        self.frame();
+        self.touch(0, 2, at.0, at.1);
+        self.run(2);
+        self.settle();
+    }
+    /// The phone hands over files, as its picker does.
+    fn give(&mut self, tag: &str, all: &[(&str, Vec<u8>)]) {
+        for (n, (name, bytes)) in all.iter().enumerate() {
+            let p = self.files.join("cache").join(format!("in{n}"));
+            std::fs::write(&p, bytes).unwrap();
+            self.a.event(&json!({"picked": {"for": tag, "path": p, "name": name, "of": all.len()}}).to_string());
+        }
+        self.settle();
+        self.settle();
+    }
     fn said(&mut self) -> Vec<serde_json::Value> {
         self.a.out.drain(..).map(|s| serde_json::from_str(&s).unwrap()).collect()
     }
     fn doc(&self, id: &str) -> Doc {
         Doc::parse(&std::fs::read_to_string(self.files.join("library").join(id).join("project.json")).unwrap()).unwrap()
     }
-}
-
-const BAR: f32 = H as f32 / D - 48.0 - 31.0;
-fn tab(i: usize) -> (f32, f32) {
-    (411.4 / 4.0 * (i as f32 + 0.5), BAR)
 }
 
 fn walk(thai: bool) {
@@ -124,22 +168,16 @@ fn walk(thai: bool) {
     p.settle();
     p.settle();
     p.shot(&format!("{n}-1b.png"));
-    let t = tab(1);
-    p.tap(t.0, t.1);
-    p.settle();
-    p.shot(&format!("{n}-2.png"));
-    let t = tab(2);
-    p.tap(t.0, t.1);
-    p.settle();
-    p.shot(&format!("{n}-3.png"));
-    let t = tab(3);
-    p.tap(t.0, t.1);
-    p.settle();
-    p.shot(&format!("{n}-4.png"));
-    p.drag((200.0, 600.0), (200.0, 60.0), 6);
-    p.settle();
-    p.settle();
-    p.shot(&format!("{n}-4b.png"));
+    for (i, k) in ["library", "studio", "connect"].into_iter().enumerate() {
+        p.press(&salt::words::plain(k));
+        p.shot(&format!("{n}-{}.png", i + 2));
+        if i > 0 {
+            p.drag((200.0, 600.0), (200.0, 60.0), 6);
+            p.settle();
+            p.settle();
+            p.shot(&format!("{n}-{}b.png", i + 2));
+        }
+    }
 }
 
 #[test]
@@ -423,29 +461,283 @@ fn shows_layers_and_zooms() {
     p.shot("l-2.png");
 }
 
+fn photo(w: u32, h: u32) -> Vec<u8> {
+    let i = image::RgbImage::from_fn(w, h, |x, y| image::Rgb([(x * 255 / w) as u8, (y * 255 / h) as u8, if (x / 40 + y / 40) % 2 == 0 { 210 } else { 90 }]));
+    let mut b = std::io::Cursor::new(vec![]);
+    i.write_to(&mut b, image::ImageFormat::Png).unwrap();
+    b.into_inner()
+}
+fn clip(ms: i32) -> Vec<u8> {
+    format!(r#"SALTCLIP{{"w":640,"h":360,"ms":{ms},"fps":25,"turn":90}}"#).into_bytes()
+}
+
 #[test]
-fn sheets_and_questions() {
-    let mut p = Phone::new("sheets", false);
+fn chooses_wallpapers() {
+    let mut p = Phone::new("choose", false);
     p.settle();
-    p.tap(110.0, 200.0);
+    // a page moves with the finger, also when it begins on a picture
+    p.drag((200.0, 600.0), (200.0, 160.0), 6);
     p.settle();
+    assert!(p.find("Draw new").is_some_and(|c| c.1 < 770.0), "{:?}", p.find("Draw new"));
+    // and when it begins on a row that itself moves sideways
+    let pull = |p: &mut Phone, on: &str, what: &str, by: f32| {
+        let (at, was) = (p.find(on).unwrap(), p.find(what).unwrap().1);
+        p.drag(at, (at.0 + 4.0, at.1 + by), 6);
+        p.settle();
+        let now = p.find(what).map_or(0.0, |c| c.1);
+        assert!((now - was) / by > 0.5, "{what} was at {was}, it is at {now} after {by}");
+    };
+    pull(&mut p, "White clock", "White clock", 60.0);
+    p.drag((200.0, 200.0), (200.0, 880.0), 6);
+    p.press("Library");
+    pull(&mut p, "Pictures and clips", "Sea", -60.0);
+    p.drag((200.0, 300.0), (200.0, 600.0), 6);
+    p.settle();
+    p.press("Screen");
+    p.press("Lock screen");
     p.shot("q-1.png");
-    p.tap(60.0, H as f32 / D - 48.0 - 120.0);
-    p.settle();
-    let s = p.said();
-    assert!(s.iter().any(|v| v["do"] == "state" && v["home"].is_string()), "{s:?}");
-    let t = tab(1);
-    p.tap(t.0, t.1);
-    p.settle();
-    p.tap(80.0, 240.0);
-    p.settle();
+    p.press("Sea");
+    assert_eq!((state::get().home.as_str(), state::get().lock.as_str()), ("sea", ""), "the same as the home screen");
+    assert!(p.said().iter().any(|v| v["do"] == "changed"));
+    p.press("Lock screen");
+    p.press("Night");
+    assert_eq!(state::get().lock, "night");
+    p.press("Home screen");
+    p.press("Calm");
+    assert_eq!((state::get().home.as_str(), state::get().lock.as_str()), ("calm", "night"));
     p.shot("q-2.png");
-    p.tap(100.0, H as f32 / D - 48.0 - 40.0);
+    p.press("Lock screen");
+    p.press("Same as home screen");
+    assert_eq!(state::get().lock, "");
+    // when the phone shows another wallpaper, its own page is asked for
+    p.a.event(r#"{"phone":{"set":false}}"#);
     p.settle();
     p.shot("q-3.png");
-    let n = p.a.items.len();
-    p.tap(300.0, H as f32 / D - 48.0 - 92.0);
+    p.said();
+    p.press("Set as wallpaper");
+    assert!(p.said().iter().any(|v| v["do"] == "paper"));
+}
+
+#[test]
+fn does_everything_with_a_design() {
+    let mut p = Phone::new("item", false);
+    p.press("Library");
+    p.press("Sea");
+    p.shot("i-1.png");
+    p.press("Change the name");
+    assert!(p.said().iter().any(|v| v["do"] == "type" && v["text"] == "Sea"));
+    p.a.event(r#"{"typed":"My sea","done":true}"#);
     p.settle();
+    assert_eq!(p.doc("sea").name, "My sea");
+    p.press("Make a copy");
+    assert_eq!(p.a.items[0].name, "My sea 2");
+    p.press("My sea 2");
+    p.press("Send as project file");
+    let s = p.said();
+    let f = s.iter().find(|v| v["do"] == "share").unwrap_or_else(|| panic!("{s:?}"));
+    assert!(Path::new(f["files"][0].as_str().unwrap()).is_file());
+    p.press("My sea 2");
+    p.press("Save as picture");
+    let s = p.said();
+    let f = s.iter().find(|v| v["do"] == "save").unwrap_or_else(|| panic!("{s:?}"));
+    assert!(image::open(f["path"].as_str().unwrap()).is_ok_and(|i| i.width() >= 1080));
+    let n = p.a.items.len();
+    p.press("My sea 2");
+    p.press("Delete");
+    p.shot("i-2.png");
+    p.press("Delete");
     assert_eq!(p.a.items.len(), n - 1);
-    p.shot("q-4.png");
+    // several at once
+    p.hold("Night");
+    p.press("My sea");
+    p.shot("i-3.png");
+    assert_eq!(p.find("Take turns").is_some(), true);
+    p.press("Delete");
+    p.press("Delete");
+    assert_eq!(p.a.items.len(), n - 3);
+    assert_ne!(state::get().home, "sea", "something else took its place");
+    // a widget goes to the home screen in its own size, an icon asks for its app first
+    p.press("Widgets");
+    p.press("White clock");
+    p.shot("i-4.png");
+    p.said();
+    p.press("Put on home screen");
+    let s = p.said();
+    assert!(s.iter().any(|v| v["do"] == "pin" && v["kind"] == "wide" && v["project"] == "clock"), "{s:?}");
+    p.row("Widgets");
+    p.press("Icons");
+    p.press("Coral");
+    p.press("Put on home screen");
+    assert!(p.said().iter().any(|v| v["do"] == "apps"));
+    p.a.event(r#"{"apps":[["com.a","Alpha",0],["com.b","Beta",0],["com.c","กล้องถ่ายรูป",0]]}"#);
+    p.settle();
+    p.shot("i-5.png");
+    p.press("Beta");
+    let s = p.said();
+    assert!(s.iter().any(|v| v["do"] == "pin" && v["kind"] == "icon" && v["app"] == "com.b" && v["label"] == "Beta"), "{s:?}");
+    assert!(p.a.setup.is_none());
+}
+
+#[test]
+fn brings_in_a_photo() {
+    let mut p = Phone::new("photo", true);
+    p.press("คลัง");
+    p.press("เพิ่มรูปหรือคลิป");
+    assert!(p.said().iter().any(|v| v["do"] == "pick" && v["for"] == "new" && v["many"] == true));
+    p.give("new", &[("my_photo.png", photo(1600, 900))]);
+    assert!(p.a.framer.is_some());
+    p.settle();
+    p.shot("g-1.png");
+    let id = p.a.framer.as_ref().unwrap().id.clone();
+    assert_eq!(p.doc(&id).name, "my photo");
+    // pulled to the right as far as it goes, then closer
+    p.drag((100.0, 300.0), (380.0, 320.0), 6);
+    p.shot("g-2.png");
+    p.pinch((200.0, 400.0), 40.0, 90.0);
+    p.shot("g-3.png");
+    p.press("ทั้งสอง");
+    let c = p.doc(&id).layers[0].crop.unwrap();
+    assert!(c[0] < 0.4 && (c[2] - 2.25).abs() < 0.05, "{c:?}");
+    assert_eq!((state::get().home, state::get().lock), (id.clone(), String::new()));
+    p.press("หน้าจอ");
+    p.settle();
+    p.shot("g-4.png");
+    // looked at again and left as it was
+    p.press("คลัง");
+    p.press("my photo");
+    p.press("เลื่อนและซูม");
+    p.pinch((200.0, 400.0), 90.0, 40.0);
+    p.press("ยกเลิก");
+    assert_eq!(p.doc(&id).layers[0].crop.unwrap(), c);
+    // the back key keeps it as well
+    p.give("new", &[("b.png", photo(300, 900))]);
+    p.a.event(r#"{"back":true}"#);
+    p.settle();
+    assert!(p.a.framer.is_none() && p.a.items[0].name == "b");
+}
+
+#[test]
+fn brings_in_many_and_lets_them_take_turns() {
+    let mut p = Phone::new("many", false);
+    p.give("new", &[("one.png", photo(500, 900)), ("two.mp4", clip(12_000)), ("bad.mp4", b"\0\0\0\x18ftypmp42".to_vec()), ("three.jpg", photo(900, 500))]);
+    p.shot("t-1.png");
+    assert_eq!(p.a.items.iter().filter(|i| i.shot).count(), 3);
+    let c = p.a.items.iter().find(|i| i.clip > 0).unwrap().clone();
+    assert_eq!((c.name.as_str(), c.clip), ("two", 12_000));
+    p.press("Screen");
+    p.press("Every day");
+    let s = state::get();
+    assert_eq!((s.turn, s.set.len()), (Turn::Day, 4), "the three and the one that was there: {s:?}");
+    p.settle();
+    p.shot("t-2.png");
+    p.press("By time of day");
+    p.settle();
+    p.shot("t-3.png");
+    p.press("two");
+    p.shot("t-4.png");
+    p.press("Night");
+    assert_eq!(state::get().set.iter().find(|o| o.id == c.id).unwrap().time, 3);
+    p.press("two");
+    p.press("Take it out of the turns");
+    assert_eq!(state::get().set.len(), 3);
+    p.press("Choose");
+    p.shot("t-5.png");
+    p.press("two");
+    assert_eq!(state::get().set.len(), 4);
+    p.press("Close");
+    p.press("Off");
+    assert_eq!(state::get().turn, Turn::Never);
+    // several from the library
+    p.press("Library");
+    p.press("Pictures and clips");
+    p.hold("one");
+    p.press("two");
+    p.press("Take turns");
+    let s = state::get();
+    assert_eq!((s.turn, s.set.len(), s.set[0].id == s.home), (Turn::Day, 2, true));
+}
+
+/// The whole library of the older app, with its places and its turns.
+#[test]
+fn takes_over_the_older_library() {
+    let mut p = Phone::new("walls", false);
+    p.a.event(r#"{"phone":{"set":true,"walls":2}}"#);
+    p.press("Library");
+    p.shot("o-1.png");
+    p.press("Copy everything here (2)");
+    assert!(p.said().iter().any(|v| v["do"] == "walls"));
+    let list = json!({"back": "aa", "lockBack": "bb", "turn": "Hour", "shots": [
+        {"id": "aa", "kind": "Still", "x": 0.3, "y": 0.5, "zoom": 2.0, "time": 0}, {"id": "bb", "kind": "Clip", "x": 0.5, "y": 0.5, "zoom": 1.0, "time": 3}]})
+    .to_string();
+    p.a.event(&json!({"walls": list}).to_string());
+    p.frame();
+    let s = p.said();
+    assert!(s.iter().any(|v| v["do"] == "wall" && v["ids"] == json!(["aa", "bb"])), "{s:?}");
+    for (id, b) in [("aa", photo(800, 800)), ("bb", clip(4000))] {
+        let f = p.files.join("cache").join(id);
+        std::fs::write(&f, b).unwrap();
+        p.a.event(&json!({"wall": {"id": id, "path": f}}).to_string());
+        p.settle();
+    }
+    p.settle();
+    p.shot("o-2.png");
+    let s = state::get();
+    assert_eq!((s.turn, s.set.len()), (Turn::Hour, 2));
+    assert_eq!(p.doc(&s.home).layers[0].crop, Some([0.3, 0.5, 2.0]));
+    assert_eq!(p.doc(&s.lock).layers[0].kind, "clip");
+    // asked again: nothing comes twice
+    let n = p.a.items.len();
+    p.a.event(&json!({"walls": list}).to_string());
+    p.settle();
+    assert_eq!(p.a.items.len(), n);
+    assert!(p.find("Copy everything here (2)").is_none());
+}
+
+#[test]
+fn sets_up_a_widget() {
+    let mut p = Phone::new("setup", true);
+    p.a.event(r#"{"setup":{"id":42,"kind":"clock","w":320,"h":150}}"#);
+    p.settle();
+    p.shot("u-1.png");
+    p.press("White clock");
+    assert_eq!(state::get().widgets[&42].project, "clock");
+    assert!(p.said().iter().any(|v| v["do"] == "setup" && v["ok"] == true && v["id"] == 42));
+    p.a.event(r#"{"setup":{"id":43,"kind":"icon","w":70,"h":90}}"#);
+    p.a.event(r#"{"apps":[["com.a","Alpha",0]]}"#);
+    p.settle();
+    p.press("Alpha");
+    p.press("Coral");
+    let w = state::get().widgets[&43].clone();
+    assert_eq!((w.app.as_str(), w.label.as_str(), w.project.as_str()), ("com.a", "Alpha", "coral"));
+    p.a.event(r#"{"setup":{"id":44,"kind":"clock"}}"#);
+    p.settle();
+    p.a.event(r#"{"back":true}"#);
+    p.frame();
+    assert!(p.said().iter().any(|v| v["do"] == "setup" && v["ok"] == false));
+}
+
+#[test]
+fn puts_files_into_an_open_design() {
+    let mut p = Phone::new("into", false);
+    p.open("calm");
+    let n = p.doc("calm").layers.len();
+    p.at(tool(5));
+    assert!(p.said().iter().any(|v| v["do"] == "pick" && v["for"] == "layer:0"));
+    p.give("layer:0", &[("leaf.png", photo(400, 300))]);
+    p.settle();
+    p.shot("e-1.png");
+    p.give("layer:0", &[("film.mp4", clip(3000))]);
+    p.settle();
+    p.shot("e-2.png");
+    let d = p.close("calm");
+    assert_eq!(d.layers.len(), n + 2);
+    assert_eq!((d.layers[n].kind.as_str(), d.layers[n + 1].kind.as_str()), ("image", "clip"));
+    let l = &d.layers[n];
+    assert!((l.w / l.h - 4.0 / 3.0).abs() < 0.01 && l.name == "leaf");
+    // another picture in the same place
+    p.open("calm");
+    p.give(&format!("layer:{}", l.id), &[("other.png", photo(300, 300))]);
+    let e = p.close("calm");
+    assert_eq!((e.layers.len(), e.layers[n].w, e.layers[n].h), (n + 2, l.w, l.w));
+    assert_ne!(e.layers[n].src, l.src);
 }

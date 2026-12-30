@@ -134,6 +134,7 @@ pub fn facts() -> Facts {
     let mut f = FACTS.read().unwrap_or_else(|e| e.into_inner()).as_ref().map(|f| Facts::clone(f)).unwrap_or_default();
     let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
     f.now = Now::from(ms + f.tz * 1000);
+    f.thai = crate::state::thai();
     f
 }
 
@@ -191,6 +192,7 @@ impl Facts {
             "day" => day,
             "minute" => (n.mi as f64 + n.s as f64 / 60.0) / 60.0,
             "second" => n.s as f64 / 60.0,
+            "sweep" => (n.s as f64 + n.ms as f64 / 1000.0) / 60.0,
             "week" => (((n.wd - self.monday as i32).rem_euclid(7)) as f64 + day) / 7.0,
             "month" => (n.d as f64 - 1.0 + day) / month(n.mo),
             "year" => {

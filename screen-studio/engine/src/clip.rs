@@ -29,6 +29,24 @@ pub struct Frame {
     pub look: Look,
 }
 
+impl Frame {
+    /// Its colour on the whole.
+    pub fn mean(&self) -> crate::doc::Ink {
+        let of = |v: &[u8], start: usize, step: usize| {
+            let (mut s, mut n) = (0u64, 0u64);
+            for c in v.iter().skip(start).step_by(step) {
+                s += *c as u64;
+                n += 1;
+            }
+            s as f32 / n.max(1) as f32 / 255.0
+        };
+        let c = [of(&self.y, 0, 97), of(&self.uv, 0, 38), of(&self.uv, 1, 38), 1.0];
+        let m = crate::gpu::mixing(self.look, 0);
+        let v = |i: usize| ((0..4).map(|j| m[i * 4 + j] * c[j]).sum::<f32>().clamp(0.0, 1.0) * 255.0).round() as u8;
+        crate::doc::Ink(v(0), v(1), v(2), 255)
+    }
+}
+
 /// Size as it is seen, how far the stored picture has to be turned for that (degrees, clockwise), and the length.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Info {
@@ -44,10 +62,17 @@ pub struct Want {
     /// the part that plays, in ms; `to` 0 = up to the end
     pub from: i64,
     pub to: i64,
-    /// half the size is enough
-    pub half: bool,
+    /// how many dots across and down it fills; (0, 0) = every dot is wanted
+    pub room: (u32, u32),
     /// pictures closer together than this are left out (µs)
     pub gap: i64,
+}
+
+impl Want {
+    /// Half the size is enough: the picture covers its room with dots to spare.
+    fn half(&self, i: &Info) -> bool {
+        self.room != (0, 0) && (self.room.0 as f32 / i.w as f32).max(self.room.1 as f32 / i.h as f32) <= 0.55
+    }
 }
 
 trait Source {
@@ -255,7 +280,7 @@ fn part(want: &Want, ms: i64) -> (i64, i64) {
 
 #[cfg(target_os = "android")]
 mod phone {
-    use super::*;
+    use super::{round, *};
     use ndk_sys::*;
     use std::{
         ffi::{CStr, CString},
@@ -556,7 +581,7 @@ mod phone {
                 ok(s, "picture")?;
                 let mut t = 0;
                 unsafe { AImage_getTimestamp(img, &mut t) };
-                let f = if t / 1000 + 5 < stamp { None } else { Some(unsafe { copy(img, self.want.half, old.take().unwrap_or_default()) }) };
+                let f = if t / 1000 + 5 < stamp { None } else { Some(unsafe { copy(img, self.want.half(&self.info), old.take().unwrap_or_default()) }) };
                 unsafe { AImage_delete(img) };
                 if let Some(f) = f {
                     return f.map(Some);
@@ -727,7 +752,7 @@ mod made {
             self.n += 1;
             self.last = at;
             let (_, t) = round(at, self.to - self.from);
-            let k = if self.want.half { 2 } else { 1 };
+            let k = if self.want.half(&self.info) { 2 } else { 1 };
             let (w, h) = (self.w / k & !1, self.h / k & !1);
             let mut f = old.unwrap_or_default();
             f.y.clear();
@@ -778,7 +803,7 @@ mod tests {
         let f = c.wait(100_500_000, long).unwrap();
         assert!((f.at - 100_500_000).abs() < 45_000 && (bar(&f) - 0.25).abs() < 0.05);
         // only a part of it
-        let c = Clip::open(p.clone(), Want { from: 1000, to: 1500, half: true, gap: 0 }, 600_000);
+        let c = Clip::open(p.clone(), Want { from: 1000, to: 1500, room: (100, 160), gap: 0 }, 600_000);
         let f = c.wait(600_000, long).unwrap();
         assert!((bar(&f) - 0.55).abs() < 0.05 && (f.w, f.h) == (160, 100), "{}", bar(&f));
         assert!(still(&p, 1000).is_ok_and(|(f, _)| (bar(&f) - 0.5).abs() < 0.05));

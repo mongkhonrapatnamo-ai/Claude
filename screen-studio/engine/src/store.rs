@@ -153,6 +153,14 @@ pub fn size(what: &str, screen: (f32, f32)) -> (f32, f32, &'static str) {
         _ => (screen.0.min(screen.1).max(1.0), screen.0.max(screen.1).max(1.0), "paper"),
     }
 }
+/// Which of the sizes a page is closest to.
+pub fn nearest(w: f32, h: f32, kind: &str) -> &'static str {
+    let far = |s: &(&'static str, &str, u32, u32)| {
+        let (a, b, _) = size(s.0, (1080.0, 2340.0));
+        ((a / w).ln().abs() + (b / h).ln().abs() + ((a / b) / (w / h)).ln().abs() * 2.0).abs()
+    };
+    SIZES.iter().filter(|s| s.1 == kind && s.0 != "three").min_by(|a, b| far(a).total_cmp(&far(b))).map_or("wide", |s| s.0)
+}
 /// An empty page, or the paper shark for a 3D scene.
 pub fn fresh(files: &Path, what: &str, name: &str, screen: (f32, f32)) -> Result<String, String> {
     let (w, h, kind) = size(what, screen);
@@ -198,7 +206,7 @@ impl Item {
             id: id.into(),
             moves: d.moves(),
             solid: d.layers.iter().any(|l| l.model.is_some()),
-            shot: d.from == "shot",
+            shot: d.from == "shot" && d.layers.len() == 1,
             clip: d.layers.iter().filter(|l| l.kind == "clip").map(|l| if l.to > l.from { l.to - l.from } else { l.len }).max().unwrap_or(0),
             film: d.layers.iter().any(|l| l.frames.len() > 1),
             scene: d.layers.iter().any(|l| l.kind == "scene"),
@@ -330,6 +338,7 @@ mod tests {
         assert_eq!((d.w, d.h, d.kind.as_str()), (1010.0, 270.0, "widget"));
         assert_eq!(size("paper", (2340.0, 1080.0)), (1080.0, 2340.0, "paper"));
         assert_eq!(plain(" a/b: ที่ "), "ab ที่");
+        assert_eq!((nearest(1010.0, 550.0, "widget"), nearest(500.0, 550.0, "widget"), nearest(700.0, 700.0, "widget"), nearest(250.0, 275.0, "icon")), ("wide", "small", "small", "icon"));
         let _ = std::fs::remove_dir_all(&f);
     }
 }

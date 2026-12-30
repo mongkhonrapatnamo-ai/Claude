@@ -1,0 +1,13 @@
+<resources>
+    <string name="w_wide">วิดเจ็ตกว้าง</string>
+    <string name="w_small">วิดเจ็ตเล็ก</string>
+    <string name="w_icon">ไอคอนแอป</string>
+    <string name="w_bar">วิดเจ็ตแถบ</string>
+    <string name="w_half">แถบครึ่งเดียว</string>
+    <string name="w_big">วิดเจ็ตใหญ่</string>
+    <string name="w_tall">วิดเจ็ตสูง</string>
+    <string name="d_widget">งานของคุณ กดค้างเพื่อเปลี่ยนแบบ</string>
+    <string name="d_icon">รูปของคุณที่กดแล้วเปิดแอป</string>
+    <string name="d_paper">วอลเปเปอร์ของคุณเอง หยุดเองเมื่อมองไม่เห็น</string>
+    <string name="setup">เลือกแบบ</string>
+</resources>

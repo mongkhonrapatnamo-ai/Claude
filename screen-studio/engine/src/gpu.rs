@@ -15,10 +15,13 @@ pub struct Gpu {
     pub sharp: wgpu::Sampler,
     pub white: Tex,
     pub three: std::sync::OnceLock<crate::model::Pipes>,
+    /// itself, for work on other threads
+    pub me: std::sync::OnceLock<std::sync::Weak<Gpu>>,
     /// set when the phone took the graphics card away: everything has to be made again
     pub lost: std::sync::Arc<std::sync::atomic::AtomicBool>,
     quad: [[std::sync::OnceLock<wgpu::RenderPipeline>; 5]; 2],
     quad_layout: wgpu::BindGroupLayout,
+    video: std::sync::OnceLock<wgpu::RenderPipeline>,
     /// shared by everyone who hands work over, held alone while a window is set up
     turn: std::sync::RwLock<()>,
 }
@@ -140,6 +143,74 @@ fn both(m: i32, b: vec3f, s: vec3f) -> vec3f {
   return vec4f(c, s.a + b.a * (1.0 - s.a));
 }"#;
 
+/// The picture of a clip: brightness and colours as the decoder gives them, turned into an ordinary picture in one go.
+pub struct Video {
+    y: wgpu::Texture,
+    uv: wgpu::Texture,
+    ubo: wgpu::Buffer,
+    bind: wgpu::BindGroup,
+    size: (u32, u32),
+    turn: u32,
+    look: crate::clip::Look,
+    pub out: Tex,
+}
+impl Video {
+    pub fn fits(&self, f: &crate::clip::Frame, turn: u32) -> bool {
+        self.size == (f.w, f.h) && self.turn == turn
+    }
+}
+
+const VIDEO: &str = r#"
+struct U { r: vec4f, g: vec4f, b: vec4f, k: vec4f }
+@group(0) @binding(0) var ty: texture_2d<f32>; @group(0) @binding(1) var tc: texture_2d<f32>;
+@group(0) @binding(2) var s: sampler; @group(0) @binding(3) var<uniform> u: U;
+struct V { @builtin(position) p: vec4f, @location(0) q: vec2f }
+@vertex fn vs(@builtin(vertex_index) i: u32) -> V {
+  let q = vec2f(f32(i & 1u), f32(i >> 1u)); let t = i32(u.k.y + 0.5); var o: V;
+  o.p = vec4f(q.x * 2.0 - 1.0, 1.0 - q.y * 2.0, 0.0, 1.0); o.q = q;
+  if (t == 1) { o.q = vec2f(q.y, 1.0 - q.x); }
+  if (t == 2) { o.q = vec2f(1.0) - q; }
+  if (t == 3) { o.q = vec2f(1.0 - q.y, q.x); }
+  return o;
+}
+fn pq(e: vec3f) -> vec3f {
+  let p = pow(e, vec3f(1.0 / 78.84375));
+  return pow(max(p - vec3f(0.8359375), vec3f(0.0)) / (vec3f(18.8515625) - 18.6875 * p), vec3f(1.0 / 0.1593017578125)) * (10000.0 / 203.0);
+}
+fn hlg(e: vec3f) -> vec3f {
+  let l = select((exp((e - vec3f(0.55991073)) / 0.17883277) + vec3f(0.28466892)) / 12.0, e * e / 3.0, e <= vec3f(0.5));
+  return l * pow(max(dot(l, vec3f(0.2627, 0.6780, 0.0593)), 1e-4), 0.2) * (1000.0 / 203.0);
+}
+@fragment fn fs(v: V) -> @location(0) vec4f {
+  let c = vec4f(textureSample(ty, s, v.q).r, textureSample(tc, s, v.q).rg, 1.0);
+  var o = clamp(vec3f(dot(u.r, c), dot(u.g, c), dot(u.b, c)), vec3f(0.0), vec3f(1.0));
+  if (u.k.x > 0.5) {
+    var l = select(hlg(o), pq(o), u.k.x > 1.5);
+    l = max(vec3f(dot(l, vec3f(1.6605, -0.5876, -0.0728)), dot(l, vec3f(-0.1246, 1.1329, -0.0083)), dot(l, vec3f(-0.0182, -0.1006, 1.1187))), vec3f(0.0));
+    let m = max(l.r, max(l.g, l.b));
+    if (m > 0.6) { l *= (0.6 + 0.4 * (1.0 - exp(-(m - 0.6) / 0.4))) / m; }
+    o = select(1.055 * pow(l, vec3f(1.0 / 2.4)) - vec3f(0.055), 12.92 * l, l <= vec3f(0.0031308));
+  }
+  return vec4f(o, 1.0);
+}"#;
+
+/// The numbers that turn brightness and colour into red, green and blue.
+pub fn mixing(l: crate::clip::Look, turn: u32) -> [f32; 16] {
+    let (r, b) = [(0.299f32, 0.114f32), (0.2126, 0.0722), (0.2627, 0.0593)][l.matrix.min(2) as usize];
+    let g = 1.0 - r - b;
+    let (yk, yo, ck, co) = if l.full { (1.0, 0.0, 1.0, -128.0 / 255.0) } else { (255.0 / 219.0, -16.0 / 219.0, 255.0 / 224.0, -128.0 / 224.0) };
+    let (rv, bu) = (2.0 * (1.0 - r), 2.0 * (1.0 - b));
+    let (gu, gv) = (bu * b / g, rv * r / g);
+    #[rustfmt::skip]
+    let m = [
+        yk, 0.0, rv * ck, yo + rv * co,
+        yk, -gu * ck, -gv * ck, yo - (gu + gv) * co,
+        yk, bu * ck, 0.0, yo + bu * co,
+        l.curve as f32, (turn / 90 % 4) as f32, 0.0, 0.0,
+    ];
+    m
+}
+
 /// A drawing mistake must not close the app: it is written down and the frame goes on.
 fn log_error(e: &str) {
     log::error!("graphics: {e}");
@@ -220,12 +291,21 @@ impl Gpu {
             smooth,
             sharp,
             white,
+            me: Default::default(),
             lost,
             three: Default::default(),
             quad: Default::default(),
             quad_layout,
+            video: Default::default(),
             turn: Default::default(),
         })
+    }
+
+    /// The same, for everyone to share: long work such as reading a model can then go on beside the drawing.
+    pub fn shared(self) -> std::sync::Arc<Gpu> {
+        let g = std::sync::Arc::new(self);
+        let _ = g.me.set(std::sync::Arc::downgrade(&g));
+        g
     }
 
     /// All work goes to the graphics card through here, from whichever thread.
@@ -318,6 +398,92 @@ impl Gpu {
                 cache: None,
             })
         })
+    }
+
+    fn video_pipe(&self) -> &wgpu::RenderPipeline {
+        self.video.get_or_init(|| {
+            let m = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("video"), source: wgpu::ShaderSource::Wgsl(VIDEO.into()) });
+            self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("video"),
+                layout: None,
+                vertex: wgpu::VertexState { module: &m, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &m,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        })
+    }
+
+    /// Room for the pictures of a clip that look like this one.
+    pub fn video(&self, f: &crate::clip::Frame, turn: u32) -> Video {
+        let tex = |w: u32, h: u32, format| {
+            self.device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d { width: w.max(1), height: h.max(1), depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            })
+        };
+        let (y, uv) = (tex(f.w, f.h, wgpu::TextureFormat::R8Unorm), tex(f.w / 2, f.h / 2, wgpu::TextureFormat::Rg8Unorm));
+        let ubo = self.buffer(bytemuck::cast_slice(&mixing(f.look, turn)), wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.video_pipe().get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&y.create_view(&Default::default())) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&uv.create_view(&Default::default())) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.smooth) },
+                wgpu::BindGroupEntry { binding: 3, resource: ubo.as_entire_binding() },
+            ],
+        });
+        let (w, h) = if turn % 180 == 90 { (f.h, f.w) } else { (f.w, f.h) };
+        Video { y, uv, ubo, bind, size: (f.w, f.h), turn, look: f.look, out: self.canvas(w, h) }
+    }
+
+    /// Shows the next picture of a clip.
+    pub fn feed(&self, enc: &mut wgpu::CommandEncoder, v: &mut Video, f: &crate::clip::Frame) {
+        if f.y.len() < (f.w * f.h) as usize || f.uv.len() < (f.w / 2 * (f.h / 2) * 2) as usize || v.size != (f.w, f.h) {
+            return;
+        }
+        if v.look != f.look {
+            v.look = f.look;
+            self.queue.write_buffer(&v.ubo, 0, bytemuck::cast_slice(&mixing(f.look, v.turn)));
+        }
+        let put = |t: &wgpu::Texture, px: &[u8], w: u32, h: u32, row: u32| {
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: t, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                px,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None },
+                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            )
+        };
+        put(&v.y, &f.y, f.w, f.h, f.w);
+        put(&v.uv, &f.uv, f.w / 2, f.h / 2, f.w / 2 * 2);
+        let mut p = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("video"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &v.out.v,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+            })],
+            ..Default::default()
+        });
+        p.set_pipeline(self.video_pipe());
+        p.set_bind_group(0, &v.bind, &[]);
+        p.draw(0..4, 0..1);
     }
 
     /// Reads a canvas back as a picture (for thumbnails and widgets).

@@ -1,6 +1,6 @@
 //! The look: colours, letters, icons and the few controls the whole app is made of.
 
-use crate::doc::Ink;
+use crate::{doc::Ink, words};
 use egui::{Align2, Color32, CornerRadius, FontFamily, FontId, Id, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use std::{
     cell::RefCell,
@@ -32,8 +32,7 @@ pub enum Did {
 }
 
 pub struct Kit {
-    words: HashMap<String, [String; 2]>,
-    icons: HashMap<String, Vec<Vec<Pos2>>>,
+    icons: HashMap<&'static str, Vec<Vec<Pos2>>>,
     pub thai: bool,
     rows: RefCell<HashMap<(u64, u32), Arc<str>>>,
 }
@@ -83,18 +82,75 @@ pub fn style(ctx: &egui::Context) {
     });
 }
 
-impl Kit {
-    pub fn new(words: &str, icons: &str) -> Kit {
-        let icons: HashMap<String, String> = serde_json::from_str(icons).unwrap_or_default();
-        Kit {
-            words: serde_json::from_str(words).unwrap_or_default(),
-            icons: icons.into_iter().map(|(k, d)| (k, path(&d))).collect(),
-            thai: false,
-            rows: Default::default(),
-        }
+// ------------------------------------------------------------------------------------------------ what moves under the finger
+
+const HIDDEN: egui::scroll_area::ScrollBarVisibility = egui::scroll_area::ScrollBarVisibility::AlwaysHidden;
+
+/// A page that moves up and down. egui's own rule waits for the first touch before it believes in fingers, and then misses that one: here they always count.
+pub fn down<R>(ui: &mut Ui, key: &str, f: impl FnOnce(&mut Ui) -> R) -> egui::scroll_area::ScrollAreaOutput<R> {
+    let out = above(ui, key, |ui| {
+        egui::ScrollArea::vertical().id_salt(key).scroll_bar_visibility(HIDDEN).scroll_source(egui::scroll_area::ScrollSource::ALL).auto_shrink(false).show(ui, f)
+    });
+    let slot = ui.scope_id().with(("down", key));
+    ui.data_mut(|d| d.insert_temp(slot, out.id.with("area")));
+    out
+}
+/// What stands above such a page and does not move with it: a finger that goes up or down on it still moves the page.
+pub fn above<R>(ui: &mut Ui, key: &str, f: impl FnOnce(&mut Ui) -> R) -> R {
+    let (slot, page) = (ui.scope_id().with(("down", key)), id("page"));
+    let (mine, was) = ui.data(|d| (d.get_temp::<Id>(slot), d.get_temp::<Id>(page)));
+    let put = |ui: &Ui, i: Option<Id>| {
+        ui.data_mut(|d| match i {
+            Some(i) => {
+                d.insert_temp(page, i);
+            }
+            None => {
+                d.remove::<Id>(page);
+            }
+        });
+    };
+    put(ui, mine);
+    let r = f(ui);
+    put(ui, was);
+    r
+}
+/// A row in it that moves sideways.
+pub fn along(ui: &mut Ui, key: &str, f: impl FnOnce(&mut Ui)) {
+    let out = egui::ScrollArea::horizontal()
+        .id_salt(key)
+        .scroll_bar_visibility(HIDDEN)
+        .scroll_source(egui::scroll_area::ScrollSource::ALL)
+        .auto_shrink([false, true])
+        .show(ui, |ui| ui.horizontal(|ui| f(ui)));
+    if ui.ctx().dragged_id() == Some(out.id.with("area")) {
+        passes_on(ui);
     }
-    pub fn w<'a>(&'a self, k: &'a str) -> &'a str {
-        self.words.get(k).map_or(k, |w| &w[self.thai as usize])
+}
+/// A finger that goes up or down moves the page, whatever it came down on. Which way it goes is decided once, at the beginning. True = the page has it now.
+fn passes_on(ui: &Ui) -> bool {
+    let (from, at, since) = ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.press_start_time()));
+    let (Some(from), Some(at), Some(since)) = (from, at, since) else { return false };
+    let (d, way) = (at - from, id("way"));
+    if d.length() < 6.0 || ui.data(|x| x.get_temp::<f64>(way)) == Some(since) {
+        return false;
+    }
+    if d.y.abs() > d.x.abs()
+        && let Some(p) = ui.data(|x| x.get_temp::<Id>(id("page")))
+    {
+        ui.ctx().set_dragged_id(p);
+        return true;
+    }
+    ui.data_mut(|x| x.insert_temp(way, since));
+    false
+}
+
+impl Kit {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Kit {
+        Kit { icons: words::icons().map(|(k, d)| (k, path(d))).collect(), thai: crate::state::thai(), rows: Default::default() }
+    }
+    pub fn w<'a>(&self, k: &'a str) -> &'a str {
+        words::get(k, self.thai)
     }
 
     pub fn icon(&self, p: &egui::Painter, name: &str, c: Pos2, size: f32, color: Color32) {
@@ -210,20 +266,39 @@ impl Kit {
 
     /// A row of choices that scrolls sideways when it doesn't fit.
     pub fn chips(&self, ui: &mut Ui, id: &str, all: &[(&str, &str)], now: &str) -> Option<String> {
+        self.chips_wide(ui, id, all, now, 0.0)
+    }
+    /// The same row, but it runs on to the edges of the page, which are `side` away.
+    pub fn chips_wide(&self, ui: &mut Ui, key: &str, all: &[(&str, &str)], now: &str, side: f32) -> Option<String> {
         let mut hit = None;
-        egui::ScrollArea::horizontal().id_salt(id).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).auto_shrink([false, true]).show(
-            ui,
-            |ui| {
-                ui.horizontal(|ui| {
-                    for (k, t) in all {
-                        if self.chip(ui, t, *k == now) {
-                            hit = Some(k.to_string());
-                        }
-                        ui.add_space(8.0);
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover());
+        // on its own, so that the page around it does not grow with it
+        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(r.expand2(vec2(side, 0.0))).id_salt(key));
+        along(&mut row, key, |ui| {
+            ui.add_space(side);
+            for (k, t) in all {
+                if self.chip(ui, t, *k == now) {
+                    hit = Some(k.to_string());
+                }
+                ui.add_space(8.0);
+            }
+            ui.add_space((side - 8.0).max(0.0));
+        });
+        hit
+    }
+    /// All choices in sight, in as many rows as they need.
+    pub fn choices(&self, ui: &mut Ui, all: &[(&str, &str)], now: &str) -> Option<String> {
+        let mut hit = None;
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            ui.horizontal_wrapped(|ui| {
+                for (k, t) in all {
+                    if self.chip(ui, t, *k == now) {
+                        hit = Some(k.to_string());
                     }
-                })
-            },
-        );
+                }
+            });
+        });
         hit
     }
 
@@ -273,8 +348,10 @@ impl Kit {
         let mut did = Did::Nothing;
         let x0 = t.min.x + 10.0;
         let x1 = t.max.x - 10.0;
+        let gone = a.dragged() && passes_on(ui);
         if let Some(p) = a.interact_pointer_pos()
             && (a.dragged() || a.clicked())
+            && !gone
         {
             *v = lo + ((p.x - x0) / (x1 - x0)).clamp(0.0, 1.0) * (hi - lo);
             did = Did::Moving;
@@ -356,22 +433,82 @@ impl Kit {
         did
     }
 
-    /// A white box with round corners; gives the inside.
-    pub fn card<R>(&self, ui: &mut Ui, pad: f32, f: impl FnOnce(&mut Ui) -> R) -> R {
-        let at = ui.painter().add(Shape::Noop);
+    /// One line of a list: icon and words. `tail` is an icon at the end.
+    pub fn row(&self, ui: &mut Ui, icon: &str, text: &str, color: Color32, tail: &str) -> bool {
+        let (r, a) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::click());
+        let p = ui.painter();
+        if a.is_pointer_button_down_on() {
+            p.rect_filled(r, radius(14.0), BACK);
+        }
+        self.icon(p, icon, pos2(r.min.x + 16.0, r.center().y), 23.0, color);
+        let end = if tail.is_empty() { 8.0 } else { 36.0 };
+        let g = short(p, text, font(16.0, 500), color, r.width() - 46.0 - end);
+        p.galley(pos2(r.min.x + 46.0, r.center().y - g.size().y / 2.0), g, color);
+        if !tail.is_empty() {
+            self.icon(p, tail, pos2(r.max.x - 16.0, r.center().y), 20.0, SOFT);
+        }
+        named(&a, text);
+        a.clicked()
+    }
+
+    /// Words with a switch at the end of the line.
+    pub fn switch(&self, ui: &mut Ui, text: &str, on: bool) -> bool {
         let w = ui.available_width();
-        let top = ui.cursor().min;
-        let r = ui.scope_builder(egui::UiBuilder::new().max_rect(Rect::from_min_size(top + vec2(pad, pad), vec2(w - pad * 2.0, 4000.0))), |ui| f(ui));
-        let b = Rect::from_min_size(top, vec2(w, r.response.rect.height() + pad * 2.0));
-        ui.allocate_rect(b, Sense::hover());
-        let _ = at;
-        ui.painter().rect_stroke(b, radius(20.0), Stroke::new(1.0, LINE), StrokeKind::Inside);
-        r.inner
+        let t = self.fit(ui, text, &font(15.0, 500), w - 66.0);
+        let g = ui.painter().layout_no_wrap(t.to_string(), font(15.0, 500), INK);
+        let (r, a) = ui.allocate_exact_size(vec2(w, g.size().y.max(28.0) + 16.0), Sense::click());
+        let f = ui.ctx().animate_bool(a.id, on);
+        let p = ui.painter();
+        p.galley(pos2(r.min.x, r.center().y - g.size().y / 2.0), g, INK);
+        let b = Rect::from_center_size(pos2(r.max.x - 25.0, r.center().y), vec2(50.0, 30.0));
+        p.rect_filled(b, radius(15.0), LINE.lerp_to_gamma(SEA, f));
+        p.circle_filled(pos2(b.min.x + 15.0 + 20.0 * f, b.center().y), 12.0, WHITE);
+        named(&a, text);
+        a.clicked()
+    }
+
+    /// Words that can be tapped, without a box around them.
+    pub fn link(&self, ui: &mut Ui, text: &str, color: Color32) -> bool {
+        let (r, a) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
+        let c = if a.is_pointer_button_down_on() { SOFT } else { color };
+        ui.painter().text(r.center(), Align2::CENTER_CENTER, text.replace('\u{200b}', ""), font(15.0, 600), c);
+        named(&a, text);
+        a.clicked()
     }
 }
 
-fn named(a: &Response, name: &str) {
+/// One line of words that ends in … when it doesn't fit.
+pub fn short(p: &egui::Painter, text: &str, f: FontId, color: Color32, width: f32) -> Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.replace('\u{200b}', ""), f, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(1.0));
+    p.layout_job(job)
+}
+
+/// A white box with round corners; gives the inside.
+pub fn card<R>(ui: &mut Ui, pad: f32, f: impl FnOnce(&mut Ui) -> R) -> R {
+    let w = ui.available_width();
+    let top = ui.cursor().min;
+    let r = ui.scope_builder(egui::UiBuilder::new().max_rect(Rect::from_min_size(top + vec2(pad, pad), vec2(w - pad * 2.0, 4000.0))), |ui| f(ui));
+    let b = Rect::from_min_size(top, vec2(w, r.response.rect.height() + pad * 2.0));
+    ui.allocate_rect(b, Sense::hover());
+    ui.painter().rect_stroke(b, radius(20.0), Stroke::new(1.0, LINE), StrokeKind::Inside);
+    r.inner
+}
+
+pub fn named(a: &Response, name: &str) {
     a.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    NAMES.with_borrow_mut(|n| {
+        if let Some(n) = n {
+            n.push((name.replace('\u{200b}', ""), a.interact_rect));
+        }
+    });
+}
+thread_local! {
+    static NAMES: RefCell<Option<Vec<(String, Rect)>>> = const { RefCell::new(None) };
+}
+/// Where everything with a name was in the last picture, for whoever presses buttons without eyes. The first call begins the list.
+pub fn names() -> Vec<(String, Rect)> {
+    NAMES.with_borrow_mut(|n| n.replace(vec![])).unwrap_or_default()
 }
 pub fn id(s: impl std::hash::Hash + std::fmt::Debug) -> Id {
     Id::unique(format!("{s:?}"))

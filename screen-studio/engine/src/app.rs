@@ -1,60 +1,109 @@
-//! The Rust prototype's pages: screen, library, studio, connect. The studio's editor is in edit.rs.
+//! The app itself: what is open, what the fingers do, and one picture after the other. What it looks like is in pages.rs, sheets.rs, framer.rs and edit.rs.
 
 use crate::{
-    doc::Doc,
+    ask,
+    bring::{self, Got},
+    doc::{Doc, Layer},
     edit::Editor,
+    framer::Framer,
     gpu::{Gpu, Tex},
     kit::*,
-    live::{self, Facts},
-    page::{self, Eye, Stage, Target},
+    live,
+    page::{Eye, Stage, Target},
     raster::Pic,
+    setup::Setup,
+    state::{self, State},
+    store::{self, Item, Lib},
+    words,
 };
-use egui::{Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use egui::{Pos2, Rect, Response, Ui, Vec2, pos2, vec2};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, mpsc},
-    time::UNIX_EPOCH,
 };
 
-#[derive(Clone)]
-pub struct Item {
-    pub id: String,
-    pub name: String,
-    pub kind: String,
-    pub w: f32,
-    pub h: f32,
-    pub moves: bool,
-    pub solid: bool,
-    pub changed: u64,
-}
-
-#[derive(Default, Clone)]
-pub struct Chosen {
-    pub home: String,
-    pub lock: String,
-    pub last: String,
-}
-
-#[derive(Clone, PartialEq)]
-enum Sheet {
-    None,
-    Pick(&'static str),
+/// What slides over the pages from the bottom of the screen.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Sheet {
+    /// chooses a wallpaper for a screen
+    Paper(state::Place),
     Item(String),
-    Delete(String),
+    Delete(Vec<String>),
+    /// which ones take turns
+    Turns,
+    /// the time of the day one of them is for
+    Time(String),
+}
+/// What happens once the editor is closed.
+#[derive(Clone, PartialEq, Debug)]
+pub enum After {
+    Pin(String),
+    Use(String),
 }
 
-/// A project that plays in a small window of its own.
-struct Show {
-    id: String,
+/// What the phone tells about itself.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Phone {
+    /// the wallpaper on the home screen is ours
+    pub set: bool,
+    /// how many pictures there are in the older wallpaper app
+    pub walls: Option<i32>,
+    /// the app that loads from links is there
+    pub link: bool,
+    pub version: String,
+}
+
+/// An app on this phone.
+#[derive(Clone, Debug, Default)]
+pub struct Other {
+    pub pkg: String,
+    pub label: String,
+    /// changes when its picture was written
+    pub icon: u64,
+}
+
+/// A design that plays in a window of its own on a page.
+pub struct Show {
+    pub id: String,
     stamp: u64,
-    doc: Doc,
+    pub doc: Doc,
     stage: Stage,
     tex: Tex,
     tid: egui::TextureId,
     from: f64,
+    seen: f64,
     want: bool,
+    /// everything in it has been read
+    drawn: bool,
+}
+
+/// What a helper has done.
+pub enum Did {
+    /// a file became something; who asked for it
+    Got(String, Result<Got, String>),
+    /// a design to show
+    Open(String),
+    Cmd(Value),
+    /// key of a word
+    Tell(&'static str),
+    /// one more picture from the older wallpaper app
+    Moved,
+    Nothing,
+}
+type Work = Box<dyn FnOnce() -> Did + Send>;
+
+/// Several files on their way into the library.
+#[derive(Default)]
+struct Coming {
+    tag: String,
+    of: usize,
+    done: usize,
+    got: Vec<String>,
+    bad: Vec<String>,
 }
 
 pub struct App {
@@ -62,43 +111,50 @@ pub struct App {
     pub ctx: egui::Context,
     render: egui_wgpu::Renderer,
     pub kit: Kit,
-    files: PathBuf,
+    pub(crate) files: PathBuf,
+    /// of the window, in dots
     pub size: (u32, u32),
     pub density: f32,
     pub top: f32,
     pub bottom: f32,
     events: Vec<egui::Event>,
     finger: Option<i32>,
+    /// every finger that is down
+    pub(crate) fingers: BTreeMap<i32, Pos2>,
     pub(crate) held: i32,
+    /// what the phone is asked to do
     pub out: VecDeque<String>,
-    tab: usize,
-    sheet: Sheet,
-    filter: String,
+    pub tab: usize,
+    pub(crate) sheets: Vec<Sheet>,
+    pub(crate) filter: String,
+    lib: Lib,
     pub items: Vec<Item>,
-    pub chosen: Chosen,
-    thumbs: Thumbs,
-    shows: [Option<Show>; 2],
+    pub st: State,
+    stamp: u64,
+    pub phone: Phone,
+    pub apps: Vec<Other>,
+    pub(crate) thumbs: Thumbs,
+    shows: BTreeMap<&'static str, Show>,
     pub editor: Option<Editor>,
+    pub framer: Option<Framer>,
+    pub setup: Option<Setup>,
     toast: Option<(String, f64)>,
-    step: usize,
-    what: String,
-    pub scroll: Option<(Vec<PathBuf>, f32)>,
-    now: f64,
-    /// sent once the editor is closed
-    pub after: Option<Value>,
-}
-
-/// Which designs may go where.
-fn fits(i: &Item, slot: &str) -> bool {
-    match slot {
-        "home" | "lock" => i.kind == "paper",
-        "icon" => i.kind == "icon",
-        _ => i.kind == "widget",
-    }
-}
-
-pub fn changed(p: &Path) -> u64 {
-    std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64)
+    work: mpsc::Sender<Work>,
+    done: mpsc::Receiver<Did>,
+    pub(crate) busy: usize,
+    coming: Option<Coming>,
+    /// chosen in the library with a long press
+    pub(crate) picks: Vec<String>,
+    long: Option<egui::Id>,
+    pub(crate) step: usize,
+    pub(crate) what: String,
+    pub(crate) search: String,
+    pub now: f64,
+    pub after: Option<After>,
+    /// the design whose name is being typed
+    pub(crate) naming: Option<String>,
+    /// pictures that are still to come from the older wallpaper app, and how many there were
+    pub(crate) moving: Option<(usize, usize)>,
 }
 
 // ------------------------------------------------------------------------------------------------ small pictures
@@ -106,8 +162,8 @@ pub fn changed(p: &Path) -> u64 {
 struct Job {
     key: String,
     stamp: u64,
-    path: PathBuf,
-    project: bool,
+    /// a design, or simply a picture
+    from: Result<String, PathBuf>,
 }
 type Ready = (String, u64, Option<Pic>);
 struct Thumb {
@@ -116,58 +172,44 @@ struct Thumb {
     used: u64,
 }
 /// Small pictures are read and drawn by two helpers in the background and kept while they are in sight.
-struct Thumbs {
+pub(crate) struct Thumbs {
     jobs: mpsc::Sender<Job>,
     ready: mpsc::Receiver<Ready>,
     have: HashMap<String, Thumb>,
     waiting: HashSet<String>,
     turn: u64,
-}
-
-fn small(gpu: &Gpu, dir: &Path, stamp: u64) -> Option<Pic> {
-    let f = dir.join("thumb.png");
-    if changed(&f) >= stamp
-        && let Ok(b) = std::fs::read(&f)
-        && let Ok(p) = Pic::from_file(&b)
-    {
-        return Some(p);
-    }
-    let d = Doc::parse(&std::fs::read_to_string(dir.join("project.json")).ok()?).ok()?;
-    let k = (360.0 / d.w).min(780.0 / d.h);
-    let p = page::picture(gpu, dir, &d, ((d.w * k) as u32).max(1), ((d.h * k) as u32).max(1), d.dur as i64 / 5, &Facts::still()).ok()?;
-    if let Ok(b) = p.png() {
-        let t = dir.join("thumb.tmp");
-        if std::fs::write(&t, b).is_ok() {
-            let _ = std::fs::rename(&t, &f);
-        }
-    }
-    Some(p)
+    /// how bright each one is, 0..1
+    lights: HashMap<String, f32>,
 }
 
 impl Thumbs {
-    fn new(gpu: Arc<Gpu>) -> Self {
+    fn new(gpu: Arc<Gpu>, files: &Path) -> Self {
         let (jobs, inbox) = mpsc::channel::<Job>();
         let (done, ready) = mpsc::channel();
         let inbox = Arc::new(Mutex::new(inbox));
         for _ in 0..2 {
-            let (i, d, g) = (inbox.clone(), done.clone(), gpu.clone());
+            let (i, d, g, f) = (inbox.clone(), done.clone(), gpu.clone(), files.to_path_buf());
             std::thread::spawn(move || {
                 loop {
                     let Ok(j) = i.lock().unwrap().recv() else { return };
-                    let p = if j.project { small(&g, &j.path, j.stamp) } else { std::fs::read(&j.path).ok().and_then(|b| Pic::from_file(&b).ok()) };
+                    let path = match &j.from {
+                        Ok(id) => ask::thumb(&g, &f, id).ok(),
+                        Err(p) => Some(p.clone()),
+                    };
+                    let p = path.and_then(|p| std::fs::read(p).ok()).and_then(|b| Pic::from_file(&b).ok());
                     if d.send((j.key, j.stamp, p)).is_err() {
                         return;
                     }
                 }
             });
         }
-        Thumbs { jobs, ready, have: HashMap::new(), waiting: HashSet::new(), turn: 0 }
+        Thumbs { jobs, ready, have: HashMap::new(), waiting: HashSet::new(), turn: 0, lights: HashMap::new() }
     }
-    fn get(&mut self, key: &str, stamp: u64, path: impl FnOnce() -> PathBuf, project: bool) -> Option<(egui::TextureId, Vec2)> {
+    pub fn get(&mut self, key: &str, stamp: u64, from: impl FnOnce() -> Result<String, PathBuf>) -> Option<(egui::TextureId, Vec2)> {
         let t = self.turn;
         let e = self.have.get_mut(key);
         if e.as_ref().is_none_or(|e| e.stamp != stamp) && self.waiting.insert(key.into()) {
-            let _ = self.jobs.send(Job { key: key.into(), stamp, path: path(), project });
+            let _ = self.jobs.send(Job { key: key.into(), stamp, from: from() });
         }
         e.and_then(|e| {
             e.used = t;
@@ -183,6 +225,7 @@ impl Thumbs {
             n += 1;
             self.waiting.remove(&k);
             let tex = p.map(|p| {
+                self.lights.insert(k.clone(), p.mean().light());
                 let t = gpu.tex(&p);
                 let i = r.register_native_texture(&gpu.device, &t.v, wgpu::FilterMode::Linear);
                 (t, i)
@@ -191,10 +234,10 @@ impl Thumbs {
                 r.free_texture(&i);
             }
         }
-        if self.have.len() > 90 {
+        if self.have.len() > 140 {
             let mut u: Vec<(u64, String)> = self.have.iter().map(|(k, v)| (v.used, k.clone())).collect();
             u.sort();
-            for (_, k) in u.into_iter().take(self.have.len() - 90) {
+            for (_, k) in u.into_iter().take(self.have.len() - 140) {
                 if let Some(Thumb { tex: Some((_, i)), .. }) = self.have.remove(&k) {
                     r.free_texture(&i);
                 }
@@ -206,16 +249,27 @@ impl Thumbs {
 // ------------------------------------------------------------------------------------------------ the app
 
 impl App {
-    pub fn new(gpu: Arc<Gpu>, format: wgpu::TextureFormat, files: PathBuf, words: &str, icons: &str) -> App {
+    pub fn new(gpu: Arc<Gpu>, format: wgpu::TextureFormat) -> App {
+        let files = ask::home().files;
         let ctx = egui::Context::default();
         style(&ctx);
         let render = egui_wgpu::Renderer::new(&gpu.device, format, Default::default());
-        let mut a = App {
-            thumbs: Thumbs::new(gpu.clone()),
+        let (work, inbox) = mpsc::channel::<Work>();
+        let (tell, done) = mpsc::channel();
+        std::thread::spawn(move || {
+            for w in inbox {
+                let d = std::panic::catch_unwind(std::panic::AssertUnwindSafe(w)).unwrap_or(Did::Tell("bad_file"));
+                if tell.send(d).is_err() {
+                    return;
+                }
+            }
+        });
+        App {
+            thumbs: Thumbs::new(gpu.clone(), &files),
             gpu,
             ctx,
             render,
-            kit: Kit::new(words, icons),
+            kit: Kit::new(),
             files,
             size: (1080, 2340),
             density: 2.625,
@@ -223,88 +277,141 @@ impl App {
             bottom: 0.0,
             events: vec![],
             finger: None,
+            fingers: BTreeMap::new(),
             held: 0,
             out: VecDeque::new(),
             tab: 0,
-            sheet: Sheet::None,
+            sheets: vec![],
             filter: "all".into(),
+            lib: Lib::default(),
             items: vec![],
-            chosen: Chosen::default(),
-            shows: [None, None],
+            st: State::default(),
+            stamp: 0,
+            phone: Phone::default(),
+            apps: vec![],
+            shows: BTreeMap::new(),
             editor: None,
+            framer: None,
+            setup: None,
             toast: None,
+            work,
+            done,
+            busy: 0,
+            coming: None,
+            picks: vec![],
+            long: None,
             step: 0,
             what: "paper".into(),
-            scroll: None,
+            search: String::new(),
             now: 0.0,
             after: None,
-        };
-        a.reload();
-        a
+            naming: None,
+            moving: None,
+        }
+    }
+    pub fn files(&self) -> &Path {
+        &self.files
     }
     pub fn dir(&self, id: &str) -> PathBuf {
-        self.files.join("library").join(id)
+        store::dir(&self.files, id)
     }
     pub fn cmd(&mut self, v: Value) {
         self.out.push_back(v.to_string());
     }
-
-    pub fn reload(&mut self) {
-        let mut v: Vec<Item> = std::fs::read_dir(self.files.join("library"))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|e| {
-                let f = e.path().join("project.json");
-                let d = Doc::parse(&std::fs::read_to_string(&f).ok()?).ok()?;
-                Some(Item {
-                    id: e.file_name().into_string().ok()?,
-                    moves: d.moves(),
-                    solid: d.layers.iter().any(|l| l.model.is_some()),
-                    name: d.name,
-                    kind: d.kind,
-                    w: d.w,
-                    h: d.h,
-                    changed: changed(&f),
-                })
-            })
-            .collect();
-        v.sort_by_key(|i| std::cmp::Reverse(i.changed));
-        self.items = v;
+    pub fn item(&self, id: &str) -> Option<Item> {
+        self.items.iter().find(|i| i.id == id).cloned()
+    }
+    /// Milliseconds on the clock of the wall.
+    pub fn clock(&self) -> i64 {
+        live::facts().now.millis()
     }
 
-    /// Things that happened on the Android side.
+    /// Gives a longer piece of work to the helper. What it did comes back in [collect].
+    pub fn job(&mut self, f: impl FnOnce() -> Did + Send + 'static) {
+        self.busy += 1;
+        let _ = self.work.send(Box::new(f));
+    }
+    /// Changes what is chosen; everybody who shows it hears about it.
+    pub fn change(&mut self, f: impl FnOnce(&mut State)) {
+        state::change(f);
+        self.look();
+    }
+    /// The library or the choice may be different now.
+    fn look(&mut self) {
+        let s = state::stamp();
+        if s == self.stamp {
+            return;
+        }
+        let first = self.stamp == 0;
+        self.stamp = s;
+        self.st = state::get();
+        self.kit.thai = self.st.thai();
+        self.items = self.lib.list(&self.files);
+        if !first {
+            self.cmd(json!({"do": "changed"}));
+        }
+    }
+
+    /// Things that happened on the phone's side.
     pub fn event(&mut self, s: &str) {
         let Ok(v) = serde_json::from_str::<Value>(s) else { return };
         let t = |k: &str| v[k].as_str().unwrap_or_default().to_string();
-        if v["lang"].is_string() {
-            self.kit.thai = v["lang"] == "th";
-            self.chosen = Chosen { home: t("home"), lock: t("lock"), last: t("last") };
-        }
         if v["facts"].is_object() {
             live::told(&v["facts"].to_string());
         }
-        if v["open"].is_string() {
-            self.reload();
-            let id = t("open");
-            if self.editor.as_ref().is_some_and(|e| e.id == id) {
-                if let Some(e) = &mut self.editor {
-                    e.again(&self.files);
-                }
-            } else {
-                self.open(&id);
-            }
+        if v["phone"].is_object() {
+            self.phone = serde_json::from_value(v["phone"].clone()).unwrap_or_default();
         }
         if v["library"].is_boolean() {
-            self.reload();
+            state::touch();
+        }
+        if let Some(a) = v["apps"].as_array() {
+            let s = |x: &Value| x.as_str().unwrap_or_default().to_string();
+            self.apps = a.iter().map(|a| Other { pkg: s(&a[0]), label: s(&a[1]), icon: a[2].as_u64().unwrap_or(0) }).collect();
+        }
+        for p in v["icons"].as_array().into_iter().flatten() {
+            if let Some(a) = self.apps.iter_mut().find(|a| Some(a.pkg.as_str()) == p.as_str()) {
+                a.icon += 1;
+            }
+        }
+        if v["setup"].is_object() {
+            self.look();
+            self.setup = Some(Setup::new(&v["setup"], self));
+        }
+        if v["open"].is_string() {
+            state::touch();
+            self.look();
+            self.open(&t("open"));
+        }
+        if v["came"].is_string() {
+            state::touch();
+            self.look();
+            self.came(&t("came"));
         }
         if v["toast"].is_string() {
-            self.toast = Some((t("toast"), self.now + 3.0));
+            self.tell(&t("toast"));
         }
-        if v["typed"].is_string()
-            && let Some(e) = &mut self.editor
-        {
-            e.typed(&t("typed"), v["done"] == true);
+        if v["typed"].is_string() {
+            let done = v["done"] == true;
+            if let Some(i) = self.naming.clone() {
+                if done {
+                    self.naming = None;
+                    self.rename(&i, &t("typed"));
+                }
+            } else if let Some(e) = &mut self.editor {
+                e.typed(&t("typed"), done);
+            } else if self.setup.is_some() {
+                self.search = t("typed");
+            }
+        }
+        if v["picked"].is_object() {
+            self.picked(&v["picked"]);
+        }
+        if v["walls"].is_string() {
+            self.walls(&t("walls"));
+        }
+        if v["wall"].is_object() {
+            self.wall(&v["wall"]);
         }
         if v["back"].is_boolean() {
             self.back();
@@ -326,12 +433,20 @@ impl App {
     }
 
     fn back(&mut self) {
-        if self.sheet != Sheet::None {
-            self.sheet = Sheet::None;
+        if self.sheets.pop().is_some() {
+        } else if self.framer.is_some() {
+            self.framer = None;
+        } else if let Some(s) = &mut self.setup {
+            if !s.back() {
+                self.setup = None;
+                self.cmd(json!({"do": "setup", "ok": false}));
+            }
         } else if let Some(e) = &mut self.editor {
             if !e.back() {
                 self.leave();
             }
+        } else if !self.picks.is_empty() {
+            self.picks.clear();
         } else if self.tab != 0 {
             self.tab = 0;
         } else {
@@ -339,20 +454,42 @@ impl App {
         }
     }
 
+    // -------------------------------------------------------------------------------------------- opening and closing
+
     pub fn open(&mut self, id: &str) {
-        self.sheet = Sheet::None;
+        self.sheets.clear();
+        self.framer = None;
+        if self.editor.as_ref().is_some_and(|e| e.id == id) {
+            return;
+        }
+        self.leave();
         match Editor::open(&self.files, id) {
             Ok(e) => {
                 self.editor = Some(e);
-                self.chosen.last = id.into();
-                self.cmd(json!({"do": "state", "last": id}));
+                let id = id.to_string();
+                state::change(|s| s.last = id);
+                (self.st, self.stamp) = (state::get(), state::stamp());
             }
-            Err(_) => self.toast = Some((self.kit.w("bad_file").into(), self.now + 3.0)),
+            Err(e) => {
+                log::warn!("open {id}: {e}");
+                self.tell("bad_file");
+            }
+        }
+    }
+    /// Something new is in the library: a picture or clip is put into place first, everything else opens in the studio.
+    pub fn came(&mut self, id: &str) {
+        match self.item(id) {
+            Some(i) if i.shot => {
+                self.sheets.clear();
+                self.framer = Framer::open(self, id, true);
+            }
+            Some(_) => self.open(id),
+            None => self.tell("bad_file"),
         }
     }
     /// Nobody looks at the app: lets go of the pictures that are quickly made again.
     pub fn rest(&mut self) {
-        for s in self.shows.iter_mut().filter_map(|s| s.take()) {
+        for (_, s) in std::mem::take(&mut self.shows) {
             self.render.free_texture(&s.tid);
         }
         for (_, t) in self.thumbs.have.drain() {
@@ -363,37 +500,273 @@ impl App {
     }
     pub fn leave(&mut self) {
         if let Some(mut e) = self.editor.take() {
-            e.save(&self.files);
+            let changed = e.save(&self.files);
             if let Some(i) = e.tid {
                 self.render.free_texture(&i);
             }
-            self.cmd(json!({"do": "saved", "id": e.id}));
-            self.reload();
+            if changed {
+                state::touch();
+                self.look();
+                self.cmd(json!({"do": "saved", "id": e.id}));
+            }
         }
-        if let Some(v) = self.after.take() {
-            self.cmd(v);
+        if let Some(a) = self.after.take() {
+            self.then(a);
         }
     }
-    pub fn files(&self) -> &Path {
-        &self.files
-    }
-    /// Nothing is still being read in the background.
+    /// Nothing is still being read or done in the background.
     pub fn ready(&self) -> bool {
-        self.thumbs.waiting.is_empty()
+        self.thumbs.waiting.is_empty() && self.busy == 0
     }
     pub fn say(&mut self, t: String) {
-        self.toast = Some((t, self.now + 1.6));
+        let long = 2.2 + t.chars().count() as f64 * 0.035;
+        self.toast = Some((t, self.now + long));
     }
-    pub fn use_paper(&mut self, id: &str) {
-        self.chosen.home = id.into();
-        self.tab = 0;
-        self.cmd(json!({"do": "state", "home": id}));
+    /// Shows a short message by the key of its words.
+    pub fn tell(&mut self, k: &str) {
+        self.say(self.kit.w(k).to_string());
     }
+    pub fn push(&mut self, s: Sheet) {
+        self.sheets.push(s);
+    }
+
+    /// This wallpaper is wanted now.
+    pub fn choose(&mut self, id: &str, place: state::Place) {
+        let (id, now) = (id.to_string(), self.clock());
+        self.change(|s| s.choose(&id, place, now));
+        if self.phone.set {
+            self.tell("set_done");
+        } else {
+            self.cmd(json!({"do": "paper"}));
+        }
+    }
+    /// Asks for a place on the home screen. An icon first has to know which app it opens.
+    pub fn pin(&mut self, id: &str) {
+        let Some(i) = self.item(id) else { return };
+        if i.kind == "icon" {
+            self.sheets.clear();
+            self.setup = Some(Setup::pin(self, &i.id));
+        } else {
+            self.cmd(json!({"do": "pin", "kind": store::nearest(i.w, i.h, &i.kind), "project": id}));
+        }
+    }
+    fn rename(&mut self, id: &str, name: &str) {
+        let name: String = name.trim().chars().take(60).collect();
+        if name.is_empty() {
+            return;
+        }
+        if let Ok(mut d) = store::load(&self.files, id)
+            && d.name != name
+        {
+            d.name = name;
+            if store::save(&self.files, id, &d).is_err() {
+                return self.tell("no_room");
+            }
+            state::touch();
+        }
+    }
+    pub fn delete(&mut self, ids: &[String]) {
+        let now = self.clock();
+        let rest: Vec<String> = self.items.iter().filter(|i| i.kind == "paper" && !ids.contains(&i.id)).map(|i| i.id.clone()).collect();
+        for i in ids {
+            store::delete(&self.files, i);
+        }
+        state::change(|s| {
+            for i in ids {
+                s.gone(i, rest.first().map(|s| s.as_str()), now);
+            }
+        });
+        state::touch();
+        self.look();
+        self.cmd(json!({"do": "saved", "id": ""}));
+    }
+    /// Sends designs as files that can be opened again.
+    pub fn send(&mut self, ids: Vec<String>) {
+        let (files, out) = (self.files.clone(), ask::home().cache.join("out"));
+        self.job(move || {
+            let mut all = vec![];
+            for i in ids {
+                match store::pack(&files, &i, &out) {
+                    Ok(p) => all.push(p.to_string_lossy().into_owned()),
+                    Err(e) => log::warn!("pack {i}: {e}"),
+                }
+            }
+            if all.is_empty() { Did::Tell("bad_file") } else { Did::Cmd(json!({"do": "share", "files": all, "mime": "application/zip"})) }
+        });
+    }
+    pub fn copy(&mut self, id: &str) {
+        let (files, id) = (self.files.clone(), id.to_string());
+        self.job(move || match store::copy(&files, &id) {
+            Ok(_) => {
+                state::touch();
+                Did::Tell("copied")
+            }
+            Err(_) => Did::Tell("no_room"),
+        });
+    }
+    /// A picture of the design in the phone's gallery.
+    pub fn save_picture(&mut self, id: &str) {
+        let (files, id, gpu) = (self.files.clone(), id.to_string(), self.gpu.clone());
+        self.job(move || {
+            let make = || -> Result<Value, String> {
+                let d = store::load(&files, &id)?;
+                let k = (3000.0 / d.w.max(d.h)).clamp(0.5, 2.0);
+                let f = live::Facts { sample: true, ..live::facts() };
+                let p = crate::page::picture(&gpu, &store::dir(&files, &id), &d, (d.w * k) as u32, (d.h * k) as u32, d.dur as i64 / 5, &f)?;
+                let to = ask::home().cache.join("out");
+                std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
+                let to = to.join(format!("{}.png", store::plain(&d.name)));
+                std::fs::write(&to, p.png()?).map_err(|e| e.to_string())?;
+                Ok(json!({"do": "save", "path": to.to_string_lossy(), "mime": "image/png", "tell": "saved_pic"}))
+            };
+            make().map_or(Did::Tell("no_room"), Did::Cmd)
+        });
+    }
+    /// A sheet with guide lines, to be drawn on in another app.
+    pub fn sheet_file(&mut self, what: String) {
+        let screen = ask::home().screen;
+        let thai = self.kit.thai;
+        self.job(move || {
+            let make = || -> Result<Value, String> {
+                let to = ask::home().cache.join("out");
+                std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
+                let to = to.join(format!("Saltpaper {what}.png"));
+                std::fs::write(&to, bring::sheet(&what, screen, thai)?.png()?).map_err(|e| e.to_string())?;
+                Ok(json!({"do": "save", "path": to.to_string_lossy(), "mime": "image/png", "tell": "saved_pic", "share": true}))
+            };
+            make().map_or(Did::Tell("no_room"), Did::Cmd)
+        });
+    }
+    pub fn fresh(&mut self, what: &'static str, word: &str) {
+        let name = words::plain(word);
+        match store::fresh(&self.files, what, &name, ask::home().screen) {
+            Ok(id) => {
+                state::touch();
+                self.look();
+                self.open(&id);
+            }
+            Err(_) => self.tell("no_room"),
+        }
+    }
+
+    // -------------------------------------------------------------------------------------------- files from outside
+
+    /// Asks for files. `tag` says what they are for: "new" or "layer:<number of the layer they replace>".
+    pub fn ask_for(&mut self, tag: &str, what: &str, many: bool) {
+        self.cmd(json!({"do": "pick", "for": tag, "what": what, "many": many}));
+    }
+    /// The phone has put a file where we can read it, or could not.
+    fn picked(&mut self, v: &Value) {
+        let tag = v["for"].as_str().unwrap_or_default().to_string();
+        let of = v["of"].as_u64().unwrap_or(1).max(1) as usize;
+        if self.coming.as_ref().is_none_or(|c| c.tag != tag || c.done >= c.of) {
+            self.coming = Some(Coming { tag: tag.clone(), of, ..Default::default() });
+        }
+        let Some(path) = v["path"].as_str().map(PathBuf::from) else {
+            let e = v["error"].as_str().unwrap_or("bad_file").to_string();
+            self.finish(Did::Got(tag, Err(e)));
+            return;
+        };
+        let name = v["name"].as_str().unwrap_or_default().to_string();
+        let (files, screen, gpu) = (self.files.clone(), ask::home().screen, self.gpu.clone());
+        let into = self.editor.as_ref().filter(|_| tag.starts_with("layer")).map(|e| (e.id.clone(), e.page()));
+        self.job(move || {
+            let r = match &into {
+                Some((id, page)) => bring::layer(&files, id, *page, &path, &bring::title(&name)),
+                None => bring::design(&files, &path, &bring::title(&name), screen),
+            };
+            let _ = std::fs::remove_file(&path);
+            if let Ok(Got::Design(id)) = &r
+                && let Err(e) = ask::thumb(&gpu, &files, id)
+            {
+                log::warn!("small picture: {e}");
+            }
+            Did::Got(tag, r)
+        });
+    }
+    /// How far the files are that are being brought in.
+    pub fn progress(&self) -> Option<(usize, usize)> {
+        self.moving.map(|(n, of)| (of - n, of)).or_else(|| self.coming.as_ref().filter(|c| c.done < c.of).map(|c| (c.done, c.of)))
+    }
+
+    /// Looks what the helpers have done.
+    fn collect(&mut self) {
+        while let Ok(d) = self.done.try_recv() {
+            self.busy = self.busy.saturating_sub(1);
+            self.finish(d);
+        }
+    }
+    fn finish(&mut self, d: Did) {
+        match d {
+            Did::Got(tag, r) => {
+                let swap = tag.strip_prefix("layer:").and_then(|n| n.parse::<u32>().ok()).unwrap_or(0);
+                match r {
+                    Ok(Got::Layer(l)) => {
+                        let ok = self.editor.as_mut().is_none_or(|e| e.bring(*l, swap));
+                        self.count(None, (!ok).then(|| "other_kind".into()));
+                    }
+                    Ok(Got::Design(id)) => self.count(Some(id), None),
+                    Ok(Got::Font(n)) => {
+                        if let Some(e) = &mut self.editor {
+                            e.font(&n);
+                        }
+                        self.count(None, None);
+                        self.tell("font_added");
+                    }
+                    Err(e) => self.count(None, Some(e)),
+                }
+            }
+            Did::Open(id) => {
+                state::touch();
+                self.look();
+                self.open(&id);
+            }
+            Did::Cmd(v) => self.cmd(v),
+            Did::Tell(k) => self.tell(k),
+            Did::Moved => self.moved(),
+            Did::Nothing => {}
+        }
+    }
+    /// One more file is done. After the last one the user hears what became of them.
+    fn count(&mut self, id: Option<String>, bad: Option<String>) {
+        let Some(c) = &mut self.coming else { return };
+        c.done += 1;
+        c.got.extend(id);
+        c.bad.extend(bad);
+        if c.done < c.of {
+            return;
+        }
+        let c = self.coming.take().unwrap();
+        if !c.got.is_empty() {
+            state::touch();
+            self.look();
+        }
+        match (c.got.as_slice(), c.bad.as_slice()) {
+            ([], [e, ..]) => self.tell(&e.clone()),
+            ([one], []) => self.came(&one.clone()),
+            ([], []) => {}
+            (all, bad) => {
+                self.tab = 1;
+                self.filter = "shot".into();
+                let mut t = format!("{} · {}", self.kit.w("added"), all.len());
+                if !bad.is_empty() {
+                    t += &format!("\n{} · {}", self.kit.w("not_added"), bad.len());
+                }
+                self.say(t);
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------------------------- fingers
 
     /// `held`: for how long the finger has been down, in milliseconds of the phone's own clock.
     pub fn touch(&mut self, id: i32, phase: i32, held: i32, x: f32, y: f32) {
         use egui::{Event as E, PointerButton::Primary as B, TouchPhase as P};
         let pos = pos2(x, y) / self.density;
+        match phase {
+            0 | 1 => self.fingers.insert(id, pos),
+            _ => self.fingers.remove(&id),
+        };
         self.events.push(E::Touch {
             device_id: egui::TouchDeviceId(0),
             id: egui::TouchId(id as u64),
@@ -419,12 +792,13 @@ impl App {
             }
             _ => {
                 self.finger = None;
+                self.fingers.clear();
                 self.events.push(E::PointerGone);
             }
         }
     }
     /// What the fingers did since the last picture. A finger coming down and going up again belongs in two pictures: when one took long, a quick tap would be lost otherwise.
-    fn fingers(&mut self) -> Vec<egui::Event> {
+    fn new_events(&mut self) -> Vec<egui::Event> {
         use egui::Event as E;
         let mut now = std::mem::take(&mut self.events);
         let second = now.iter().enumerate().filter(|(_, e)| matches!(e, E::PointerButton { .. })).map(|(n, _)| n).nth(1);
@@ -434,13 +808,38 @@ impl App {
         }
         now
     }
+    /// True once when a finger rests on something. The tap that ends it then no longer counts, see [tapped].
+    pub fn long(&mut self, ui: &Ui, a: &Response) -> bool {
+        if !a.is_pointer_button_down_on() || self.long.is_some() {
+            return false;
+        }
+        let (from, at, start) = ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.press_start_time()));
+        let (Some(from), Some(at), Some(start)) = (from, at, start) else { return false };
+        let left = 0.45 - (self.now - start);
+        if from.distance(at) > 9.0 {
+            return false;
+        }
+        if left > 0.0 {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left));
+            return false;
+        }
+        self.long = Some(a.id);
+        true
+    }
+    pub fn tapped(&self, a: &Response) -> bool {
+        a.clicked() && self.long.is_none()
+    }
+
+    // -------------------------------------------------------------------------------------------- one picture
 
     /// Draws one picture of the app. Gives the seconds until the next one is needed (infinite = nothing moves).
     pub fn frame(&mut self, target: &wgpu::TextureView, now: f64) -> f64 {
         self.now = now;
+        self.collect();
+        self.look();
         self.thumbs.collect(&self.gpu, &mut self.render);
         let ppp = self.density;
-        let events = self.fingers();
+        let events = self.new_events();
         let lost = events.iter().any(|e| matches!(e, egui::Event::PointerGone)) && !events.iter().any(|e| matches!(e, egui::Event::PointerButton { pressed: false, .. })); // the phone took the finger away from us
         let mut raw = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(self.size.0 as f32, self.size.1 as f32) / ppp)),
@@ -453,6 +852,9 @@ impl App {
         raw.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(ppp);
         let ctx = self.ctx.clone();
         let mut full = ctx.run_ui(raw, |ui| self.pages(ui));
+        if !ctx.input(|i| i.pointer.any_down()) {
+            self.long = None;
+        }
         if lost {
             ctx.stop_dragging();
             if let Some(e) = &mut self.editor {
@@ -467,16 +869,28 @@ impl App {
         let mut enc = self.gpu.device.create_command_encoder(&Default::default());
         let facts = live::facts();
         let mut busy = false;
-        for s in self.shows.iter_mut().flatten() {
+        for s in self.shows.values_mut() {
             if s.want {
                 s.want = false;
+                s.seen = now;
                 busy |= s.doc.moves();
                 let ms = ((now - s.from) * 1000.0) as i64;
                 let eye = Eye::cover(&s.doc, s.tex.w as f32, s.tex.h as f32);
-                s.stage.draw(&self.gpu, &mut enc, &Target::canvas(&s.tex), &s.doc, ms, s.doc.wrap(ms), eye, &facts);
-                busy |= s.stage.waiting();
+                let f = live::Facts { sample: s.doc.kind != "paper", ..facts.clone() };
+                s.stage.draw(&self.gpu, &mut enc, &Target::canvas(&s.tex), &s.doc, ms, s.doc.wrap(ms), eye, &f);
+                let more = s.stage.waiting();
+                busy |= more || !s.drawn;
+                s.drawn |= !more;
             }
         }
+        // whoever has not been looked at for a while gives its decoder and its pictures back
+        let old: Vec<&'static str> = self.shows.iter().filter(|(_, s)| now - s.seen > 0.6).map(|(k, _)| *k).collect();
+        for k in old {
+            if let Some(s) = self.shows.remove(k) {
+                self.render.free_texture(&s.tid);
+            }
+        }
+        let unseen = self.shows.values().any(|s| s.seen < now);
         if let Some(e) = &mut self.editor {
             busy |= e.paint(&self.gpu, &mut enc, &facts);
         }
@@ -501,611 +915,168 @@ impl App {
             self.render.free_texture(id);
         }
         full.textures_delta.clear();
-        let wait = full.viewport_output.get(&egui::ViewportId::ROOT).map_or(f64::INFINITY, |v| v.repaint_delay.as_secs_f64());
-        if busy || self.scroll.is_some() || !self.events.is_empty() {
-            0.0
-        } else if !self.thumbs.waiting.is_empty() {
-            wait.min(0.016)
-        } else if self.toast.is_some() {
-            wait.min(0.2)
-        } else {
-            wait
+        let mut wait = full.viewport_output.get(&egui::ViewportId::ROOT).map_or(f64::INFINITY, |v| v.repaint_delay.as_secs_f64());
+        if busy || !self.events.is_empty() {
+            return 0.0;
         }
-    }
-
-    fn pages(&mut self, ui: &mut Ui) {
-        let all = ui.max_rect();
-        ui.painter().rect_filled(all, 0.0, WHITE);
-        if let Some((pics, at)) = self.scroll.take() {
-            let at = at + 0.0;
-            self.bench(ui, all, &pics, at);
-            self.scroll = Some((pics, at));
-            return;
+        if !self.thumbs.waiting.is_empty() {
+            wait = wait.min(0.016);
         }
-        if let Some(mut e) = self.editor.take() {
-            let go = e.ui(ui, self, all);
-            self.editor = Some(e);
-            if go {
-                self.leave();
-            }
-            self.over(ui, all);
-            return;
+        if self.busy > 0 {
+            wait = wait.min(0.05);
         }
-        let bar = 62.0 + self.bottom;
-        let body = Rect::from_min_max(all.min + vec2(0.0, self.top), all.max - vec2(0.0, bar));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(body.shrink2(vec2(SIDE, 0.0))).id_salt(self.tab), |ui| {
-            ui.set_clip_rect(body);
-            match self.tab {
-                0 => self.screen(ui),
-                1 => self.library(ui),
-                2 => self.studio(ui),
-                _ => self.connect(ui),
-            }
-        });
-        let b = Rect::from_min_max(pos2(all.min.x, all.max.y - bar), all.max);
-        ui.painter().rect_filled(b, 0.0, WHITE);
-        ui.painter().line_segment([b.left_top(), b.right_top()], Stroke::new(1.0, LINE));
-        for (i, k) in ["screen", "library", "studio", "connect"].into_iter().enumerate() {
-            let w = b.width() / 4.0;
-            let r = Rect::from_min_size(b.min + vec2(w * i as f32, 0.0), vec2(w, 62.0));
-            let a = ui.interact(r, id(("tab", i)), Sense::click());
-            let on = self.tab == i;
-            let c = if on { INK } else { SOFT };
-            let m = pos2(r.center().x, r.min.y + 24.0);
-            if on {
-                ui.painter().rect_filled(Rect::from_center_size(m, vec2(56.0, 30.0)), radius(15.0), FOAM);
-            }
-            self.kit.icon(ui.painter(), k, m, 24.0, if on { SEA } else { SOFT });
-            ui.painter().text(pos2(m.x, r.min.y + 49.0), Align2::CENTER_CENTER, self.kit.w(k), font(12.0, if on { 600 } else { 500 }), c);
-            if a.clicked() {
-                self.tab = i;
-                if i == 1 {
-                    self.reload();
-                }
-            }
+        if self.toast.is_some() || unseen {
+            wait = wait.min(0.2);
         }
-        self.over(ui, all);
+        wait
     }
 
-    fn scrolled(&mut self, ui: &mut Ui, f: impl FnOnce(&mut Self, &mut Ui)) {
-        egui::ScrollArea::vertical().scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).auto_shrink(false).show(ui, |ui| {
-            f(self, ui);
-            ui.add_space(28.0);
-        });
-    }
-
-    fn item(&self, id: &str) -> Option<Item> {
-        self.items.iter().find(|i| i.id == id).cloned()
-    }
-
-    fn thumb(&mut self, ui: &Ui, r: Rect, i: &Item, round: f32, fill: bool) {
-        let dir = self.dir(&i.id);
-        let p = ui.painter();
-        let Some((t, s)) = self.thumbs.get(&i.id, i.changed, || dir, true) else { return };
-        let (k, uv) = if fill {
-            let k = (r.width() / s.x).max(r.height() / s.y);
-            let v = r.size() / k / s;
-            (r, Rect::from_center_size(pos2(0.5, 0.5), v))
-        } else {
-            let k = (r.width() / s.x).min(r.height() / s.y);
-            (Rect::from_center_size(r.center(), s * k), Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)))
-        };
-        p.add(egui::epaint::RectShape::filled(k, radius(if fill { round } else { 0.0 }), WHITE).with_texture(t, uv));
-    }
-
-    // -------------------------------------------------------------------------------------------- screen
-
-    fn screen(&mut self, ui: &mut Ui) {
-        self.scrolled(ui, |a, ui| {
-            // the clock on both pictures goes on even when nothing moves
-            ui.ctx().request_repaint_after(std::time::Duration::from_secs(60 - std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) % 60));
-            a.kit.title(ui, "your_screen");
-            let w = (ui.available_width() - 16.0) / 2.0;
-            let h = w * a.size.1 as f32 / a.size.0 as f32;
-            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
-            for (i, k) in ["home", "lock"].into_iter().enumerate() {
-                let q = Rect::from_min_size(r.min + vec2((w + 16.0) * i as f32, 0.0), vec2(w, h));
-                let hit = ui.interact(q, id(("show", i)), Sense::click());
-                let which = if i == 0 { a.chosen.home.clone() } else { a.chosen.lock.clone() };
-                ui.painter().rect_filled(q, radius(26.0), BACK);
-                if ui.is_rect_visible(q) {
-                    a.live(ui, q, i, &which);
-                }
-                let p = ui.painter();
-                p.rect_stroke(q, radius(26.0), Stroke::new(1.0, LINE), StrokeKind::Inside);
-                if i == 1 {
-                    let n = live::facts().now;
-                    let c = Color32::from_rgba_unmultiplied(16, 21, 28, 200);
-                    p.text(pos2(q.center().x, q.min.y + h * 0.155), Align2::CENTER_CENTER, format!("{:02}:{:02}", n.h, n.mi), font(w * 0.24, 500), c);
-                } else {
-                    let s = w * 0.155;
-                    for j in 0..4 {
-                        let c = pos2(q.min.x + w * (0.16 + 0.227 * j as f32), q.max.y - w * 0.2);
-                        p.rect_filled(Rect::from_center_size(c, Vec2::splat(s)), radius(s * 0.3), Color32::from_white_alpha(150));
-                    }
-                }
-                if hit.clicked() {
-                    a.sheet = Sheet::Pick(k);
-                }
-            }
-            ui.add_space(8.0);
-            let (l, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
-            for (i, k) in ["home", "lock"].into_iter().enumerate() {
-                let c = pos2(l.min.x + w / 2.0 + (w + 16.0) * i as f32, l.center().y);
-                ui.painter().text(c, Align2::CENTER_CENTER, a.kit.w(k), font(13.5, 500), SOFT);
-            }
-            ui.add_space(12.0);
-            let full = ui.available_width();
-            if a.kit.pill(ui, a.kit.w("set_paper"), "check", true, full) {
-                let c = a.chosen.clone();
-                a.cmd(json!({"do": "paper", "home": c.home, "lock": c.lock}));
-            }
-            ui.add_space(10.0);
-            a.kit.say(ui, a.kit.w("paper_note"), 13.5, 400, SOFT);
-            a.kit.section(ui, "widgets");
-            for (k, icon) in [("clock", "clock"), ("icon", "app"), ("move", "moving")] {
-                let (r, _) = ui.allocate_exact_size(vec2(full, 92.0), Sense::hover());
-                let pic = Rect::from_min_size(r.min, vec2(128.0, 92.0));
-                let hit = ui.interact(pic, id(("w", k)), Sense::click());
-                ui.painter().rect_filled(pic, radius(18.0), BACK);
-                let first = match k {
-                    "clock" => "clock",
-                    "icon" => "coral",
-                    _ => "sway",
-                };
-                let it = a.item(&a.widget(k)).or_else(|| a.item(first));
-                if let Some(i) = &it {
-                    a.thumb(ui, pic.shrink(9.0), i, 0.0, false);
-                }
-                if hit.clicked() {
-                    a.sheet = Sheet::Pick(match k {
-                        "clock" => "clock",
-                        "icon" => "icon",
-                        _ => "move",
-                    });
-                }
-                let word = a
-                    .kit
-                    .w(match k {
-                        "clock" => "w_clock",
-                        "icon" => "w_icon",
-                        _ => "w_move",
-                    })
-                    .to_string();
-                a.kit.icon(ui.painter(), icon, pos2(pic.max.x + 26.0, r.min.y + 24.0), 20.0, SEA);
-                ui.painter().text(pos2(pic.max.x + 42.0, r.min.y + 24.0), Align2::LEFT_CENTER, &word, font(15.5, 600), INK);
-                let b = Rect::from_min_size(pos2(pic.max.x + 14.0, r.max.y - 46.0), vec2(r.max.x - pic.max.x - 14.0, 48.0));
-                let put = a.kit.w("put").to_string();
-                if ui.scope_builder(egui::UiBuilder::new().max_rect(b), |ui| a.kit.pill(ui, &put, "plus", false, b.width())).inner
-                    && let Some(i) = it
-                {
-                    a.cmd(json!({"do": "pin", "kind": k, "project": i.id}));
-                }
-                ui.add_space(14.0);
-            }
-            ui.add_space(12.0);
-            let half = (full - 12.0) / 2.0;
-            ui.horizontal(|ui| {
-                if a.kit.pill(ui, a.kit.w("draw_new"), "brush", true, half) {
-                    a.tab = 2;
-                }
-                ui.add_space(12.0);
-                if a.kit.pill(ui, a.kit.w("bring_in"), "bring", false, half) {
-                    a.cmd(json!({"do": "pick", "into": ""}));
-                }
-            });
-        });
-    }
-
-    fn widget(&self, k: &str) -> String {
-        self.ctx.data(|d| d.get_temp::<String>(id(("design", k.to_string())))).unwrap_or_default()
-    }
-
-    fn live(&mut self, ui: &Ui, r: Rect, i: usize, which: &str) {
-        let Some(it) = self.item(which) else { return };
-        let (w, h) = ((r.width() * self.density) as u32, (r.height() * self.density) as u32);
-        if self.shows[i].as_ref().is_none_or(|s| s.id != which || s.stamp != it.changed || s.tex.w != w || s.tex.h != h) {
-            let Some(doc) = std::fs::read_to_string(self.dir(which).join("project.json")).ok().and_then(|t| Doc::parse(&t).ok()) else { return };
+    /// Lets a design play in `r`. `key` is the place on the page; `doc` stands in for what is written in the file.
+    pub fn play(&mut self, ui: &Ui, r: Rect, key: &'static str, which: &str, round: f32, doc: Option<&Doc>) -> bool {
+        let Some(stamp) = self.items.iter().find(|i| i.id == which).map(|i| i.changed) else { return false };
+        let (w, h) = (((r.width() * self.density) as u32).max(1), ((r.height() * self.density) as u32).max(1));
+        if self.shows.get(key).is_none_or(|s| s.id != which || s.stamp != stamp || (s.tex.w, s.tex.h) != (w, h)) {
+            let Ok(d) = store::load(&self.files, which) else { return false };
             let tex = self.gpu.canvas(w, h);
             let tid = self.render.register_native_texture(&self.gpu.device, &tex.v, wgpu::FilterMode::Linear);
-            let stage = Stage::new(self.dir(which));
-            if let Some(o) = self.shows[i].replace(Show { id: which.into(), stamp: it.changed, doc, stage, tex, tid, from: self.now, want: true }) {
+            let mut stage = Stage::new(self.dir(which));
+            stage.lazy = true;
+            let from = self.shows.get(key).filter(|s| s.id == which).map_or(self.now, |s| s.from);
+            if let Some(o) = self.shows.insert(key, Show { id: which.into(), stamp, doc: d, stage, tex, tid, from, seen: self.now, want: true, drawn: false }) {
                 self.render.free_texture(&o.tid);
             }
         }
-        let s = self.shows[i].as_mut().unwrap();
+        let s = self.shows.get_mut(key).unwrap();
         s.want = true;
-        ui.painter().add(egui::epaint::RectShape::filled(r, radius(26.0), WHITE).with_texture(s.tid, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0))));
+        if let Some(d) = doc {
+            s.doc = d.clone();
+        }
+        // until everything is read the small picture stands there
+        if !s.drawn {
+            let i = self.item(which).unwrap_or_default();
+            self.thumb(ui, r, &i, round, true);
+            return true;
+        }
+        ui.painter().add(egui::epaint::RectShape::filled(r, radius(round), WHITE).with_texture(s.tid, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0))));
+        true
     }
 
-    // -------------------------------------------------------------------------------------------- library
-
-    fn grid(&mut self, ui: &mut Ui, list: &[Item], columns: usize) -> Option<String> {
-        let w = (ui.available_width() - 12.0 * (columns - 1) as f32) / columns as f32;
-        let h = w * 1.5;
-        let mut hit = None;
-        for row in list.chunks(columns) {
-            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), h + 36.0), Sense::hover());
-            if !ui.is_rect_visible(r) {
-                continue;
-            }
-            for (j, i) in row.iter().enumerate() {
-                let q = Rect::from_min_size(r.min + vec2((w + 12.0) * j as f32, 0.0), vec2(w, h));
-                let a = ui.interact(q, id(("cell", &i.id)), Sense::click());
-                let paper = i.kind == "paper";
-                ui.painter().rect_filled(q, radius(18.0), if paper { BACK } else { FOAM });
-                self.thumb(ui, if paper { q } else { q.shrink(10.0) }, i, 18.0, paper);
-                let p = ui.painter();
-                p.rect_stroke(q, radius(18.0), Stroke::new(1.0, LINE), StrokeKind::Inside);
-                if i.moves {
-                    let c = q.right_top() + vec2(-18.0, 18.0);
-                    p.circle_filled(c, 11.0, Color32::from_white_alpha(225));
-                    self.kit.icon(p, "play", c, 13.0, INK);
-                }
-                if i.id == self.chosen.home || i.id == self.chosen.lock {
-                    let c = q.left_top() + vec2(18.0, 18.0);
-                    p.circle_filled(c, 11.0, SEA);
-                    self.kit.icon(p, "check", c, 14.0, WHITE);
-                }
-                let g = p.layout_no_wrap(i.name.clone(), font(13.0, 500), INK);
-                let c = p.with_clip_rect(Rect::from_min_size(q.left_bottom(), vec2(w, 30.0)));
-                c.galley(pos2(q.min.x + ((w - g.size().x) / 2.0).max(0.0), q.max.y + 7.0), g, INK);
-                if a.clicked() {
-                    hit = Some(i.id.clone());
-                }
-            }
+    /// The small picture of a design: over the whole field, or whole inside it.
+    pub fn thumb(&mut self, ui: &Ui, r: Rect, i: &Item, round: f32, fill: bool) {
+        let id = i.id.clone();
+        if let Some((t, s)) = self.thumbs.get(&i.id, i.changed, || Ok(id)) {
+            picture(ui, r, t, s, round, fill);
         }
-        hit
     }
-
-    fn library(&mut self, ui: &mut Ui) {
-        self.kit.title(ui, "library");
-        let at = pos2(ui.max_rect().max.x - 16.0, ui.min_rect().min.y + 34.0);
-        if self.kit.tap(ui, at, "bring", 24.0, INK, self.kit.w("bring_in")) {
-            self.cmd(json!({"do": "pick", "into": ""}));
-        }
-        let names: Vec<(&str, String)> =
-            [("all", "all"), ("paper", "papers"), ("widget", "widgets"), ("solid", "three")].map(|(k, w)| (k, self.kit.w(w).to_string())).to_vec();
-        let refs: Vec<(&str, &str)> = names.iter().map(|(k, w)| (*k, w.as_str())).collect();
-        if let Some(k) = self.kit.chips(ui, "filter", &refs, &self.filter) {
-            self.filter = k;
-        }
-        ui.add_space(14.0);
-        let list: Vec<Item> = self
-            .items
-            .iter()
-            .filter(|i| match self.filter.as_str() {
-                "all" => true,
-                "solid" => i.solid,
-                "widget" => i.kind != "paper",
-                k => i.kind == k,
-            })
-            .cloned()
-            .collect();
-        self.scrolled(ui, |a, ui| {
-            if list.is_empty() {
-                ui.add_space(40.0);
-                a.kit.say(ui, a.kit.w("empty"), 15.0, 500, SOFT);
-            }
-            if let Some(i) = a.grid(ui, &list, 3) {
-                a.sheet = Sheet::Item(i);
-            }
-        });
+    /// White is easier to read on it than black.
+    pub fn dark(&self, id: &str) -> bool {
+        self.thumbs.lights.get(id).is_some_and(|l| *l < 0.62)
     }
-
-    /// 500 pictures that scroll by themselves, for measuring.
-    fn bench(&mut self, ui: &mut Ui, all: Rect, pics: &[PathBuf], at: f32) {
-        let w = (all.width() - SIDE * 2.0 - 24.0) / 3.0;
-        let h = w * 1.5;
-        let row = h + 36.0;
-        let first = (at / row) as usize;
-        for j in first..(first + (all.height() / row) as usize + 2) {
-            for c in 0..3 {
-                let n = (j * 3 + c) % pics.len();
-                let q = Rect::from_min_size(pos2(SIDE + (w + 12.0) * c as f32, j as f32 * row - at), vec2(w, h));
-                let path = pics[n].clone();
-                ui.painter().rect_filled(q, radius(18.0), BACK);
-                if let Some((t, s)) = self.thumbs.get(&format!("b{n}"), 1, || path, false) {
-                    let k = (w / s.x).max(h / s.y);
-                    ui.painter().add(egui::epaint::RectShape::filled(q, radius(18.0), WHITE).with_texture(t, Rect::from_center_size(pos2(0.5, 0.5), q.size() / k / s)));
-                }
-                ui.painter().rect_stroke(q, radius(18.0), Stroke::new(1.0, LINE), StrokeKind::Inside);
-                ui.painter().text(pos2(q.center().x, q.max.y + 16.0), Align2::CENTER_CENTER, format!("Picture {}", n + 1), font(13.0, 500), INK);
-            }
+    /// The picture of an app on this phone.
+    pub fn app_icon(&mut self, ui: &Ui, r: Rect, pkg: &str, stamp: u64) {
+        if stamp == 0 {
+            return;
+        }
+        let p = ask::home().cache.join("apps").join(format!("{pkg}.png"));
+        if let Some((t, s)) = self.thumbs.get(&format!("app:{pkg}"), stamp, || Err(p)) {
+            picture(ui, r, t, s, 0.0, false);
         }
     }
 
-    // -------------------------------------------------------------------------------------------- studio
-
-    fn studio(&mut self, ui: &mut Ui) {
-        self.scrolled(ui, |a, ui| {
-            a.kit.title(ui, "studio");
-            let full = ui.available_width();
-            if let Some(i) = a.item(&a.chosen.last) {
-                let (r, hit) = ui.allocate_exact_size(vec2(full, 132.0), Sense::click());
-                ui.painter().rect_filled(r, radius(20.0), FOAM);
-                let q = Rect::from_min_size(r.min + vec2(14.0, 14.0), vec2(74.0, 104.0));
-                let paper = i.kind == "paper";
-                ui.painter().rect_filled(q, radius(12.0), WHITE);
-                a.thumb(ui, if paper { q } else { q.shrink(6.0) }, &i, 12.0, paper);
-                ui.painter().text(pos2(q.max.x + 16.0, r.center().y - 14.0), Align2::LEFT_CENTER, a.kit.w("go_on"), font(13.5, 500), SOFT);
-                ui.painter().text(pos2(q.max.x + 16.0, r.center().y + 10.0), Align2::LEFT_CENTER, &i.name, font(19.0, 600), INK);
-                a.kit.icon(ui.painter(), "next", pos2(r.max.x - 28.0, r.center().y), 24.0, SOFT);
-                if hit.clicked() {
-                    a.open(&i.id);
-                }
-            }
-            a.kit.section(ui, "start_new");
-            let (sw, sh) = a.size;
-            for (k, word, icon, size) in [
-                ("paper", "n_paper", "screen", format!("{sw} × {sh}")),
-                ("wide", "n_wide", "rect", "4 × 2".into()),
-                ("small", "n_small", "moving", "2 × 2".into()),
-                ("icon", "n_icon", "app", "1 × 1".into()),
-                ("three", "n_three", "cube", format!("{sw} × {sh}")),
-            ] {
-                let (r, hit) = ui.allocate_exact_size(vec2(full, 68.0), Sense::click());
-                let p = ui.painter();
-                if hit.is_pointer_button_down_on() {
-                    p.rect_filled(r, radius(16.0), BACK);
-                }
-                let c = pos2(r.min.x + 26.0, r.center().y);
-                p.rect_filled(Rect::from_center_size(c, Vec2::splat(46.0)), radius(14.0), FOAM);
-                a.kit.icon(p, icon, c, 24.0, SEA);
-                p.text(pos2(r.min.x + 64.0, r.center().y - 10.0), Align2::LEFT_CENTER, a.kit.w(word), font(16.0, 600), INK);
-                p.text(pos2(r.min.x + 64.0, r.center().y + 12.0), Align2::LEFT_CENTER, size, font(13.0, 400), SOFT);
-                a.kit.icon(p, "plus", pos2(r.max.x - 20.0, r.center().y), 22.0, SOFT);
-                if hit.clicked() {
-                    a.cmd(json!({"do": "new", "what": k}));
-                }
-            }
-        });
-    }
-
-    // -------------------------------------------------------------------------------------------- connect
-
-    fn connect(&mut self, ui: &mut Ui) {
-        self.scrolled(ui, |a, ui| {
-            a.kit.title(ui, "connect");
-            let what = a.what.clone();
-            let mut go = false;
-            let mut pick = None;
-            a.kit.card(ui, 18.0, |ui| {
-                let k = &a.kit;
-                k.say(ui, k.w("sheet_title"), 18.0, 600, INK);
-                ui.add_space(6.0);
-                k.say(ui, k.w("sheet_note"), 14.0, 400, SOFT);
-                ui.add_space(12.0);
-                let n: Vec<(&str, &str)> = [("paper", "n_paper"), ("wide", "n_wide"), ("small", "n_small"), ("icon", "n_icon")].map(|(i, w)| (i, k.w(w))).to_vec();
-                pick = k.chips(ui, "sheet", &n, &what);
-                ui.add_space(14.0);
-                let w = ui.available_width();
-                go = k.pill(ui, k.w("sheet"), "share", true, w);
-            });
-            if let Some(p) = pick {
-                a.what = p;
-            }
-            if go {
-                a.cmd(json!({"do": "sheet", "what": what}));
-            }
-            ui.add_space(14.0);
-            let full = ui.available_width();
-            if a.kit.pill(ui, a.kit.w("bring_in"), "bring", false, full) {
-                a.cmd(json!({"do": "pick", "into": ""}));
-            }
-            ui.add_space(14.0);
-            for (n, k) in [(1, "ibis"), (2, "blender"), (3, "block")] {
-                let open = a.step == n;
-                let mut hit = false;
-                a.kit.card(ui, 18.0, |ui| {
-                    let k2 = &a.kit;
-                    let (r, h) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
-                    hit = h.clicked();
-                    ui.painter().text(r.left_center(), Align2::LEFT_CENTER, k2.w(k), font(16.5, 600), INK);
-                    k2.icon(ui.painter(), if open { "up" } else { "down" }, pos2(r.max.x - 12.0, r.center().y), 22.0, SOFT);
-                    if open {
-                        for i in 1..=3 {
-                            let key = format!("{k}_{i}");
-                            if k2.w(&key) == key {
-                                continue;
-                            }
-                            ui.add_space(10.0);
-                            let top = ui.cursor().min;
-                            ui.painter().circle_filled(top + vec2(11.0, 11.0), 11.0, FOAM);
-                            ui.painter().text(top + vec2(11.0, 11.0), Align2::CENTER_CENTER, i, font(12.5, 600), SEA);
-                            let w = ui.available_width() - 34.0;
-                            let t = k2.fit(ui, k2.w(&key), &font(14.0, 400), w);
-                            let g = ui.painter().layout_no_wrap(t.to_string(), font(14.0, 400), SOFT);
-                            ui.allocate_exact_size(vec2(1.0, g.size().y.max(22.0)), Sense::hover());
-                            ui.painter().galley(top + vec2(34.0, 1.0), g, SOFT);
-                        }
-                    }
-                });
-                if hit {
-                    a.step = if open { 0 } else { n };
-                }
-                ui.add_space(12.0);
-            }
-            a.kit.section(ui, "language");
-            if let Some(l) = a.kit.segments(ui, &[("en", "English"), ("th", "ไทย")], if a.kit.thai { "th" } else { "en" }, full) {
-                a.kit.thai = l == "th";
-                a.cmd(json!({"do": "state", "lang": l}));
-            }
-            a.kit.section(ui, "about");
-            for k in ["about_r", "about_all"] {
-                a.kit.say(ui, a.kit.w(k), 14.0, 400, SOFT);
-                ui.add_space(8.0);
-            }
-            let g = a.gpu.name();
-            a.kit.say(ui, &format!("Saltpaper R 0.1  {g}"), 13.0, 400, SOFT);
-            ui.add_space(12.0);
-            if a.kit.pill(ui, a.kit.w("notices"), "info", false, full) {
-                a.cmd(json!({"do": "notices"}));
-            }
-        });
-    }
-
-    // -------------------------------------------------------------------------------------------- things on top
-
-    fn over(&mut self, ui: &mut Ui, all: Rect) {
-        let open = self.sheet != Sheet::None;
-        let f = self.ctx.animate_bool(id("sheet"), open);
-        if open {
-            let hit = ui.interact(all, id("dim"), Sense::click_and_drag());
-            ui.painter().rect_filled(all, 0.0, Color32::from_black_alpha((90.0 * f) as u8));
-            let h = match &self.sheet {
-                Sheet::Pick(k) => {
-                    let n = self.items.iter().filter(|i| fits(i, k)).count().max(1).div_ceil(3) as f32;
-                    let w = (all.width() - SIDE * 2.0 - 24.0) / 3.0;
-                    (26.0 + 46.0 + n * (w * 1.5 + 36.0) + 28.0).min(all.height() * 0.74)
-                }
-                Sheet::Item(_) => 424.0,
-                _ => 212.0,
-            } + self.bottom;
-            let r = Rect::from_min_max(pos2(all.min.x, all.max.y - h * f), pos2(all.max.x, all.max.y - h * f + h));
-            ui.painter().rect_filled(Rect::from_min_max(r.min, r.max + vec2(0.0, 30.0)), radius(28.0), WHITE);
-            ui.painter().rect_filled(Rect::from_center_size(pos2(r.center().x, r.min.y + 11.0), vec2(38.0, 4.0)), radius(2.0), LINE);
-            ui.interact(r, id("panel"), Sense::click_and_drag());
-            let inner = Rect::from_min_max(r.min + vec2(SIDE, 26.0), r.max - vec2(SIDE, self.bottom));
-            let sheet = self.sheet.clone();
-            ui.scope_builder(egui::UiBuilder::new().max_rect(inner).id_salt("sheet"), |ui| {
-                ui.set_clip_rect(inner.expand2(vec2(SIDE, 0.0)));
-                match &sheet {
-                    Sheet::Pick(k) => self.pick(ui, k),
-                    Sheet::Item(i) => self.actions(ui, i),
-                    Sheet::Delete(i) => self.sure(ui, i),
-                    Sheet::None => {}
-                }
-            });
-            if hit.clicked() {
-                self.sheet = Sheet::None;
-            }
+    pub(crate) fn toast(&mut self, ui: &Ui, all: Rect) {
+        let Some((t, until)) = self.toast.clone() else { return };
+        if self.now > until {
+            self.toast = None;
+            return;
         }
-        if let Some((t, until)) = self.toast.clone() {
-            if self.now > until {
-                self.toast = None;
-            } else {
-                let p = ui.painter();
-                let g = p.layout_no_wrap(t.replace('\u{200b}', ""), font(14.0, 500), WHITE);
-                let r = Rect::from_center_size(pos2(all.center().x, all.max.y - self.bottom - 104.0), g.size() + vec2(36.0, 22.0));
-                p.rect_filled(r, radius(22.0), INK);
-                p.galley(r.center() - g.size() / 2.0, g, WHITE);
-            }
+        let f = font(14.0, 500);
+        let t = self.kit.fit(ui, &t, &f, all.width() - 96.0);
+        let p = ui.painter();
+        let mut job = egui::text::LayoutJob::simple(t.to_string(), f, WHITE, f32::INFINITY);
+        job.halign = egui::Align::Center;
+        let g = p.layout_job(job);
+        let r = Rect::from_center_size(pos2(all.center().x, all.max.y - self.bottom - 84.0 - g.size().y / 2.0), g.size() + vec2(36.0, 22.0));
+        p.rect_filled(r, radius(22.0), INK);
+        p.galley(pos2(r.center().x, r.center().y - g.size().y / 2.0), g, WHITE);
+    }
+
+    // -------------------------------------------------------------------------------------------- the older wallpaper app
+
+    /// Its library as a list. Every file is asked for one by one; the originals stay where they are.
+    fn walls(&mut self, list: &str) {
+        let old = crate::walls::read(list);
+        let have: HashMap<String, String> = self.st.notes.get("walls").and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
+        let want: Vec<&crate::walls::Shot> = old.shots.iter().filter(|s| have.get(&s.id).is_none_or(|n| !store::has(&self.files, n))).collect();
+        state::change(|s| s.notes.insert("walls_list".into(), list.into()));
+        self.moving = Some((want.len(), want.len()));
+        if want.is_empty() {
+            self.moved_all();
+            return;
         }
+        let ids: Vec<&str> = want.iter().map(|s| s.id.as_str()).collect();
+        self.cmd(json!({"do": "wall", "ids": ids}));
     }
-
-    fn pick(&mut self, ui: &mut Ui, slot: &'static str) {
-        self.kit.say(ui, self.kit.w("choose"), 20.0, 600, INK);
-        ui.add_space(14.0);
-        let list: Vec<Item> = self.items.iter().filter(|i| fits(i, slot)).cloned().collect();
-        self.scrolled(ui, |a, ui| {
-            if let Some(i) = a.grid(ui, &list, 3) {
-                match slot {
-                    "home" => {
-                        a.chosen.home = i.clone();
-                        a.cmd(json!({"do": "state", "home": i}));
-                    }
-                    "lock" => {
-                        a.chosen.lock = i.clone();
-                        a.cmd(json!({"do": "state", "lock": i}));
-                    }
-                    _ => {
-                        a.ctx.data_mut(|d| d.insert_temp(id(("design", slot.to_string())), i));
-                    }
-                }
-                a.sheet = Sheet::None;
-            }
-        });
-    }
-
-    fn actions(&mut self, ui: &mut Ui, which: &str) {
-        let Some(i) = self.item(which) else {
-            self.sheet = Sheet::None;
+    fn wall(&mut self, v: &Value) {
+        let id = v["id"].as_str().unwrap_or_default().to_string();
+        let Some(path) = v["path"].as_str().map(PathBuf::from) else {
+            log::warn!("{id} did not come: {}", v["error"]);
+            self.moved();
             return;
         };
-        self.kit.say(ui, &i.name, 20.0, 600, INK);
-        ui.add_space(8.0);
-        let paper = i.kind == "paper";
-        let full = ui.available_width();
-        for (k, icon) in [("edit", "brush"), ("use", "check"), ("copy", "copy"), ("send", "send"), ("save_pic", "picture"), ("delete", "trash")] {
-            let (r, a) = ui.allocate_exact_size(vec2(full, 58.0), Sense::click());
-            let p = ui.painter();
-            if a.is_pointer_button_down_on() {
-                p.rect_filled(r, radius(14.0), BACK);
-            }
-            let c = if k == "delete" { Color32::from_rgb(0xc2, 0x3b, 0x1e) } else { INK };
-            self.kit.icon(p, icon, pos2(r.min.x + 16.0, r.center().y), 23.0, c);
-            p.text(pos2(r.min.x + 46.0, r.center().y), Align2::LEFT_CENTER, self.kit.w(k), font(16.0, 500), c);
-            if !a.clicked() {
-                continue;
-            }
-            let id = i.id.clone();
-            self.sheet = Sheet::None;
-            match k {
-                "edit" => self.open(&id),
-                "delete" => self.sheet = Sheet::Delete(id),
-                "copy" => {
-                    self.copy(&id);
+        let (files, screen, gpu) = (self.files.clone(), ask::home().screen, self.gpu.clone());
+        self.job(move || {
+            let r = crate::walls::take(&files, &id, &path, screen);
+            let _ = std::fs::remove_file(&path);
+            match r {
+                Ok(n) => {
+                    let _ = ask::thumb(&gpu, &files, &n);
                 }
-                "use" if paper => {
-                    self.chosen.home = id.clone();
-                    self.tab = 0;
-                    self.cmd(json!({"do": "state", "home": id}));
-                }
-                "use" => {
-                    let kind = if i.kind == "icon" {
-                        "icon"
-                    } else if i.moves {
-                        "move"
-                    } else {
-                        "clock"
-                    };
-                    self.cmd(json!({"do": "pin", "kind": kind, "project": id}));
-                }
-                _ => self.cmd(json!({"do": k, "id": id})),
+                Err(e) => log::warn!("{id}: {e}"),
             }
-        }
-    }
-
-    fn copy(&mut self, from: &str) {
-        let n = format!("{:x}", std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis()));
-        let (a, b) = (self.dir(from), self.dir(&n));
-        let done = (|| -> std::io::Result<()> {
-            std::fs::create_dir_all(b.join("assets"))?;
-            for f in std::fs::read_dir(a.join("assets"))? {
-                let f = f?;
-                std::fs::copy(f.path(), b.join("assets").join(f.file_name()))?;
-            }
-            if let Ok(mut d) = Doc::parse(&std::fs::read_to_string(a.join("project.json"))?) {
-                d.name += " 2";
-                std::fs::write(b.join("project.json"), d.text())?;
-            }
-            Ok(())
-        })();
-        if done.is_err() {
-            let _ = std::fs::remove_dir_all(&b);
-        }
-        self.reload();
-    }
-
-    fn sure(&mut self, ui: &mut Ui, which: &str) {
-        self.kit.say(ui, self.kit.w("del_ask"), 20.0, 600, INK);
-        ui.add_space(6.0);
-        let name = self.item(which).map(|i| i.name).unwrap_or_default();
-        self.kit.say(ui, &name, 15.0, 400, SOFT);
-        ui.add_space(18.0);
-        let half = (ui.available_width() - 12.0) / 2.0;
-        ui.horizontal(|ui| {
-            if self.kit.pill(ui, self.kit.w("cancel"), "", false, half) {
-                self.sheet = Sheet::None;
-            }
-            ui.add_space(12.0);
-            if self.kit.pill(ui, self.kit.w("delete"), "trash", true, half) {
-                let _ = std::fs::remove_dir_all(self.dir(which));
-                self.sheet = Sheet::None;
-                self.reload();
-                self.cmd(json!({"do": "deleted", "id": which}));
-            }
+            Did::Moved
         });
     }
+    fn moved(&mut self) {
+        if let Some((n, _)) = &mut self.moving {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                self.moved_all();
+            }
+        }
+    }
+    fn moved_all(&mut self) {
+        self.moving = None;
+        let now = self.clock();
+        let n = crate::walls::finish(&self.files, now);
+        state::touch();
+        self.look();
+        self.tab = 1;
+        self.filter = "shot".into();
+        self.say(format!("{} · {n}", self.kit.w("walls_done")));
+    }
+}
+
+/// A picture that covers the field, or lies whole inside it.
+fn picture(ui: &Ui, r: Rect, t: egui::TextureId, s: Vec2, round: f32, fill: bool) {
+    let (k, uv) = if fill {
+        let k = (r.width() / s.x).max(r.height() / s.y);
+        (r, Rect::from_center_size(pos2(0.5, 0.5), r.size() / k / s))
+    } else {
+        let k = (r.width() / s.x).min(r.height() / s.y);
+        (Rect::from_center_size(r.center(), s * k), Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)))
+    };
+    ui.painter().add(egui::epaint::RectShape::filled(k, radius(if fill { round } else { 0.0 }), WHITE).with_texture(t, uv));
+}
+
+/// Which designs may go where.
+pub fn fits(i: &Item, slot: &str) -> bool {
+    match slot {
+        "paper" => i.kind == "paper",
+        "icon" => i.kind == "icon",
+        _ => i.kind == "widget",
+    }
+}
+/// A layer's file is one the design keeps itself.
+pub fn own(l: &Layer) -> bool {
+    !l.src.is_empty()
 }

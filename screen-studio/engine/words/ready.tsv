@@ -1,0 +1,199 @@
+screen	Screen	หน้าจอ
+library	Library	คลัง
+studio	Studio	สตูดิโอ
+connect	Connect	เชื่อมต่อ
+your_screen	Your screen	หน้าจอของคุณ
+home	Home screen	หน้าโฮม
+lock	Lock screen	หน้าล็อก
+set_paper	Set as wallpaper	ตั้ง​เป็นวอลเปเปอร์
+paper_note	Your phone then shows its own page: press Set there. While this wallpaper is used, the snow and the cat of Mewander's home screen rest.	กด​แล้ว​มือ​ถือ​จะ​เปิด​หน้า​ของ​ระบบ ให้​กด​ตั้ง​ค่า​ใน​หน้า​นั้น ระหว่าง​ใช้วอลเปเปอร์นี้ หิมะ​และ​แมว​บน​หน้า​โฮ​มของ Mewander จะ​หยุด​พัก
+widgets	Widgets	วิดเจ็ต
+put	Put on home screen	วางบนหน้าโฮม
+draw_new	Draw new	วาดใหม่
+bring_in	Bring in a file	นำไฟล์เข้า
+all	All	ทั้งหมด
+papers	Wallpapers	วอลเปเปอร์
+three	3D	3D
+edit	Edit in the studio	แก้ในสตูดิโอ
+copy	Make a copy	ทำสำเนา
+send	Send as project file	ส่งไฟล์งาน
+save_pic	Save as picture	บันทึกเป็นรูป
+delete	Delete	ลบ
+del_ask	Delete for good?	ลบถาวรเลยไหม
+cancel	Cancel	ยกเลิก
+done	Done	เสร็จ
+use	Use	ใช้เลย
+choose	Choose	เลือก
+start_new	Start something new	เริ่มงานใหม่
+go_on	Continue	ทำต่อ
+n_paper	Wallpaper	วอลเปเปอร์
+n_wide	Wide widget	วิดเจ็ตกว้าง
+n_small	Small widget	วิดเจ็ตเล็ก
+n_icon	App icon	ไอคอนแอป
+n_three	3D scene	ฉาก 3D
+move	Move	ย้าย
+brush	Brush	พู่กัน
+rub	Eraser	ยางลบ
+shape	Shape	รูปทรง
+text	Text	ข้อความ
+picture	Picture	รูป
+design	Design	ออกแบบ
+animate	Animate	ทำให้ขยับ
+layers	Layers	เลเยอร์
+place	Place	ตำแหน่ง
+size	Size	ขนาด
+turn	Turn	หมุน
+fade	Solid	ความทึบ
+colour	Colour	สี
+outline	Outline	เส้นขอบ
+corner	Corners	มุมโค้ง
+weight	Weight	ความหนา
+background	Background	พื้นหลัง
+one_colour	One colour	สีเดียว
+two_colours	Two colours	สองสี
+clear	See-through	โปร่งใส
+light	Light	แสง
+pose	Pose	ท่า
+camera	Camera	กล้อง
+parts	Parts	ชิ้นส่วน
+side	Side	ทิศ
+height	Height	ความสูง
+power	Power	ความแรง
+soft	Soft light	แสงนุ่ม
+shine	Shine	ความมัน
+metal	Metal	โลหะ
+still	Still	นิ่ง
+speed	Speed	ความเร็ว
+tilt	Tilt	ก้มเงย
+near	Distance	ระยะ
+lens	Lens	เลนส์
+reset	Reset	คืนค่าเดิม
+play	Play	เล่น
+pause	Pause	หยุด
+length	Length	ความยาว
+key_add	Add keyframe	เพิ่มคีย์เฟรม
+key_del	Remove keyframe	ลบคีย์เฟรม
+smooth	Smooth	นุ่ม
+even	Even	เท่ากัน
+jump	Jump	กระโดด
+loop	Loop	วน
+swing	Back and forth	ไปกลับ
+once	Once	ครั้งเดียว
+match	End like the start	จบ​ให้​เหมือน​ตอน​เริ่ม
+anim_hint	Move the line, then move the thing. A keyframe is made by itself.	เลื่อน​เส้น แล้ว​ขยับ​ของ คีย์เฟรมจะเกิด​เอง
+move_hint	Tap something on the page to choose it.	แตะ​ของ​บน​หน้า​เพื่อ​เลือก
+up	Forward	ขึ้นหน้า
+down	Back	ลงหลัง
+hide	Hide	ซ่อน
+show	Show	แสดง
+replace	Replace file	แทนไฟล์เดิม
+live	Show the time	แสดงเวลา
+write_here	Write here	พิมพ์ตรงนี้
+name	Name	ชื่อ
+sheet	Ask for a drawing sheet	ขอแผ่นวาด
+sheet_note	A see-through PNG of the right size with guide lines. Draw on it in any app, then share it back here.	PNG โปร่งใส​ขนาด​พอดี​พร้อม​เส้น​บอก​ที่ วาด​ทับ​ใน​แอ​ป​ไหน​ก็ได้ แล้ว​แชร์​กลับ​มา​ที่​นี่
+ibis	From ibisPaint	จาก ibisPaint
+ibis_1	Open the sheet and draw on a new layer.	เปิด​แผ่น​วาด แล้ว​วาด​บน​เลเยอร์ใหม่
+ibis_2	Hide the sheet, then save as transparent PNG.	ซ่อน​แผ่น​วาด แล้ว​บันทึก​เป็น PNG โปร่งใส
+ibis_3	Press Share and choose this app.	กด​แชร์ แล้ว​เลือก​แอ​ป​นี้
+blender	From Blender	จาก Blender
+blender_1	File, Export, glTF 2.0. Format: glTF Binary (.glb).	File, Export, glTF 2.0 เลือก Format เป็น glTF Binary (.​glb)
+blender_2	Send the .glb to your phone and open it with this app.	ส่งไฟล์ .​glb เข้า​มือ​ถือ แล้ว​เปิด​ด้วย​แอ​ป​นี้
+blender_3	Poses from the Action editor come along.	ท่า​จาก Action editor ติด​มา​ด้วย
+block	From Blockbench	จาก Blockbench
+block_1	File, Export, Export glTF Model. Keep Embed Textures on.	File, Export, Export glTF Model เปิด Embed Textures ไว้
+block_2	Share the file to this app.	แชร์​ไฟล์เข้า​แอ​ป​นี้
+language	Language	ภาษา
+about	About this app	เกี่ยว​กับ​แอ​ป​นี้
+about_r	Written in Rust with egui, wgpu and tiny-skia.	เขียน​ด้วย Rust ใช้ egui, wgpu และ tiny-​skia
+about_all	No ads, no account, no internet. Everything stays on this phone.	ไม่​มี​โฆษณา ไม่​ต้อง​สมัคร ไม่​ใช้เน็ต ทุก​อย่าง​อยู่​ใน​เครื่อง​นี้
+notices	Open-source notices	สัญญา​อนุญาต​ของ​ส่วน​ที่​นำ​มา​ใช้
+added	Added to your library	เก็บ​ใน​คลัง​แล้ว
+saved_pic	Saved in Pictures/Saltpaper	บันทึก​ใน Pictures/Saltpaper แล้ว
+bad_file	This file can't be opened.	เปิด​ไฟล์นี้​ไม่​ได้
+empty	Nothing here yet	ยัง​ไม่​มี​อะไร​ใน​นี้
+rect	Box	กล่อง
+oval	Circle	วงกลม
+star	Star	ดาว
+line	Line	เส้น
+colour_top	Top	บน
+colour_bottom	Bottom	ล่าง
+sheet_title	Draw in another app	วาดในแอปอื่น
+edit_text	Edit the text	แก้ข้อความ
+set_done	Your wallpaper is changed.	เปลี่ยนวอลเปเปอร์แล้ว
+no_pin	Hold an empty spot of the home screen and choose Widgets.	กด​ค้าง​ที่​ว่าง​บน​หน้า​โฮม แล้ว​เลือก​วิดเจ็ต
+paper_on	In use. Tap a picture to change it at once.	ใช้​อยู่ แตะ​รูป​เพื่อ​เปลี่ยน​ได้​ทันที
+add_shot	Add picture or clip	เพิ่ม​รูป​หรือ​ค​ลิ​ป
+widgets_note	Tap one to put it on your home screen or to change it.	แตะ​เพื่อ​วาง​บน​หน้า​โฮ​มหรือ​แก้ไข
+same_home	Same as home screen	เหมือนหน้าโฮม
+turns	Take turns	เปลี่ยนเอง
+off	Off	ปิด
+turn_wake	When the screen turns on	ทุก​ครั้ง​ที่​เปิด​จอ
+turn_hour	Every hour	ทุกชั่วโมง
+turn_day	Every day	ทุกวัน
+turn_times	By time of day	ตามเวลา
+turns_note	Several wallpapers can change by themselves. Choose when.	ให้​วอลเปเปอร์หลาย​อัน​สลับ​กันเอง​ได้ เลือก​ว่า​ให้​เปลี่ยน​เมื่อ​ไร
+turns_on	They take turns now.	สลับ​ให้​เอง​แล้ว
+turns_which	Which ones take turns?	ให้​รูป​ไหน​สลับ​กัน​บ้าง
+turns_in	Let it take turns	ให้สลับด้วย
+turns_out	Take it out of the turns	เอา​ออก​จาก​การ​สลับ
+morning	Morning	เช้า
+midday	Day	กลางวัน
+evening	Evening	เย็น
+night	Night	กลางคืน
+time_for	When should it show?	ให้แสดงตอนไหน
+more_about	More	อื่น ๆ
+chosen	Chosen	เลือกแล้ว
+from_link	From a link	จากลิงก์
+shots	Pictures and clips	รูปและคลิป
+icons	Icons	ไอคอน
+empty_shots	Your own pictures and clips come here. Tap “Add picture or clip”.	รูป​และ​ค​ลิ​ป​ของ​คุณ​จะ​อยู่​ตรง​นี้ แตะ “เพิ่ม​รูป​หรือ​ค​ลิ​ป”
+adding	Adding	กำลังเพิ่ม
+moving_in	Taking over	กำลังย้าย
+walls_title	Take over Mewander Walls	ย้าย​คลัง​จาก Mewander Walls
+walls_note	Copies every picture and clip with its place and its turns. Nothing is deleted there.	คัด​ลอก​รูป​และ​ค​ลิ​ป​ทั้งหมด พร้อม​ตำแหน่ง​และ​การ​สลับ ของ​เดิม​ไม่​ถูก​ลบ
+walls_go	Copy everything here	คัด​ลอก​มา​ที่​นี่
+walls_done	Taken over	ย้ายมาแล้ว
+n_bar	Bar widget	วิดเจ็ตแถบ
+n_big	Big widget	วิดเจ็ตใหญ่
+n_tall	Tall widget	วิดเจ็ตสูง
+n_half	Half bar	แถบครึ่งเดียว
+whole_screen	Whole screen	เต็มจอ
+bring_note	Pictures, GIF, clips, .glb and .gltf models, fonts and .salt.zip files.	รูป GIF ค​ลิ​ป โม​เดล .​glb และ .​gltf ฟอนต์ และไฟล์ .​salt.​zip
+other_apps	Other apps	แอปอื่น
+link_title	Load from a link	โหลดจากลิงก์
+link_note	Link Saver loads the clip or picture and hands it over. This app itself never goes online.	Link Saver โหล​ด​ค​ลิ​ป​หรือ​รูป​แล้ว​ส่ง​มา​ให้ แอ​ป​นี้​ไม่​ใช้เน็ต​เอง
+link_none	Install Link Saver to load clips and pictures from links.	ติด​ตั้ง Link Saver เพื่อ​โหล​ด​ค​ลิ​ป​และ​รูป​จาก​ลิงก์
+both	Both	ทั้งสอง
+for_home	For the home screen	สำหรับหน้าโฮม
+for_lock	For the lock screen	สำหรับ​หน้าล็อก
+rename	Change the name	เปลี่ยนชื่อ
+close	Close	ปิด
+frame	Move and zoom	เลื่อนและซูม
+clip	Clip	คลิป
+widget	Widget	วิดเจ็ต
+del_note	It leaves this app. The file in your gallery stays.	เอา​ออก​จาก​แอ​ป​นี้ ไฟล์จริง​ใน​แกล​เลอ​รี​ยัง​อยู่
+guides	Clock and icons	นาฬิกา​และ​ไอ​คอน
+in_studio	Edit in the studio	แก้ในสตูดิโอ
+frame_hint	One finger moves it, two fingers zoom.	ใช้​นิ้ว​เดียว​เลื่อน สอง​นิ้ว​ขยาย
+only_keep	Only keep it in the library	เก็บ​ใน​คลัง​เฉย ๆ
+turn_comes	Keep it, its turn will come	เก็บ​ไว้ เดี๋ยว​ถึง​คิว​เอง
+back	Back	กลับ
+which_app	Which app should it open?	ให้เปิดแอปไหน
+which_design	What should it show?	ให้แสดงแบบไหน
+search	Search	ค้นหา
+no_app	No app: only a picture	ไม่​เปิด​แอ​ป เป็น​รูป​อย่าง​เดียว
+reading_apps	Looking for your apps	กำลัง​หา​แอ​ป​ใน​เครื่อง
+copied	A copy is in your library.	ทำ​สำเนา​ไว้​ใน​คลัง​แล้ว
+font_added	The font is here now.	เพิ่ม​ฟอน​ต์แล้ว
+not_added	Could not be added	เพิ่มไม่ได้
+no_room	There is not enough room on the phone.	พื้นที่​ใน​เครื่อง​ไม่​พอ
+bad_clip	This clip can't be played here.	เล่น​ค​ลิ​ป​นี้​ไม่​ได้
+too_big	This file is too big.	ไฟล์นี้​ใหญ่​เกินไป
+packed	This model is packed with Draco or Meshopt. Export it without compression.	โม​เด​ลนี้บีบ​อัด​แบบ Draco หรือ Meshopt ให้​ส่ง​ออก​ใหม่​แบบ​ไม่​บีบ​อัด
+loose	This .gltf needs other files. Export it as one .glb file.	ไฟล์ .​gltf นี้​ต้อง​ใช้​ไฟล์อื่น​ด้วย ให้​ส่ง​ออก​เป็น .​glb ไฟล์เดียว
+no_shape	There is nothing to see in this model.	โม​เด​ลนี้ไม่​มี​รูป​ทรง​ให้​แสดง
+not_here	Open this file from the library.	ไฟล์นี้​ให้​เปิด​จาก​หน้า​คลัง
+other_kind	That is a different kind of file.	เป็นไฟ​ล์คนละ​ชนิด​กัน
+too_many	The library is full (200).	คลัง​เต็ม​แล้ว (200)
+no_paper	This phone can't set live wallpapers.	เครื่อง​นี้​ตั้ง​วอลเปเปอร์มีชีวิต​ไม่​ได้

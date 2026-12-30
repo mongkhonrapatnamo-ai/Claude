@@ -2,20 +2,22 @@
 
 use crate::{
     app::App,
-    doc::{Doc, Ink},
+    ask,
+    doc::Ink,
     gpu::{FORMAT, Gpu},
-    page::{self, Eye, Stage},
+    live,
+    page::Target,
+    paper::{Next, Paper, See},
 };
 use jni::{
     JNIEnv,
-    objects::{JByteBuffer, JIntArray, JObject, JString},
+    objects::{JByteBuffer, JObject, JString},
     sys::{jboolean, jdouble, jfloat, jint, jlong, jstring},
 };
 use ndk::native_window::NativeWindow;
 use raw_window_handle::{AndroidDisplayHandle, HasWindowHandle, RawDisplayHandle};
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
-    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -33,7 +35,7 @@ fn gpu() -> Result<Arc<Gpu>, String> {
     {
         return Ok(x.clone());
     }
-    let x = Arc::new(Gpu::open(Gpu::instance(GL.load(Ordering::Relaxed)), None)?);
+    let x = Gpu::open(Gpu::instance(GL.load(Ordering::Relaxed)), None)?.shared();
     log::info!("graphics: {}", x.name());
     *g = Some(x.clone());
     Ok(x)
@@ -111,29 +113,19 @@ impl Screen {
 }
 
 /// The pages of the app with the window they are shown in.
+#[derive(Default)]
 struct Pages {
     app: Option<App>,
     screen: Option<Screen>,
-    files: PathBuf,
-    words: String,
-    icons: String,
+    /// what was told before there was a window
     early: Vec<String>,
-    scroll: Option<(Vec<PathBuf>, f32)>,
 }
 
-/// One playing project: the wallpaper, a measuring run or the side by side view.
-#[derive(Default)]
-struct Paper {
+/// The wallpaper with its window.
+struct Wall {
     gpu: Option<Arc<Gpu>>,
     screen: Option<Screen>,
-    now: Option<Play>,
-    before: Option<Play>,
-}
-struct Play {
-    dir: PathBuf,
-    stamp: u64,
-    doc: Doc,
-    stage: Stage,
+    paper: Paper,
 }
 
 fn safe<R>(name: &str, bad: R, f: impl FnOnce() -> Result<R, String>) -> R {
@@ -153,10 +145,8 @@ fn safe<R>(name: &str, bad: R, f: impl FnOnce() -> Result<R, String>) -> R {
 fn text(env: &mut JNIEnv, s: &JString) -> Result<String, String> {
     env.get_string(s).map(Into::into).map_err(|e| e.to_string())
 }
-fn clock(env: &JNIEnv, a: &JIntArray) -> [i32; 6] {
-    let mut n = [0; 6];
-    let _ = env.get_int_array_region(a, 0, &mut n);
-    n
+fn give(env: &mut JNIEnv, s: Option<String>) -> jstring {
+    s.and_then(|s| env.new_string(s).ok()).map_or(std::ptr::null_mut(), |s| s.into_raw())
 }
 fn window(env: &JNIEnv, s: &JObject) -> Option<NativeWindow> {
     if s.is_null() {
@@ -175,41 +165,182 @@ macro_rules! call { ($name:ident ( $($a:ident : $t:ty),* ) $(-> $r:ty)?, |$env:i
 
 call!(Java_app_saltpaper_rust_Native_start(gl: jboolean) -> jboolean, |env| {
     android_logger::init_once(android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("Saltpaper"));
-    std::panic::set_hook(Box::new(|i| log::error!("{i}"))); GL.store(gl != 0, Ordering::Relaxed); safe("start", 0, || gpu().map(|_| 1))
+    std::panic::set_hook(Box::new(|i| log::error!("{i}")));
+    GL.store(gl != 0, Ordering::Relaxed);
+    1
 });
-call!(Java_app_saltpaper_rust_Native_name() -> jstring, |env| { let n = safe("name", String::new(), || Ok(gpu()?.name())); env.new_string(n).map_or(std::ptr::null_mut(), |s| s.into_raw()) });
+// opening the graphics card takes a moment: it is done when somebody first needs it, or here
+call!(Java_app_saltpaper_rust_Native_name() -> jstring, |env| {
+    let n = safe("name", None, || Ok(Some(gpu()?.name())));
+    give(&mut env, n)
+});
 
-call!(Java_app_saltpaper_rust_Native_app(files: JString<'l>, words: JString<'l>, icons: JString<'l>) -> jlong, |env| { safe("app", 0, || {
-    let p = Pages { app: None, screen: None, files: text(&mut env, &files)?.into(), words: text(&mut env, &words)?, icons: text(&mut env, &icons)?, early: vec![], scroll: None }; Ok(Box::into_raw(Box::new(p)) as jlong) }) });
-call!(Java_app_saltpaper_rust_Native_appSurface(p: jlong, s: JObject<'l>, w: jint, h: jint, density: jfloat, top: jfloat, bottom: jfloat) -> jboolean, |env| { safe("surface", 0, || {
-    let p: &mut Pages = at(p)?; if s.is_null() { p.screen = None; return Ok(1); }
-    let g = gpu()?; if p.app.as_ref().is_some_and(|a| !Arc::ptr_eq(&a.gpu, &g)) { p.app = None; p.screen = None; }
-    match &mut p.screen { Some(x) => x.size(w as u32, h as u32), None => p.screen = Some(Screen::new(&g, window(&env, &s).ok_or("no window")?, w as u32, h as u32)?) }
-    let f = p.screen.as_ref().unwrap().conf.format; let a = p.app.get_or_insert_with(|| App::new(g, f, p.files.clone(), &p.words, &p.icons));
-    (a.size, a.density, a.top, a.bottom) = ((w as u32, h as u32), density, top, bottom); if let Some(s) = p.scroll.take() { a.scroll = Some(s); } for e in p.early.drain(..) { a.event(&e); } Ok(1) }) });
-call!(Java_app_saltpaper_rust_Native_appTouch(p: jlong, id: jint, phase: jint, held: jint, x: jfloat, y: jfloat), |env| { safe("touch", (), || { if let Some(a) = &mut at::<Pages>(p)?.app { a.touch(id, phase, held, x, y); } Ok(()) }) });
-call!(Java_app_saltpaper_rust_Native_appEvent(p: jlong, json: JString<'l>), |env| { safe("event", (), || { let j = text(&mut env, &json)?; let p: &mut Pages = at(p)?; match &mut p.app { Some(a) => a.event(&j), None => p.early.push(j) } Ok(()) }) });
+// a question on a slip of JSON, the answer on another; {"error": …} when it did not work out
+call!(Java_app_saltpaper_rust_Native_talk(json: JString<'l>) -> jstring, |env| {
+    let a = safe("ask", None, || {
+        let q: serde_json::Value = serde_json::from_str(&text(&mut env, &json)?).map_err(|e| e.to_string())?;
+        Ok(Some(match ask::ask(&gpu, &q) {
+            Ok(v) => v.to_string(),
+            Err(e) => {
+                log::warn!("{}: {e}", q["ask"]);
+                serde_json::json!({"error": e}).to_string()
+            }
+        }))
+    });
+    give(&mut env, a)
+});
+// the dots of picture n that belongs to the plan `key`
+call!(Java_app_saltpaper_rust_Native_pixels(key: jint, n: jint, out: JByteBuffer<'l>) -> jboolean, |env| {
+    safe("pixels", 0, || {
+        let to = env.get_direct_buffer_address(&out).map_err(|e| e.to_string())?;
+        let room = env.get_direct_buffer_capacity(&out).map_err(|e| e.to_string())?;
+        ask::with_pics(|p| {
+            let pic = p.get(&(key as u32)).and_then(|v| v.get(n as usize)).ok_or("no such picture")?;
+            if room < pic.px.len() {
+                return Err("small buffer".into());
+            }
+            unsafe { std::ptr::copy_nonoverlapping(pic.px.as_ptr(), to, pic.px.len()) };
+            Ok(1)
+        })
+    })
+});
+
+call!(Java_app_saltpaper_rust_Native_app() -> jlong, |env| { Box::into_raw(Box::new(Pages::default())) as jlong });
+call!(Java_app_saltpaper_rust_Native_appSurface(p: jlong, s: JObject<'l>, w: jint, h: jint, density: jfloat, top: jfloat, bottom: jfloat) -> jboolean, |env| {
+    safe("surface", 0, || {
+        let p: &mut Pages = at(p)?;
+        if s.is_null() {
+            p.screen = None;
+            return Ok(1);
+        }
+        let g = gpu()?;
+        if p.app.as_ref().is_some_and(|a| !Arc::ptr_eq(&a.gpu, &g)) {
+            (p.app, p.screen) = (None, None);
+        }
+        let (w, h) = (w as u32, h as u32);
+        match &mut p.screen {
+            Some(x) => x.size(w, h),
+            None => p.screen = Some(Screen::new(&g, window(&env, &s).ok_or("no window")?, w, h)?),
+        }
+        let f = p.screen.as_ref().unwrap().conf.format;
+        let a = p.app.get_or_insert_with(|| App::new(g, f));
+        (a.size, a.density, a.top, a.bottom) = ((w, h), density, top, bottom);
+        for e in p.early.drain(..) {
+            a.event(&e);
+        }
+        Ok(1)
+    })
+});
+call!(Java_app_saltpaper_rust_Native_appTouch(p: jlong, id: jint, phase: jint, held: jint, x: jfloat, y: jfloat), |env| {
+    safe("touch", (), || {
+        if let Some(a) = &mut at::<Pages>(p)?.app {
+            a.touch(id, phase, held, x, y);
+        }
+        Ok(())
+    })
+});
+call!(Java_app_saltpaper_rust_Native_appEvent(p: jlong, json: JString<'l>), |env| {
+    safe("event", (), || {
+        let j = text(&mut env, &json)?;
+        let p: &mut Pages = at(p)?;
+        match &mut p.app {
+            Some(a) => a.event(&j),
+            None => p.early.push(j),
+        }
+        Ok(())
+    })
+});
 // gives the seconds until the next picture is wanted; less than nothing means the graphics card went away
-call!(Java_app_saltpaper_rust_Native_appFrame(p: jlong, now: jdouble) -> jdouble, |env| { safe("frame", 0.1, || { let p: &mut Pages = at(p)?; let (Some(a), Some(s)) = (&mut p.app, &mut p.screen) else { return Ok(f64::INFINITY) }; let g = a.gpu.clone();
-    if g.lost.load(Ordering::Relaxed) { p.app = None; p.screen = None; return Ok(-1.0); } Ok(s.draw(&g, |v| a.frame(v, now)).unwrap_or(0.05)) }) });
-call!(Java_app_saltpaper_rust_Native_appSay(p: jlong) -> jstring, |env| { let s = safe("say", None, || Ok(at::<Pages>(p)?.app.as_mut().and_then(|a| a.out.pop_front()))); s.and_then(|s| env.new_string(s).ok()).map_or(std::ptr::null_mut(), |s| s.into_raw()) });
-call!(Java_app_saltpaper_rust_Native_appScroll(p: jlong, pics: JString<'l>, y: jfloat), |env| { safe("scroll", (), || { let l = text(&mut env, &pics)?; let p: &mut Pages = at(p)?;
-    match (&mut p.app, l.is_empty()) { (Some(a), true) => if let Some(s) = &mut a.scroll { s.1 = y; }, (_, true) => {} (_, false) => p.scroll = Some((l.lines().map(PathBuf::from).collect(), y)) } Ok(()) }) });
-call!(Java_app_saltpaper_rust_Native_appEnd(p: jlong), |env| { safe("end", (), || { if p != 0 { drop(unsafe { Box::from_raw(p as *mut Pages) }); } Ok(()) }) });
+call!(Java_app_saltpaper_rust_Native_appFrame(p: jlong, now: jdouble) -> jdouble, |env| {
+    safe("frame", 0.1, || {
+        let p: &mut Pages = at(p)?;
+        let (Some(a), Some(s)) = (&mut p.app, &mut p.screen) else { return Ok(f64::INFINITY) };
+        let g = a.gpu.clone();
+        if g.lost.load(Ordering::Relaxed) {
+            (p.app, p.screen) = (None, None);
+            return Ok(-1.0);
+        }
+        Ok(s.draw(&g, |v| a.frame(v, now)).unwrap_or(0.05))
+    })
+});
+call!(Java_app_saltpaper_rust_Native_appSay(p: jlong) -> jstring, |env| {
+    let s = safe("say", None, || Ok(at::<Pages>(p)?.app.as_mut().and_then(|a| a.out.pop_front())));
+    give(&mut env, s)
+});
+call!(Java_app_saltpaper_rust_Native_appEnd(p: jlong), |env| {
+    safe("end", (), || {
+        if p != 0 {
+            drop(unsafe { Box::from_raw(p as *mut Pages) });
+        }
+        Ok(())
+    })
+});
 
-call!(Java_app_saltpaper_rust_Native_paper() -> jlong, |env| { Box::into_raw(Box::new(Paper::default())) as jlong });
-call!(Java_app_saltpaper_rust_Native_paperSurface(p: jlong, s: JObject<'l>, w: jint, h: jint) -> jboolean, |env| { safe("paper surface", 0, || { let p: &mut Paper = at(p)?; if s.is_null() { p.screen = None; return Ok(1); } let g = gpu()?;
-    if p.gpu.as_ref().is_some_and(|o| !Arc::ptr_eq(o, &g)) { p.screen = None; p.now = None; p.before = None; } p.gpu = Some(g.clone()); p.screen = None; p.screen = Some(Screen::new(&g, window(&env, &s).ok_or("no window")?, w as u32, h as u32)?); Ok(1) }) });
-call!(Java_app_saltpaper_rust_Native_paperLoad(p: jlong, dir: JString<'l>) -> jboolean, |env| { safe("load", 0, || { let dir = PathBuf::from(text(&mut env, &dir)?); let p: &mut Paper = at(p)?; let f = dir.join("project.json"); let stamp = crate::app::changed(&f);
-    // the last two designs stay ready, so home and lock screen can change over at once
-    if p.before.as_ref().is_some_and(|b| b.dir == dir && b.stamp == stamp) { std::mem::swap(&mut p.now, &mut p.before); }
-    if p.now.as_ref().is_none_or(|n| n.dir != dir || n.stamp != stamp) { let doc = Doc::parse(&std::fs::read_to_string(&f).map_err(|e| e.to_string())?)?; let new = Play { stage: Stage::new(&dir), dir, stamp, doc }; if let Some(o) = p.now.replace(new) && o.dir != p.now.as_ref().unwrap().dir { p.before = Some(o); } }
-    Ok(p.now.as_ref().is_some_and(|n| n.doc.moves()) as jboolean) }) });
-call!(Java_app_saltpaper_rust_Native_paperFrame(p: jlong, ms: jlong, now: JIntArray<'l>) -> jint, |env| { safe("paper frame", 0, || { let n = clock(&env, &now); let p: &mut Paper = at(p)?; let (Some(g), Some(s), Some(d)) = (&p.gpu, &mut p.screen, &mut p.now) else { return Ok(0) };
-    if g.lost.load(Ordering::Relaxed) { p.screen = None; p.now = None; p.before = None; return Ok(-1); } let (size, f) = ((s.conf.width, s.conf.height), s.conf.format);
-    Ok(s.draw(g, |v| { let mut e = g.device.create_command_encoder(&Default::default()); let eye = Eye::cover(&d.doc, size.0 as f32, size.1 as f32); d.stage.draw(g, &mut e, v, f, size, &d.doc, ms, d.doc.wrap(ms), eye, &n, Ink(255, 255, 255, 255), None); g.submit([e.finish()]); }).is_some() as jint) }) });
-call!(Java_app_saltpaper_rust_Native_paperEnd(p: jlong), |env| { safe("paper end", (), || { if p != 0 { drop(unsafe { Box::from_raw(p as *mut Paper) }); } Ok(()) }) });
-
-call!(Java_app_saltpaper_rust_Native_picture(dir: JString<'l>, doc: JString<'l>, w: jint, h: jint, ms: jlong, now: JIntArray<'l>, out: JByteBuffer<'l>) -> jboolean, |env| { safe("picture", 0, || { let n = clock(&env, &now); let d = Doc::parse(&text(&mut env, &doc)?)?; let dir = text(&mut env, &dir)?;
-    let p = page::picture(&*gpu()?, Path::new(&dir), &d, w as u32, h as u32, ms, &n)?; let (a, len) = (env.get_direct_buffer_address(&out).map_err(|e| e.to_string())?, env.get_direct_buffer_capacity(&out).map_err(|e| e.to_string())?);
-    if len < p.px.len() { return Err("small buffer".into()); } unsafe { std::ptr::copy_nonoverlapping(p.px.as_ptr(), a, p.px.len()); } Ok(1) }) });
+call!(Java_app_saltpaper_rust_Native_paper() -> jlong, |env| {
+    Box::into_raw(Box::new(Wall { gpu: None, screen: None, paper: Paper::new(ask::home().files) })) as jlong
+});
+call!(Java_app_saltpaper_rust_Native_paperSurface(p: jlong, s: JObject<'l>, w: jint, h: jint) -> jboolean, |env| {
+    safe("paper surface", 0, || {
+        let p: &mut Wall = at(p)?;
+        p.screen = None;
+        if s.is_null() {
+            return Ok(1);
+        }
+        let g = gpu()?;
+        if p.gpu.as_ref().is_some_and(|o| !Arc::ptr_eq(o, &g)) {
+            p.paper = Paper::new(ask::home().files);
+        }
+        p.gpu = Some(g.clone());
+        p.screen = Some(Screen::new(&g, window(&env, &s).ok_or("no window")?, w as u32, h as u32)?);
+        Ok(1)
+    })
+});
+// gives the milliseconds until the next picture is wanted; -1: the graphics card went away, -2: the picture did not come out, -3: not before something changes
+call!(Java_app_saltpaper_rust_Native_paperFrame(p: jlong, locked: jboolean, up: jlong, saver: jboolean) -> jlong, |env| {
+    safe("paper frame", -2, || {
+        let p: &mut Wall = at(p)?;
+        let (Some(g), Some(s)) = (&p.gpu, &mut p.screen) else { return Ok(-2) };
+        if g.lost.load(Ordering::Relaxed) {
+            (p.screen, p.gpu) = (None, None);
+            return Ok(-1);
+        }
+        let (size, format) = ((s.conf.width, s.conf.height), s.conf.format);
+        let (see, facts) = (See { locked: locked != 0, up, saver: saver != 0 }, live::facts());
+        let paper = &mut p.paper;
+        let n = s.draw(g, |v| {
+            let to = Target { view: v, format, size, clear: Ink::WHITE, clip: None };
+            paper.frame(g, &to, see, &facts)
+        });
+        Ok(match n {
+            Some(Next::In(n)) => n.max(1),
+            Some(Next::Sleep) => -3,
+            None => -2,
+        })
+    })
+});
+// out of sight: gets ready what the other screen will show; 1 = done
+call!(Java_app_saltpaper_rust_Native_paperAhead(p: jlong, locked: jboolean) -> jboolean, |env| {
+    safe("paper ahead", 1, || {
+        let p: &mut Wall = at(p)?;
+        let (Some(g), Some(s)) = (&p.gpu, &p.screen) else { return Ok(1) };
+        if g.lost.load(Ordering::Relaxed) {
+            return Ok(1);
+        }
+        Ok(p.paper.ahead(g, (s.conf.width, s.conf.height), locked != 0, &live::facts()) as jboolean)
+    })
+});
+// nobody has looked for a while: decoders and big pictures go back
+call!(Java_app_saltpaper_rust_Native_paperRest(p: jlong), |env| {
+    safe("paper rest", (), || {
+        at::<Wall>(p)?.paper.rest();
+        Ok(())
+    })
+});
+call!(Java_app_saltpaper_rust_Native_paperEnd(p: jlong), |env| {
+    safe("paper end", (), || {
+        if p != 0 {
+            drop(unsafe { Box::from_raw(p as *mut Wall) });
+        }
+        Ok(())
+    })
+});

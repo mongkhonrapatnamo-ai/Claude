@@ -4,4 +4,5 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "screen-studio"
-include(":shell", ":kotlin", ":rust", ":judge")
+include(":app")                                          // the app itself, with engine/ inside
+include(":shell", ":kotlin", ":rust", ":judge")         // the two prototypes and what compared them (version 0.1)

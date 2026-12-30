@@ -319,7 +319,7 @@ fn base64(s: &str) -> Vec<u8> {
     out
 }
 fn uri(u: &str) -> Result<Vec<u8>, String> {
-    u.strip_prefix("data:").and_then(|r| r.split_once(',')).map(|(_, d)| base64(d)).ok_or_else(|| "The file points to other files. Export it as one .glb file.".into())
+    u.strip_prefix("data:").and_then(|r| r.split_once(',')).map(|(_, d)| base64(d)).ok_or_else(|| "loose".into())
 }
 
 /// Same rule in both prototypes: unnamed things get a number, repeated names a counter.
@@ -365,27 +365,35 @@ fn mips(gpu: &Gpu, mut p: image::RgbaImage, srgb: bool) -> wgpu::TextureView {
     t.create_view(&Default::default())
 }
 
+/// Opens the file and everything it is made of.
+fn open(bytes: &[u8]) -> Result<(gltf::Gltf, Vec<Vec<u8>>), String> {
+    let g = gltf::Gltf::from_slice(bytes).map_err(|e| {
+        let t = e.to_string();
+        // Draco and meshopt files say so here
+        if t.contains("extension") || t.contains("Unsupported") { "packed".to_string() } else { t }
+    })?;
+    let mut bufs = Vec::new();
+    for b in g.buffers() {
+        let v = match b.source() {
+            gltf::buffer::Source::Bin => g.blob.clone().ok_or("empty file")?,
+            gltf::buffer::Source::Uri(u) => uri(u)?,
+        };
+        if v.len() < b.length() {
+            return Err("The file is cut off.".into());
+        }
+        bufs.push(v);
+    }
+    Ok((g, bufs))
+}
+/// Whether this is a model that can be shown.
+pub fn check(bytes: &[u8]) -> Result<(), String> {
+    let (g, _) = open(bytes).map_err(|e| if e == "packed" || e == "loose" { e } else { "bad_file".into() })?;
+    if g.meshes().next().is_none() { Err("no_shape".into()) } else { Ok(()) }
+}
+
 impl Model {
     pub fn load(gpu: &Gpu, bytes: &[u8]) -> Result<Model, String> {
-        let g = gltf::Gltf::from_slice(bytes).map_err(|e| {
-            let t = e.to_string();
-            if t.contains("extension") || t.contains("Unsupported") {
-                "The file is packed in a way this prototype can't open. Export without compression.".to_string()
-            } else {
-                t
-            }
-        })?;
-        let mut bufs = Vec::new();
-        for b in g.buffers() {
-            let v = match b.source() {
-                gltf::buffer::Source::Bin => g.blob.clone().ok_or("empty file")?,
-                gltf::buffer::Source::Uri(u) => uri(u)?,
-            };
-            if v.len() < b.length() {
-                return Err("The file is cut off.".into());
-            }
-            bufs.push(v);
-        }
+        let (g, bufs) = open(bytes)?;
         let get = |b: gltf::Buffer| bufs.get(b.index()).map(|v| v.as_slice());
         let p = pipes(gpu);
         let nn = names(g.nodes().map(|n| n.name()), "Part");

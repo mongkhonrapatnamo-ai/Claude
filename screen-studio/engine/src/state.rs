@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Mutex,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 
@@ -329,11 +329,17 @@ struct Kept {
 }
 static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
 static STAMP: AtomicU64 = AtomicU64::new(1);
+static THAI: AtomicBool = AtomicBool::new(false);
+/// The chosen language, asked for in every picture.
+pub fn thai() -> bool {
+    THAI.load(Ordering::Relaxed)
+}
 
 /// Reads the file. `old`: what version 0.1 left behind.
 pub fn open(files: &Path, old: Option<&str>) {
     let path = files.join("state.json");
     let now = std::fs::read_to_string(&path).ok().map(|s| State::read(&s)).or_else(|| old.and_then(State::old)).unwrap_or_default();
+    THAI.store(now.thai(), Ordering::Relaxed);
     *KEPT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Kept { path, now });
     STAMP.fetch_add(1, Ordering::Relaxed);
 }
@@ -363,6 +369,7 @@ pub fn change<R>(f: impl FnOnce(&mut State) -> R) -> R {
                 log::error!("state: {e}");
             }
         }
+        THAI.store(k.now.thai(), Ordering::Relaxed);
         STAMP.fetch_add(1, Ordering::Relaxed);
     }
     r

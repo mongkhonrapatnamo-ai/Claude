@@ -1,14 +1,15 @@
 //! The studio's editor: a page to draw on, layers, 3D models and keyframes.
 
 use crate::{
-    app::App,
+    app::{After, App},
+    bring,
     doc::{Doc, Ease, Ink, Layer, Model, Paint, Place, Stroke as Line},
     gpu::{Gpu, Tex},
     kit::*,
     live::{self, Facts},
     model,
     page::{Eye, Stage, Target},
-    raster,
+    raster, store,
 };
 use egui::{Align2, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use serde_json::json;
@@ -59,6 +60,8 @@ pub struct Editor {
     redo: Vec<String>,
     saved: String,
     dirty: bool,
+    /// something was written since it was opened
+    touched: bool,
     zoom: f32,
     pan: Vec2,
     ink: Ink,
@@ -123,14 +126,14 @@ fn path(ui: &Ui) -> Vec<Pos2> {
 
 impl Editor {
     pub fn open(files: &Path, id: &str) -> Result<Editor, String> {
-        let dir = files.join("library").join(id);
-        let text = std::fs::read_to_string(dir.join("project.json")).map_err(|e| e.to_string())?;
-        let doc = Doc::parse(&text)?;
+        let doc = store::load(files, id)?;
+        let mut stage = Stage::new(store::dir(files, id));
+        stage.lazy = true;
         let solid = (doc.layers.len() == 1).then(|| doc.layers[0].model.as_ref().map(|_| doc.layers[0].id)).flatten();
         Ok(Editor {
             id: id.into(),
             saved: doc.text(),
-            stage: Stage::new(dir),
+            stage,
             sel: solid,
             tab: if solid.is_some() { "camera" } else { "place" }.into(),
             doc,
@@ -141,6 +144,7 @@ impl Editor {
             undo: vec![],
             redo: vec![],
             dirty: false,
+            touched: false,
             zoom: 1.0,
             pan: Vec2::ZERO,
             ink: Ink::rgb(0x0068b0),
@@ -162,35 +166,46 @@ impl Editor {
         })
     }
 
-    /// The file changed on disk: something was brought in.
-    pub fn again(&mut self, files: &Path) {
-        let Ok(d) = std::fs::read_to_string(files.join("library").join(&self.id).join("project.json")).map_err(|e| e.to_string()).and_then(|t| Doc::parse(&t)) else {
-            return;
-        };
-        let new = d.layers.iter().find(|l| !self.doc.layers.iter().any(|o| o.id == l.id)).map(|l| (l.id, l.kind.clone()));
-        self.undo.push(std::mem::take(&mut self.saved));
-        self.redo.clear();
-        self.saved = d.text();
-        self.doc = d;
-        self.stage.models.clear();
-        if let Some((i, k)) = new {
-            self.sel = Some(i);
-            self.tab = if k == "model" { "camera" } else { "place" }.into();
-            self.tool = Tool::Move;
+    /// Size of the page.
+    pub fn page(&self) -> (f32, f32) {
+        (self.doc.w, self.doc.h)
+    }
+    /// A file has become a layer: it is put on top, or takes the place of what layer `swap` shows. False: they are of different kinds.
+    pub fn bring(&mut self, l: Layer, swap: u32) -> bool {
+        self.commit();
+        self.tool = Tool::Move;
+        self.list = false;
+        if let Some(o) = self.doc.layers.iter_mut().find(|o| swap > 0 && o.id == swap) {
+            if !bring::swap(o, &l) {
+                return false;
+            }
+            self.stage.forget(swap);
+        } else {
+            self.tab = if l.kind == "model" { "camera" } else { "place" }.into();
+            self.add(l);
+        }
+        self.commit();
+        true
+    }
+    /// The words that are chosen are written in this font from now on.
+    pub fn font(&mut self, name: &str) {
+        if let Some(l) = self.layer().filter(|l| l.kind == "text") {
+            l.font = name.into();
+            text_box(l);
+            self.commit();
         }
     }
 
-    pub fn save(&mut self, files: &Path) {
+    /// Writes what was changed. True: something was written since it was opened.
+    pub fn save(&mut self, files: &Path) -> bool {
         self.commit();
-        if !self.dirty {
-            return;
+        if self.dirty {
+            match store::save(files, &self.id, &self.doc) {
+                Ok(()) => (self.dirty, self.touched) = (false, true),
+                Err(e) => log::error!("save: {e}"),
+            }
         }
-        self.dirty = false;
-        let d = files.join("library").join(&self.id);
-        let t = d.join("project.tmp");
-        if std::fs::write(&t, &self.saved).is_ok() {
-            let _ = std::fs::rename(&t, d.join("project.json"));
-        }
+        self.touched
     }
 
     /// The phone took the finger away in the middle of something: what it did so far stays.
@@ -701,20 +716,8 @@ impl Editor {
             app.cmd(json!({"do": "type", "text": n, "one": true}));
         }
         if done {
-            let paper = self.doc.kind == "paper";
             let id = self.id.clone();
-            let kind = if self.doc.kind == "icon" {
-                "icon"
-            } else if self.doc.moves() {
-                "move"
-            } else {
-                "clock"
-            };
-            if paper {
-                app.use_paper(&id);
-            } else {
-                app.after = Some(json!({"do": "pin", "kind": kind, "project": id}));
-            }
+            app.after = Some(if self.doc.kind == "paper" { After::Use(id) } else { After::Pin(id) });
             leave = true;
         }
 
@@ -813,22 +816,18 @@ impl Editor {
                     app.cmd(json!({"do": "type", "text": t, "all": true}));
                 }
                 _ => {
-                    self.save(&app.files().to_path_buf());
-                    let i = self.id.clone();
-                    app.cmd(json!({"do": "pick", "into": i, "what": "picture"}));
+                    app.ask_for("layer:0", "any", false);
                 }
             }
         }
     }
 
     fn scroll(&mut self, ui: &mut Ui, f: impl FnOnce(&mut Self, &mut Ui)) {
-        egui::ScrollArea::vertical().id_salt((&self.tab, self.sel)).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).auto_shrink(false).show(
-            ui,
-            |ui| {
-                f(self, ui);
-                ui.add_space(12.0);
-            },
-        );
+        let key = format!("{}{:?}", self.tab, self.sel);
+        down(ui, &key, |ui| {
+            f(self, ui);
+            ui.add_space(12.0);
+        });
     }
 
     /// A line whose changes make keyframes while animating.
@@ -922,9 +921,7 @@ impl Editor {
                     shark = app.kit.pill(ui, "Shark", "cube", false, half);
                 });
                 if pick {
-                    self.save(&app.files().to_path_buf());
-                    let i = self.id.clone();
-                    app.cmd(json!({"do": "pick", "into": i, "what": "model"}));
+                    app.ask_for("layer:0", "model", false);
                 }
                 if shark {
                     let s = self.doc.w.min(self.doc.h);
@@ -933,10 +930,8 @@ impl Editor {
                     self.add(l);
                     self.tool = Tool::Move;
                     self.tab = "camera".into();
-                    let i = self.id.clone();
+                    let _ = store::shark(app.files(), &self.id);
                     self.commit();
-                    self.save(&app.files().to_path_buf());
-                    app.cmd(json!({"do": "shark", "id": i}));
                 }
                 return;
             }
@@ -1019,9 +1014,6 @@ impl Editor {
         let mut cmds: Vec<serde_json::Value> = vec![];
         let k = &app.kit;
         self.scroll(ui, |e, ui| e.tab_page(ui, k, l, &mut cmds));
-        if cmds.iter().any(|c| c["do"] == "pick") {
-            self.save(&app.files().to_path_buf());
-        }
         for c in cmds {
             app.cmd(c);
         }
@@ -1131,9 +1123,7 @@ impl Editor {
             }
             "replace" => {
                 if k.pill(ui, k.w("replace"), "replace", true, full) {
-                    let i = self.id.clone();
-                    let _ = i;
-                    cmds.push(json!({"do": "pick", "into": self.id, "what": "picture", "swap": l.id}));
+                    cmds.push(json!({"do": "pick", "for": format!("layer:{}", l.id), "what": "media", "many": false}));
                 }
             }
             "colour" if l.model.is_none() => {
@@ -1457,7 +1447,7 @@ impl Editor {
         let mut spots: Vec<(u32, i32, Pos2)> = vec![];
         ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
             ui.set_clip_rect(body);
-            egui::ScrollArea::vertical().id_salt("rows").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).auto_shrink(false).show(ui, |ui| {
+            down(ui, "rows", |ui| {
                 for (i, n, m, on) in &rows {
                     let (q, _) = ui.allocate_exact_size(vec2(body.width(), 30.0), Sense::hover());
                     let a = ui.interact(Rect::from_min_max(q.min, pos2(x0 - 10.0, q.max.y)), id(("row", i)), Sense::click());

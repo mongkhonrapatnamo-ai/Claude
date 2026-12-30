@@ -1,8 +1,9 @@
 //! Draws a whole project at one moment: background, then every layer from the back to the front.
 
 use crate::{
+    clip,
     doc::{Bind, Doc, Ink, Layer, Place},
-    gpu::{FORMAT, Gpu, MIXES, Mix, Quad, Tex},
+    gpu::{FORMAT, Gpu, MIXES, Mix, Quad, Tex, Video},
     live::{self, Facts},
     model,
     raster::{self, Pic},
@@ -73,7 +74,16 @@ enum Kept {
         old: Option<Vec<Tex>>,
     },
     Solid(Box<model::Shot>),
+    Clip(Box<Play>),
     Broken(u64),
+}
+
+/// A clip that plays; without `run` its last picture stands still.
+struct Play {
+    src: String,
+    want: clip::Want,
+    run: Option<clip::Clip>,
+    video: Option<Video>,
 }
 
 pub struct Stage {
@@ -82,6 +92,8 @@ pub struct Stage {
     pub extra: PathBuf,
     kept: HashMap<u32, Kept>,
     pub models: HashMap<String, Result<Arc<model::Model>, String>>,
+    /// models that are being read on another thread
+    coming: HashMap<String, mpsc::Receiver<Result<Arc<model::Model>, String>>>,
     quads: Option<wgpu::Buffer>,
     /// layer that is being drawn on right now: its picture is kept up to date by the brush
     pub brush: Option<u32>,
@@ -224,7 +236,7 @@ impl Stage {
     pub fn new(dir: impl AsRef<Path>) -> Self {
         let dir: PathBuf = dir.as_ref().into();
         let extra = dir.parent().and_then(|p| p.parent()).unwrap_or(&dir).join("extra");
-        Stage { dir, extra, kept: HashMap::new(), models: HashMap::new(), quads: None, brush: None, lazy: false, aside: None }
+        Stage { dir, extra, kept: HashMap::new(), models: HashMap::new(), coming: HashMap::new(), quads: None, brush: None, lazy: false, aside: None }
     }
 
     /// Where a file lies that a layer names.
@@ -244,6 +256,36 @@ impl Stage {
         std::fs::read(self.find(name)?).map_err(|e| format!("{name}: {e}"))
     }
 
+    /// The model, unless it is still being read.
+    fn model_soon(&mut self, gpu: &Gpu, src: &str) -> Option<Result<Arc<model::Model>, String>> {
+        if let Some(m) = self.models.get(src) {
+            return Some(m.clone());
+        }
+        let Some(g) = gpu.me.get().and_then(|m| m.upgrade()).filter(|_| self.lazy) else { return Some(self.model(gpu, src)) };
+        if let Some(r) = self.coming.get(src) {
+            let m = match r.try_recv() {
+                Ok(m) => m,
+                Err(mpsc::TryRecvError::Empty) => return None,
+                Err(_) => Err("stopped".into()),
+            };
+            self.coming.remove(src);
+            if let Err(e) = &m {
+                log::warn!("model {src}: {e}");
+            }
+            self.models.insert(src.into(), m.clone());
+            return Some(m);
+        }
+        let path = match self.find(src) {
+            Ok(p) => p,
+            Err(e) => return Some(Err(e)),
+        };
+        let (tx, rx) = mpsc::channel();
+        self.coming.insert(src.into(), rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| model::Model::load(&g, &b)).map(Arc::new));
+        });
+        None
+    }
     pub fn model(&mut self, gpu: &Gpu, src: &str) -> Result<Arc<model::Model>, String> {
         if let Some(m) = self.models.get(src) {
             return m.clone();
@@ -261,7 +303,53 @@ impl Stage {
     }
     /// Some picture is still being read.
     pub fn waiting(&self) -> bool {
-        self.kept.values().any(|k| matches!(k, Kept::Soon { .. }))
+        !self.coming.is_empty()
+            || self.kept.values().any(|k| match k {
+            Kept::Soon { .. } => true,
+            Kept::Clip(p) => p.video.is_none() && p.run.as_ref().is_some_and(|r| r.error().is_none()),
+            _ => false,
+        })
+    }
+    /// Gives the decoders back to the phone. The last pictures stay, and playing goes on with the next [Stage::draw].
+    pub fn rest(&mut self) {
+        for k in self.kept.values_mut() {
+            if let Kept::Clip(p) = k {
+                p.run = None;
+            }
+        }
+    }
+
+    fn clip(&mut self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, l: &Layer, scale: f32, ms: i64) {
+        let Ok(path) = self.find(&l.src) else { return };
+        let k = biggest(l) * scale * l.crop.map_or(1.0, |c| c[2].max(1.0));
+        let speed = l.speed.clamp(0.0, 8.0);
+        let want = clip::Want {
+            from: l.from as i64,
+            to: l.to as i64,
+            room: ((l.w * k) as u32 / 32 * 32 + 32, (l.h * k) as u32 / 32 * 32 + 32),
+            gap: (28_000.0 * speed.max(0.1)) as i64,
+        };
+        let us = (ms as f64 * speed as f64 * 1000.0) as i64;
+        if !matches!(self.kept.get(&l.id), Some(Kept::Clip(p)) if p.src == l.src) {
+            self.kept.insert(l.id, Kept::Clip(Box::new(Play { src: l.src.clone(), want, run: None, video: None })));
+        }
+        let Some(Kept::Clip(p)) = self.kept.get_mut(&l.id) else { return };
+        // it is opened anew for another part of it, or when it is shown much larger than before
+        if (p.want.from, p.want.to, p.want.gap) != (want.from, want.to, want.gap) || want.room.0 > p.want.room.0 * 8 / 5 {
+            p.run = None;
+        }
+        if p.run.is_none() {
+            p.want = want;
+        }
+        let run = p.run.get_or_insert_with(|| clip::Clip::open(path, want, us));
+        let f = if p.video.is_none() && !self.lazy { run.wait(us, std::time::Duration::from_secs(10)) } else { run.at(us) };
+        let Some(f) = f else { return };
+        let turn = run.info().map_or(0, |i| i.turn);
+        if p.video.as_ref().is_none_or(|v| !v.fits(&f, turn)) {
+            p.video = Some(gpu.video(&f, turn));
+        }
+        gpu.feed(enc, p.video.as_mut().unwrap(), &f);
+        run.give_back(f);
     }
 
     fn films(&mut self, gpu: &Gpu, l: &Layer, s: u64, scale: f32) {
@@ -337,7 +425,9 @@ impl Stage {
                 if ok {
                     return;
                 }
-                let made = self.model(gpu, &m.src).map(|x| model::Shot::new(gpu, x, &m.src, w, h));
+                // a model that is still being read shows as it was before, or not at all
+                let Some(made) = self.model_soon(gpu, &m.src) else { return };
+                let made = made.map(|x| model::Shot::new(gpu, x, &m.src, w, h));
                 self.kept.insert(
                     l.id,
                     match made {
@@ -405,6 +495,7 @@ impl Stage {
             Kept::Film { tex, .. } => tex.get(n),
             Kept::Soon { old, .. } => old.as_ref().and_then(|o| o.get(n)),
             Kept::Solid(s) => Some(&s.out),
+            Kept::Clip(p) => p.video.as_ref().map(|v| &v.out),
             Kept::Broken(_) => None,
         }
     }
@@ -444,7 +535,11 @@ impl Stage {
             };
             let l = &*l;
             let words: Cow<str> = if l.live.is_empty() || l.kind == "month" { l.text.as_str().into() } else { live::words(&l.live, facts).into() };
-            self.prepare(gpu, l, &words, eye.scale, at, facts);
+            if l.kind == "clip" {
+                self.clip(gpu, enc, l, eye.scale, ms);
+            } else {
+                self.prepare(gpu, l, &words, eye.scale, at, facts);
+            }
             let px = eye.scale * (p.sx.abs() * p.sy.abs()).sqrt();
             let (pad, i, edge) = match self.kept.get_mut(&l.id) {
                 Some(Kept::Still { pad, .. }) => (*pad, 0, -1.0),
@@ -454,6 +549,7 @@ impl Stage {
                     shot.draw(gpu, enc, l, at, ms);
                     (0.0, 0, l.round * px)
                 }
+                Some(Kept::Clip(p)) if p.video.is_some() => (0.0, 0, l.round * px),
                 _ => continue,
             };
             // the turning point stays where it is when the picture has room around it
@@ -595,6 +691,43 @@ impl Stage {
     }
 }
 
+/// Lays whole pictures over each other, each filling the target, with how much of it is to be seen.
+pub fn over(gpu: &Gpu, enc: &mut wgpu::CommandEncoder, to: &Target, pics: &[(&Tex, f32)]) {
+    let (w, h) = (to.size.0 as f32, to.size.1 as f32);
+    let quads: Vec<Quad> = pics
+        .iter()
+        .map(|(t, o)| {
+            let mut q = quad(&crate::paper::whole(w, h), w, h, &Eye { scale: 1.0, x: 0.0, y: 0.0 }, w, h, -1.0);
+            q.o = *o;
+            // cut off evenly what has another shape
+            let k = (w / t.w as f32).max(h / t.h as f32);
+            let (u, v) = (0.5 - w / k / t.w as f32 / 2.0, 0.5 - h / k / t.h as f32 / 2.0);
+            q.cut([u, v, 1.0 - u, 1.0 - v]);
+            q
+        })
+        .collect();
+    let c = pre(to.clear);
+    let buf = (!quads.is_empty()).then(|| gpu.buffer(bytemuck::cast_slice(&quads), wgpu::BufferUsages::VERTEX));
+    let mut p = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("over"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: to.view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: c[0] as f64, g: c[1] as f64, b: c[2] as f64, a: c[3] as f64 }), store: wgpu::StoreOp::Store },
+        })],
+        ..Default::default()
+    });
+    let Some(buf) = &buf else { return };
+    p.set_pipeline(gpu.quad_pipe(to.format, Mix::Over));
+    p.set_vertex_buffer(0, buf.slice(..));
+    p.set_bind_group(1, &gpu.white.bind, &[]);
+    for (i, (t, _)) in pics.iter().enumerate() {
+        p.set_bind_group(0, &t.bind, &[]);
+        p.draw(0..4, i as u32..i as u32 + 1);
+    }
+}
+
 /// What is drawn on a layer at this moment.
 pub fn strokes(l: &Layer, at: i32) -> &[crate::doc::Stroke] {
     if l.cels.is_empty() { &l.strokes } else { &l.cels[l.cel(at)].strokes }
@@ -616,12 +749,30 @@ fn corners(p: &mut Pic, r: f32) {
     }
 }
 
+/// Takes still pictures of a project, one after the other, without reading its files again for each.
+pub struct Shots {
+    pub stage: Stage,
+    canvas: Option<Tex>,
+}
+impl Shots {
+    pub fn new(dir: impl AsRef<Path>) -> Shots {
+        Shots { stage: Stage::new(dir), canvas: None }
+    }
+    pub fn take(&mut self, gpu: &Gpu, d: &Doc, w: u32, h: u32, ms: i64, facts: &Facts) -> Result<Pic, String> {
+        let (w, h) = (w.clamp(1, 8192), h.clamp(1, 8192));
+        let t = match self.canvas.take() {
+            Some(t) if (t.w, t.h) == (w, h) => t,
+            _ => gpu.canvas(w, h),
+        };
+        let mut e = gpu.device.create_command_encoder(&Default::default());
+        self.stage.draw(gpu, &mut e, &Target::canvas(&t), d, ms, d.wrap(ms), Eye::cover(d, w as f32, h as f32), facts);
+        gpu.submit([e.finish()]);
+        let p = gpu.read(&t);
+        self.canvas = Some(t);
+        p
+    }
+}
 /// One still picture of a project.
 pub fn picture(gpu: &Gpu, dir: &Path, d: &Doc, w: u32, h: u32, ms: i64, facts: &Facts) -> Result<Pic, String> {
-    let mut s = Stage::new(dir);
-    let t = gpu.canvas(w, h);
-    let mut e = gpu.device.create_command_encoder(&Default::default());
-    s.draw(gpu, &mut e, &Target::canvas(&t), d, ms, d.wrap(ms), Eye::cover(d, w as f32, h as f32), facts);
-    gpu.submit([e.finish()]);
-    gpu.read(&t)
+    Shots::new(dir).take(gpu, d, w, h, ms, facts)
 }

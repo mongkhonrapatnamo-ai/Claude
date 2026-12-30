@@ -86,6 +86,14 @@ impl Pic {
         let out = image::imageops::resize(&src, w, h, image::imageops::FilterType::Triangle);
         Pic { w, h, px: out.into_raw() }
     }
+    /// Copies a smaller picture into this one.
+    pub fn put(&mut self, p: &Pic, x: u32, y: u32) {
+        let (w, h) = (p.w.min(self.w.saturating_sub(x)) as usize * 4, p.h.min(self.h.saturating_sub(y)));
+        for j in 0..h {
+            let (a, b) = (((y + j) * self.w + x) as usize * 4, (j * p.w) as usize * 4);
+            self.px[a..a + w].copy_from_slice(&p.px[b..b + w]);
+        }
+    }
     pub fn png(&self) -> Result<Vec<u8>, String> {
         let mut px = self.px.clone();
         divide(&mut px);

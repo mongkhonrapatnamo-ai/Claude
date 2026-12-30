@@ -15,8 +15,8 @@ fn gpu() -> Gpu {
 fn dir() -> PathBuf {
     let d = std::env::temp_dir().join("salt-look");
     std::fs::create_dir_all(d.join("assets")).unwrap();
-    for m in ["shark.glb", "ribbon.glb"] {
-        std::fs::copy(format!("{}/../app/src/main/assets/models/{m}", env!("CARGO_MANIFEST_DIR")), d.join("assets").join(m)).unwrap();
+    for m in ["models/shark.glb", "../shell/src/main/assets/models/ribbon.glb"] {
+        std::fs::copy(format!("{}/{m}", env!("CARGO_MANIFEST_DIR")), d.join("assets").join(m.rsplit('/').next().unwrap())).unwrap();
     }
     d
 }

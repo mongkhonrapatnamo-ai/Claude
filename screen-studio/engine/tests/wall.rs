@@ -255,7 +255,11 @@ fn plans_the_widgets() {
     };
     // the white clock goes on by itself; on older phones the phone writes the time with its own letters
     let (v, pics) = widget::plan(&g, &f, &order(1, "wide", true), &facts).unwrap();
-    assert!(v["views"][0]["play"].is_array() && !pics.is_empty() && v["lives"] == false && v["taps"][0]["tap"] == "alarms", "{v}");
+    assert!(v["views"][0]["play"].is_array() && !pics.is_empty() && v["taps"][0]["tap"] == "alarms", "{v}");
+    // the program knows the dates of one week only, so it is made anew once a day, and not with every minute
+    assert_eq!(v["lives"], true);
+    let mark = |now| widget::mark(&f, 1, "wide", true, &Facts { now, ..facts.clone() }).unwrap();
+    assert!(mark(moment(10, 9, 0)) == mark(moment(23, 59, 0)) && mark(moment(10, 9, 0)) != mark(Now::from(moment(10, 9, 0).millis() + 86_400_000)));
     let (v, pics) = widget::plan(&g, &f, &order(1, "wide", false), &facts).unwrap();
     let parts = v["views"][0]["parts"].as_array().unwrap();
     assert!(parts.iter().any(|p| p["time"] == "HH':'mm" || p["time"] == "H':'mm"), "{parts:?}");

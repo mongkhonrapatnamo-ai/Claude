@@ -1264,6 +1264,7 @@ dependencies = [
  "jni",
  "log",
  "ndk",
+ "ndk-sys",
  "pollster",
  "raw-window-handle",
  "serde",

@@ -32,6 +32,7 @@ flate2 = "1.1"
 android_logger = { version = "0.15", default-features = false }
 jni = "0.21"
 ndk = { version = "0.9", default-features = false, features = ["rwh_06"] }
+ndk-sys = { version = "0.6", features = ["media"] }
 
 [profile.release]
 opt-level = 3

@@ -59,11 +59,16 @@ class MainActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b); window.setDecorFitsSystemWindows(false); look = Look(this); Words.thai = prefs.getBoolean("thai", false)
         root = FrameLayout(this).apply { setBackgroundColor(-1); setOnApplyWindowInsetsListener { v, i -> val s = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()); v.setPadding(0, s.top, 0, s.bottom); i } }; setContentView(root); home()
+        b?.getString("runs")?.let { full = b.getBoolean("full"); work = Work(plan(full), full, b.getLong("from"), b.getInt("i"), JSONArray(it)); again = true }
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }
     }
     @Deprecated("needed below Android 13") override fun onBackPressed() = goBack()
     private fun goBack() { if (work != null) stop() else if (home) finish() else home() }
-    override fun onResume() { super.onResume(); if (work == null && sides.isEmpty()) page() }
+    override fun onResume() { super.onResume(); if (work == null && sides.isEmpty()) page() else if (again) { again = false; next() } }
+    /** Android may close this page while a prototype is in front: the numbers so far come back with it. */
+    override fun onSaveInstanceState(b: Bundle) { super.onSaveInstanceState(b); work?.let { b.putString("runs", it.runs.toString()); b.putInt("i", it.i); b.putBoolean("full", it.full); b.putLong("from", it.from) } }
+    /** Came back in the middle of measuring, and no answer from the prototype yet. */
+    private var again = false
     override fun onStop() { super.onStop(); if (sides.isNotEmpty()) home() }
 
     // -------------------------------------------------------------------------------------------- pages
@@ -142,12 +147,12 @@ class MainActivity : Activity() {
 
     // -------------------------------------------------------------------------------------------- measuring
 
-    private class Work(val plan: List<Pair<String, String>>, val full: Boolean) { var i = 0; val runs = JSONArray(); val from = System.currentTimeMillis() }
+    private class Work(val plan: List<Pair<String, String>>, val full: Boolean, val from: Long, var i: Int, val runs: JSONArray)
     private var work: Work? = null
+    private fun plan(full: Boolean) = (if (full) listOf(K, R, R, K, K, R, R, K) else listOf(K, R)).let { turn -> listOf(K to "prepare", R to "prepare") + Verdict.ALL.flatMap { s -> turn.map { it to s } } }
 
     private fun begin() {
-        val turn = if (full) listOf(K, R, R, K, K, R, R, K) else listOf(K, R)
-        note = ""; work = Work(listOf(K to "prepare", R to "prepare") + Verdict.ALL.flatMap { s -> turn.map { it to s } }, full); window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); next()
+        note = ""; work = Work(plan(full), full, System.currentTimeMillis(), 0, JSONArray()); window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); next()
     }
     /** Shows how far it is, lets the phone breathe for a moment and starts the next run. */
     private fun next() { val w = work ?: return; if (w.i >= w.plan.size) return done(); val (app, scene) = w.plan[w.i]; val n = w.plan.size - 2
@@ -164,7 +169,7 @@ class MainActivity : Activity() {
     private var note = ""
 
     @Deprecated("fits a plain window") override fun onActivityResult(code: Int, result: Int, data: Intent?) {
-        @Suppress("DEPRECATION") super.onActivityResult(code, result, data); val w = work ?: return; val (app, scene) = w.plan[w.i]; val j = data?.getStringExtra("json")?.let { JSONObject(it) }
+        @Suppress("DEPRECATION") super.onActivityResult(code, result, data); again = false; val w = work ?: return; val (app, scene) = w.plan[w.i]; val j = data?.getStringExtra("json")?.let { JSONObject(it) }
         if (result != RESULT_OK || j == null) return if (data != null) stop() else broken(app, Words["fell"].format(Words["${scene}_long"]))
         if (scene == "prepare") { if (!j.optBoolean("ok")) return broken(app, j.optString("why")); if (j.optDouble("hz") < j.optDouble("best") * 0.85) return end(Words["slow"].format(j.optDouble("hz").toInt(), j.optDouble("best").toInt())) } else { w.runs.put(j); Log.i("Saltpaper", "referee: $j") }
         w.i++; next()

@@ -64,18 +64,20 @@ class MainActivity : Activity() {
     }
     @Deprecated("needed below Android 13") override fun onBackPressed() = goBack()
     private fun goBack() { if (work != null) stop() else if (home) finish() else home() }
-    override fun onResume() { super.onResume(); if (work == null && sides.isEmpty()) page() else if (again) { again = false; next() } }
+    override fun onResume() { super.onResume(); if (work == null && sides.isEmpty()) { if (!still) page() } else if (again) { again = false; next() } }
     /** Android may close this page while a prototype is in front: the numbers so far come back with it. */
     override fun onSaveInstanceState(b: Bundle) { super.onSaveInstanceState(b); work?.let { b.putString("runs", it.runs.toString()); b.putInt("i", it.i); b.putBoolean("full", it.full); b.putLong("from", it.from); b.putString("screen", it.screen.toString()) } }
     /** Came back in the middle of measuring, and no answer from the prototype yet. */
     private var again = false
-    override fun onStop() { super.onStop(); if (sides.isNotEmpty()) home() }
+    /** A result does not change: back from sharing it, the page stays where it was scrolled to. */
+    private var still = false
+    override fun onStop() { super.onStop(); main.removeCallbacksAndMessages(TICK); if (sides.isNotEmpty()) home() }
 
     // -------------------------------------------------------------------------------------------- pages
 
     /** A page with a title, scrolled when it is long. */
     private fun show(title: String, first: Boolean = false, tick: (() -> Unit)? = null, fill: LinearLayout.() -> Unit) {
-        endSides(); main.removeCallbacksAndMessages(TICK); home = first; val all = look.column(); val body = look.column().apply { setPadding(look.dp(20), look.dp(14), look.dp(20), look.dp(28)) }
+        endSides(); main.removeCallbacksAndMessages(TICK); home = first; still = false; val all = look.column(); val body = look.column().apply { setPadding(look.dp(20), look.dp(14), look.dp(20), look.dp(28)) }
         val head = look.row().apply { if (!first) put(Arrow(this@MainActivity, look.d).apply { contentDescription = "Back"; setOnClickListener { goBack() } }, 0, look.dp(44), look.dp(40)); put(look.say(title, 30, 700, INK), 0, WRAP_CONTENT, 0, 1f) }
         body.put(head); body.fill(); all.put(ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFillViewport = true; addView(body) }, 0, 0, MATCH_PARENT, 1f); root.removeAllViews(); root.addView(all, MATCH_PARENT, MATCH_PARENT)
         if (tick != null) { val r = object : Runnable { override fun run() { tick(); main.postAtTime(this, TICK, SystemClock.uptimeMillis() + 1000) } }; r.run() }
@@ -187,7 +189,7 @@ class MainActivity : Activity() {
     // -------------------------------------------------------------------------------------------- result
 
     private fun result(o: JSONObject) { page = { result(o) }; show(Words["result"]) { setPadding(0, paddingTop, 0, paddingBottom); getChildAt(0).setPadding(look.dp(20), 0, look.dp(20), 0); val v = ResultView(this@MainActivity, look, o); put(v, look.dp(10)); val side = look.dp(20)
-        val low = look.column().apply { setPadding(side, 0, side, 0) }; low.put(look.pill(Words["share"], true) { share(v) }, look.dp(14), look.dp(48)); low.put(look.pill(Words["copy"], false) { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Saltpaper", o.toString())); if (Build.VERSION.SDK_INT < 33) Toast.makeText(this@MainActivity, Words["copied"], Toast.LENGTH_SHORT).show() }, look.dp(10), look.dp(48)); put(low) } }
+        val low = look.column().apply { setPadding(side, 0, side, 0) }; low.put(look.pill(Words["share"], true) { share(v) }, look.dp(14), look.dp(48)); low.put(look.pill(Words["copy"], false) { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Saltpaper", o.toString())); if (Build.VERSION.SDK_INT < 33) Toast.makeText(this@MainActivity, Words["copied"], Toast.LENGTH_SHORT).show() }, look.dp(10), look.dp(48)); put(low) }; still = true }
 
     private fun share(v: View) {
         val b = Bitmap.createBitmap(v.width, v.height + look.dp(28), Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(-1); c.translate(0f, look.dp(14).toFloat()); v.draw(c); val r = contentResolver
